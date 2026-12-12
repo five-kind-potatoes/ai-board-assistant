@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}오늘 기록{% endblock %}
+{% block content %}
+<section class="card" id="need-me" hidden>
+  <h2>먼저 누구인지 알려 주세요 🥔</h2>
+  <p class="muted">오른쪽 위 "나는"에서 내 이름을 고르면 오늘 기록을 쓸 수 있어요.</p>
+</section>
+
+<form id="record-form" class="today" hidden>
+  <header class="today-head">
+    <div>
+      <p class="muted" id="today-date"></p>
+      <h1><span id="today-name"></span> 감자의 오늘</h1>
+    </div>
+    <span class="save-state" id="save-state"></span>
+  </header>
+
+  <section class="card">
+    <h2>오늘 에너지는?</h2>
+    <div class="energy-picker" id="energy-picker" role="radiogroup" aria-label="에너지"></div>
+  </section>
+
+  <section class="card">
+    <h2>오늘의 한마디</h2>
+    <div class="message-box">
+      <input id="message" maxlength="100" placeholder="오늘 기분이나 하고 싶은 말을 한 줄로 남겨요">
+      <span class="muted counter" id="message-count">0/100</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="todo-head">
+      <h2>오늘 할 일</h2>
+      <span class="muted" id="rate-text"></span>
+    </div>
+    <div class="progress" aria-hidden="true"><div class="progress-bar" id="rate-bar"></div></div>
+    <ul class="todo-list" id="todo-list"></ul>
+    <div class="row">
+      <input id="todo-input" maxlength="100" placeholder="할 일을 적고 Enter">
+      <button type="button" class="btn" id="todo-add">추가</button>
+    </div>
+  </section>
+
+  <button type="submit" class="btn primary big" id="save-btn">저장하기</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/today.js') }}"></script>
+{% endblock %}

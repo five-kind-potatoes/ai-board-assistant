@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}감자밭{% endblock %} · 감자밭 협업 AI 매니저</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="logo" href="/">🥔 감자밭</a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if active == 'field' }}">감자밭</a>
+      <a href="/today" class="{{ 'active' if active == 'today' }}">오늘 기록</a>
+      <a href="/posts" class="{{ 'active' if active == 'posts' }}">회고</a>
+      <a href="/coretime" class="{{ 'active' if active == 'coretime' }}">코어타임</a>
+      <a href="/settings" class="{{ 'active' if active == 'settings' }}">설정</a>
+    </nav>
+    <label class="me">
+      나는
+      <select id="me-select" aria-label="나는 누구인가요">
+        <option value="">누구?</option>
+      </select>
+    </label>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

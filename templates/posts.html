@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}회고 게시판{% endblock %}
+{% block content %}
+<section class="board-head">
+  <div>
+    <h1>📝 회고 게시판</h1>
+    <p class="muted">쓰고 싶을 때 자유롭게 회고를 남기고, 서로 댓글로 응원해요.</p>
+  </div>
+  <a href="/posts/new" class="btn primary">회고 쓰기</a>
+</section>
+
+<div class="filter-chips" id="filter" role="group" aria-label="작성자로 걸러 보기"></div>
+<ul class="post-list" id="post-list"></ul>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/posts.js') }}"></script>
+{% endblock %}

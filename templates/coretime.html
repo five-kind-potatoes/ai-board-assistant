@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}코어타임{% endblock %}
+{% block content %}
+<section class="card coretime-today">
+  <p class="muted" id="ct-date"></p>
+  <h1>☕ 오늘의 코어타임</h1>
+  <p class="muted">스크럼 시간에 정한 코어타임 시간과 주제를 적어 주세요. 누구나 고칠 수 있어요.</p>
+
+  <form id="ct-form" class="form">
+    <label class="time-field">시간
+      <select name="time"></select>
+    </label>
+    <label>주제
+      <input name="topic" maxlength="100" placeholder="예: API 명세 맞추기" required>
+    </label>
+    <label>메모 <span class="muted">(선택)</span>
+      <textarea name="note" rows="4" maxlength="1000" placeholder="함께 이야기할 것, 준비할 것 등"></textarea>
+    </label>
+    <div class="row">
+      <button type="submit" class="btn primary">저장</button>
+      <span class="muted" id="ct-updated"></span>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>지난 코어타임</h2>
+  <ul class="ct-list" id="ct-list"></ul>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/coretime.js') }}"></script>
+{% endblock %}

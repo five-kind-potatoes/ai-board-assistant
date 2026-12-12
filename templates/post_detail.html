@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}회고{% endblock %}
+{% block content %}
+<a href="/posts" class="back">← 회고 목록</a>
+
+<article class="card post" id="post" data-post-id="{{ post_id }}">
+  <p class="muted">불러오는 중이에요…</p>
+</article>
+
+<section class="card">
+  <h2 id="comment-title">댓글</h2>
+  <ul class="comment-list" id="comment-list"></ul>
+  <form id="comment-form" class="comment-form">
+    <textarea name="content" rows="2" maxlength="1000" placeholder="따뜻한 한마디를 남겨 주세요" required></textarea>
+    <button type="submit" class="btn primary">댓글 달기</button>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/post_detail.js') }}"></script>
+{% endblock %}

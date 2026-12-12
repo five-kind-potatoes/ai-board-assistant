@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}설정{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>프로젝트</h2>
+  <form id="project-form" class="form">
+    <label>주제
+      <input name="topic" required maxlength="100" placeholder="예: AI 게시판 도우미">
+    </label>
+    <label>설명
+      <textarea name="description" rows="3" maxlength="500" placeholder="어떤 서비스를 만드나요?"></textarea>
+    </label>
+    <div class="row">
+      <label>시작일 <input type="date" name="start_date"></label>
+      <label>발표일 <input type="date" name="presentation_date"></label>
+    </div>
+    <button type="submit" class="btn primary">저장</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>팀원</h2>
+  <ul id="member-list" class="member-list"></ul>
+  <form id="member-form" class="row add-member">
+    <input name="name" required maxlength="20" placeholder="영어 이름">
+    <input type="color" name="color" value="#C8A165" aria-label="감자 색">
+    <button type="submit" class="btn">팀원 추가</button>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% endblock %}

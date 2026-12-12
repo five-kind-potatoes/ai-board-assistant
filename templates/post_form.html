@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ '회고 고치기' if post_id else '회고 쓰기' }}{% endblock %}
+{% block content %}
+<a href="{{ '/posts/' ~ post_id if post_id else '/posts' }}" class="back">← 돌아가기</a>
+
+<section class="card">
+  <h1>{{ '회고 고치기' if post_id else '회고 쓰기' }}</h1>
+  <form id="post-form" class="form" data-post-id="{{ post_id }}">
+    <label>제목
+      <input name="title" maxlength="100" required placeholder="예: 첫 스프린트를 마치며">
+    </label>
+    <label>내용
+      <textarea name="content" rows="14" maxlength="5000" required
+        placeholder="잘한 점, 아쉬운 점, 다음에 해 보고 싶은 것 등 자유롭게 써 주세요"></textarea>
+    </label>
+    <div class="row">
+      <button type="submit" class="btn primary">저장</button>
+      <span class="muted counter" id="content-count">0/5000</span>
+    </div>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/post_form.js') }}"></script>
+{% endblock %}

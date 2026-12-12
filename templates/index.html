@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}감자밭{% endblock %}
+{% block content %}
+<section class="card project-banner" id="project-banner">
+  <p class="muted">프로젝트 정보를 불러오는 중이에요…</p>
+</section>
+
+<section class="field" aria-label="팀원 감자밭">
+  <div class="field-soil" id="field"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/field.js') }}"></script>
+{% endblock %}
