@@ -60,6 +60,7 @@ function infoCard(sprint) {
           `스프린트 ${sprint.number} · ${formatKoreanDate(sprint.start_date)} ~ ${formatKoreanDate(sprint.end_date)}`),
         el("h2", { class: "sprint-goal" }, sprint.goal)),
       el("span", { class: `status-badge ${status.key}` }, status.label)),
+    sprint.note ? el("p", { class: "sprint-note" }, sprint.note) : null,
     sprint.roles.length
       ? el("ul", { class: "role-list" }, ...sprint.roles.map((r) =>
           el("li", {}, authorChip(memberOf(r.member_id)), el("span", { class: "muted" }, r.role))))
@@ -194,6 +195,7 @@ function openForm(sprint) {
   sprintForm.elements.goal.value = sprint ? sprint.goal : "";
   sprintForm.elements.start_date.value = sprint ? sprint.start_date : "";
   sprintForm.elements.end_date.value = sprint ? sprint.end_date : "";
+  sprintForm.elements.note.value = sprint ? sprint.note || "" : "";
 
   // 새 스프린트는 지난 스프린트의 역할을 미리 채워 줘요
   const base = sprint || sprints[sprints.length - 1];
@@ -219,6 +221,7 @@ sprintForm.addEventListener("submit", async (e) => {
     goal: sprintForm.elements.goal.value,
     start_date: sprintForm.elements.start_date.value,
     end_date: sprintForm.elements.end_date.value,
+    note: sprintForm.elements.note.value,
     roles: [...document.querySelectorAll("#role-inputs input")].map((input) => ({
       member_id: input.dataset.memberId,
       role: input.value,

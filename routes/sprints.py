@@ -13,6 +13,7 @@ GOAL_MAX = 200
 ROLE_MAX = 30
 RETRO_ITEM_MAX = 200
 RETRO_ITEMS_MAX = 20
+NOTE_MAX = 1000
 
 
 def validate_sprint(data, exclude_oid=None):
@@ -32,6 +33,10 @@ def validate_sprint(data, exclude_oid=None):
     if other:
         return None, f"다른 스프린트({other['start_date']} ~ {other['end_date']})와 기간이 겹쳐요."
 
+    note = clean_text(data.get("note"))
+    if len(note) > NOTE_MAX:
+        return None, f"메모는 {NOTE_MAX}자 이내로 써 주세요."
+
     roles = []
     for item in data.get("roles") or []:
         if not isinstance(item, dict):
@@ -46,7 +51,7 @@ def validate_sprint(data, exclude_oid=None):
             return None, "역할에 없는 팀원이 있어요."
         roles.append({"member_id": member, "role": role})
 
-    return {"goal": goal, "start_date": start, "end_date": end, "roles": roles}, None
+    return {"goal": goal, "start_date": start, "end_date": end, "note": note, "roles": roles}, None
 
 
 def clean_items(values, label):
