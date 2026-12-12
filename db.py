@@ -41,6 +41,8 @@ def init_db():
     db.posts.create_index("author_id")
     db.comments.create_index([("post_id", 1), ("created_at", 1)])
     db.sprints.create_index("start_date")
+    db.chunks.create_index([("source_type", 1), ("source_id", 1)])
+    db.chunks.create_index("post_id")
     if db.members.count_documents({}) == 0:
         db.members.insert_many([dict(m) for m in DEFAULT_MEMBERS])
 

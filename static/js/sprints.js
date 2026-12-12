@@ -258,5 +258,6 @@ document.getElementById("new-sprint").addEventListener("click", () => openForm(n
 membersReady.then((list) => {
   members = list;
   memberOf = memberLookup(list);
-  return reload("");
+  // 근거 링크처럼 /sprints?id=<id>로 들어오면 그 스프린트를 열어요
+  return reload(new URLSearchParams(location.search).get("id") || "");
 }).catch((err) => toast(err.message, true));

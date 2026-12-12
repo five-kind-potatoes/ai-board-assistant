@@ -89,7 +89,7 @@ def create_sprint():
     fields, message = validate_sprint(request.get_json(silent=True) or {})
     if message:
         return error(message)
-    return jsonify(serialize(sprints_repo.create(fields))), 201
+    return jsonify(serialize(sprints_service.create_sprint(fields))), 201
 
 
 @bp.put("/sprints/<sprint_id>")
@@ -100,7 +100,7 @@ def update_sprint(sprint_id):
     fields, message = validate_sprint(request.get_json(silent=True) or {}, exclude_oid=sprint["_id"])
     if message:
         return error(message)
-    sprints_repo.update(sprint["_id"], fields)
+    sprints_service.update_sprint(sprint, fields)
     return jsonify(serialize(sprints_repo.get(sprint_id)))
 
 

@@ -16,6 +16,10 @@ def find_id(member_id):
     return oid
 
 
+def get(oid):
+    return get_db().members.find_one({"_id": oid})
+
+
 def list_all():
     return list(get_db().members.find().sort("_id", 1))
 

@@ -8,6 +8,10 @@ def list_recent(limit):
     return list(get_db().core_times.find().sort("date", DESCENDING).limit(limit))
 
 
+def list_all():
+    return list(get_db().core_times.find())
+
+
 def get(date_str):
     return get_db().core_times.find_one({"date": date_str})
 

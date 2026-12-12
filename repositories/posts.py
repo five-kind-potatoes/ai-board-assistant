@@ -23,6 +23,19 @@ def list_with_comment_counts(author_oid=None):
     return list(get_db().posts.aggregate(pipeline))
 
 
+def list_all():
+    """모든 글 (본문 포함). RAG 조각을 다시 만들 때 써요."""
+    return list(get_db().posts.find())
+
+
+def list_by_sprint(sprint_oid):
+    return list(get_db().posts.find({"sprint_id": sprint_oid}))
+
+
+def list_by_author(author_oid):
+    return list(get_db().posts.find({"author_id": author_oid}))
+
+
 def get(post_id):
     """글 하나 (문자열 id도 받아요). 없으면 None."""
     oid = to_object_id(post_id)
@@ -58,6 +71,15 @@ def unlink_sprint(sprint_oid):
 
 def list_comments(post_oid):
     return list(get_db().comments.find({"post_id": post_oid}).sort("created_at", 1))
+
+
+def list_all_comments():
+    """모든 댓글. RAG 조각을 다시 만들 때 써요."""
+    return list(get_db().comments.find())
+
+
+def list_comments_by_author(author_oid):
+    return list(get_db().comments.find({"author_id": author_oid}))
 
 
 def get_comment(comment_id):

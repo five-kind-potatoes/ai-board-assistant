@@ -49,6 +49,11 @@ def sprints():
     return render_template("sprints.html", active="sprints")
 
 
+@bp.get("/manager")
+def manager():
+    return render_template("manager.html", active="manager")
+
+
 @bp.get("/settings")
 def settings():
     return render_template("settings.html", active="settings")

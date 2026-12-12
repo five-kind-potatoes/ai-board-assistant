@@ -1,0 +1,62 @@
+"""RAG 조각(chunks) 컬렉션.
+
+조각 하나는 원본(글, 댓글, 팀 회고, 코어타임) 하나의 일부예요. 원본 하나가 여러 조각이 될 수 있어요.
+임베딩에 실패한 조각은 embedding이 None이에요.
+"""
+from db import get_db
+
+
+def replace_source(source_type, source_id, docs):
+    """한 원본의 조각을 모두 지우고 새 조각으로 바꿔요."""
+    db = get_db()
+    db.chunks.delete_many({"source_type": source_type, "source_id": source_id})
+    if docs:
+        db.chunks.insert_many(docs)
+
+
+def delete_source(source_type, source_id):
+    get_db().chunks.delete_many({"source_type": source_type, "source_id": source_id})
+
+
+def delete_by_post(post_oid):
+    """글 하나에 딸린 조각(글 조각과 그 글의 댓글 조각)을 모두 지워요."""
+    get_db().chunks.delete_many({"post_id": post_oid})
+
+
+def insert_many(docs):
+    if docs:
+        get_db().chunks.insert_many(docs)
+
+
+def delete_all():
+    get_db().chunks.delete_many({})
+
+
+def list_without_embedding():
+    """임베딩이 없는 조각 (실패했거나 키가 없을 때 만든 조각)."""
+    return list(get_db().chunks.find({"embedding": None}))
+
+
+def list_with_embedding():
+    """검색할 수 있는 조각 (임베딩이 있는 조각)."""
+    return list(get_db().chunks.find({"embedding": {"$ne": None}}, {"created_at": 0}))
+
+
+def set_embedding(chunk_oid, embedding):
+    get_db().chunks.update_one({"_id": chunk_oid}, {"$set": {"embedding": embedding}})
+
+
+def list_by_source(source_type, source_id):
+    return list(get_db().chunks.find(
+        {"source_type": source_type, "source_id": source_id}).sort("seq", 1))
+
+
+def stats():
+    """원본 종류별 조각 수와, 그중 임베딩이 없는 조각 수."""
+    pipeline = [{"$group": {
+        "_id": "$source_type",
+        "chunks": {"$sum": 1},
+        "no_embedding": {"$sum": {"$cond": [{"$eq": ["$embedding", None]}, 1, 0]}},
+    }}]
+    return {row["_id"]: {"chunks": row["chunks"], "no_embedding": row["no_embedding"]}
+            for row in get_db().chunks.aggregate(pipeline)}

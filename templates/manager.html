@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}AI 매니저{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>🤖 AI 매니저</h1>
+  <p class="muted">감자밭에 쌓인 회고 글, 댓글, 스프린트 팀 회고, 코어타임에서 찾아 근거와 함께 답해요.
+    오늘의 한마디와 에너지는 읽지 않아요.</p>
+
+  <form id="ask-form" class="form ask-form">
+    <textarea id="question" rows="2" maxlength="500" placeholder="예: 로그인 방식 뭐로 정했지?" required></textarea>
+    <div class="row">
+      <button type="submit" class="btn primary" id="ask-btn">물어보기</button>
+      <span class="muted">Enter로 보내고, Shift+Enter로 줄을 바꿔요</span>
+    </div>
+  </form>
+
+  <div class="filter-chips examples" id="examples"></div>
+</section>
+
+<section id="answers" class="answers"></section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/manager.js') }}"></script>
+{% endblock %}

@@ -417,3 +417,19 @@ summary { cursor: pointer; }
   .mini-potato { width: 48px; height: 40px; font-size: 0.7rem; }
   .energy-label { font-size: 0.75rem; }
 }
+
+/* AI 매니저 */
+.ask-form { margin: 16px 0 12px; }
+.ask-form textarea { resize: vertical; }
+.examples .chip { font-size: 0.9rem; }
+.answers { display: grid; gap: 16px; }
+.answer-card { display: grid; gap: 10px; }
+.question { margin: 0; font-weight: 700; }
+.answer-text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+.error-text { color: var(--danger); }
+.source-title { margin: 6px 0 0; font-weight: 700; font-size: 0.9rem; }
+.source-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.source { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 4px; }
+.source-head { font-weight: 600; text-decoration: none; color: var(--ink); word-break: break-all; }
+.source-head:hover { color: var(--accent); }
+.source-num { color: var(--accent); margin-right: 6px; }

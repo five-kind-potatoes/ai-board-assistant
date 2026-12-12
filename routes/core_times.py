@@ -5,6 +5,7 @@ from db import serialize
 from helpers import clean_text, error, parse_date, parse_limit
 from repositories import core_times as core_times_repo
 from repositories import members as members_repo
+from services import core_times as core_times_service
 
 bp = Blueprint("core_times", __name__, url_prefix="/api")
 
@@ -55,5 +56,5 @@ def save_core_time(date_str):
     if member_oid is None:
         return error("누가 저장하는지 '나는 OO'에서 골라 주세요.")
 
-    core_times_repo.upsert(date_str, {"time": time, "topic": topic, "note": note}, member_oid)
+    core_times_service.save_core_time(date_str, {"time": time, "topic": topic, "note": note}, member_oid)
     return get_core_time(date_str)

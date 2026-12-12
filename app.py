@@ -11,6 +11,7 @@ load_dotenv()  # 다른 모듈이 환경 변수를 읽기 전에 .env부터 불�
 
 from flask import Flask  # noqa: E402
 
+from commands import register_commands  # noqa: E402
 from db import init_db  # noqa: E402
 from routes import ALL_BLUEPRINTS  # noqa: E402
 
@@ -20,6 +21,7 @@ app.json.ensure_ascii = False
 for blueprint in ALL_BLUEPRINTS:
     app.register_blueprint(blueprint)
 
+register_commands(app)
 init_db()
 
 if __name__ == "__main__":

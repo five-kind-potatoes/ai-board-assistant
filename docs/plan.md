@@ -94,9 +94,14 @@ AI가 코드를 대신 짜 주는 시대에는 팀 프로젝트가 "각자 만�
 // comments
 { post_id, author_id, content, created_at }
 
-// chunks — RAG 검색 대상
+// chunks — RAG 검색 대상. 원본 하나가 여러 조각이 될 수 있어요
 { source_type: "post" | "comment" | "sprint_retro" | "core_time",
-  source_id, text, embedding: [0.01, ...], created_at }
+  source_id, post_id,          // post_id: 글과 댓글 조각에 붙이는 글 id (글을 지울 때 댓글 조각까지 같이 지우려고)
+  seq: 0,                      // 같은 원본 안에서 몇 번째 조각인지
+  text: "[회고] 로그인 정리 · Luke · 2026-12-18 · 스프린트 12/17~12/20\n...",
+  url: "/posts/<id>", date: "2026-12-18",
+  embedding: [0.01, ...],      // 임베딩 실패면 null → 나중에 flask reindex --failed
+  created_at }
 ```
 
 - **현재 스프린트**는 오늘 날짜가 `start_date`와 `end_date` 사이에 있는 스프린트예요. 스프린트 길이가 유동적이라 번호와 날짜를 직접 입력해요.

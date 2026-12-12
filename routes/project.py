@@ -8,6 +8,7 @@ from db import serialize, to_object_id
 from helpers import error, parse_date
 from repositories import members as members_repo
 from repositories import project as project_repo
+from services import members as members_service
 
 bp = Blueprint("project", __name__, url_prefix="/api")
 
@@ -86,7 +87,7 @@ def update_member(member_id):
     if message:
         return error(message)
     try:
-        found = members_repo.update(oid, fields)
+        found = members_service.update_member(oid, fields)
     except members_repo.DuplicateNameError:
         return error("이미 있는 이름이에요.", 409)
     if not found:
@@ -97,6 +98,6 @@ def update_member(member_id):
 @bp.delete("/members/<member_id>")
 def delete_member(member_id):
     oid = to_object_id(member_id)
-    if oid is None or not members_repo.delete(oid):
+    if oid is None or not members_service.delete_member(oid):
         return error("팀원을 찾을 수 없어요.", 404)
     return "", 204
