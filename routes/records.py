@@ -1,8 +1,10 @@
 """개인 기록(오늘 기록하기) API: 에너지, 오늘의 한마디, 할 일."""
 from flask import Blueprint, jsonify, request
 
-from db import get_db, serialize
-from helpers import error, find_member, now_utc, parse_date
+from db import serialize
+from helpers import error, parse_date, parse_limit
+from repositories import members as members_repo
+from repositories import records as records_repo
 
 bp = Blueprint("records", __name__, url_prefix="/api")
 
@@ -47,7 +49,7 @@ def validate_record(data):
 
 def find_member_and_date(member_id, date_str):
     """주소의 팀원 id와 날짜를 검사해요. (ObjectId, 오류 응답)을 돌려줘요."""
-    oid = find_member(member_id)
+    oid = members_repo.find_id(member_id)
     if oid is None:
         return None, error("팀원을 찾을 수 없어요.", 404)
     if not parse_date(date_str):
@@ -60,22 +62,19 @@ def list_records():
     date_str = request.args.get("date", "")
     if not parse_date(date_str):
         return error("날짜는 YYYY-MM-DD 형식이어야 해요.")
-    records = get_db().daily_records.find({"date": date_str})
-    return jsonify([serialize(r) for r in records])
+    return jsonify([serialize(r) for r in records_repo.list_by_date(date_str)])
 
 
 @bp.get("/members/<member_id>/records")
 def list_member_records(member_id):
     """한 팀원의 최근 기록 (최신순)."""
-    oid = find_member(member_id)
+    oid = members_repo.find_id(member_id)
     if oid is None:
         return error("팀원을 찾을 수 없어요.", 404)
-    try:
-        limit = min(max(int(request.args.get("limit", 30)), 1), 100)
-    except ValueError:
+    limit = parse_limit()
+    if limit is None:
         return error("limit은 숫자여야 해요.")
-    records = get_db().daily_records.find({"member_id": oid}).sort("date", -1).limit(limit)
-    return jsonify([serialize(r) for r in records])
+    return jsonify([serialize(r) for r in records_repo.list_by_member(oid, limit)])
 
 
 @bp.get("/records/<member_id>/<date_str>")
@@ -83,7 +82,7 @@ def get_record(member_id, date_str):
     oid, err = find_member_and_date(member_id, date_str)
     if err:
         return err
-    record = get_db().daily_records.find_one({"member_id": oid, "date": date_str})
+    record = records_repo.get(oid, date_str)
     if record is None:
         # 아직 기록이 없으면 빈 기록을 돌려줘요 (saved: false)
         return jsonify({"member_id": member_id, "date": date_str, "energy": None,
@@ -96,14 +95,8 @@ def save_record(member_id, date_str):
     oid, err = find_member_and_date(member_id, date_str)
     if err:
         return err
-    record, message = validate_record(request.get_json(silent=True) or {})
+    fields, message = validate_record(request.get_json(silent=True) or {})
     if message:
         return error(message)
-
-    now = now_utc()
-    get_db().daily_records.update_one(
-        {"member_id": oid, "date": date_str},
-        {"$set": {**record, "updated_at": now}, "$setOnInsert": {"created_at": now}},
-        upsert=True,
-    )
+    records_repo.upsert(oid, date_str, fields)
     return get_record(member_id, date_str)

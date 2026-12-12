@@ -45,6 +45,12 @@ python app.py
 ### VS Code 팁
 `Cmd+Shift+P` → **Python: Select Interpreter**에서 `.venv`를 고르면 import 경고가 사라져요.
 
+## 코드 구조
+요청은 **routes → services → repositories → MongoDB** 순서로 흘러요.
+- **routes/**: 요청을 읽고 검사한 뒤, 결과를 JSON으로 돌려줘요. DB를 직접 건드리지 않아요.
+- **services/**: 쿼리 하나로 끝나지 않는 규칙을 모아요. 단순 조회는 routes에서 repositories를 바로 불러도 돼요.
+- **repositories/**: MongoDB 쿼리만 있어요. Flask를 모르는 순수 함수라서 AI 에이전트 도구나 테스트에서도 그대로 써요.
+
 ## 환경 변수 (`.env`)
 | 이름 | 설명 | 기본값 |
 |---|---|---|
@@ -61,13 +67,16 @@ python app.py
 potato-field-manager/
 ├── app.py              # Flask 앱 시작점 (기능별 라우트 등록)
 ├── db.py               # MongoDB 연결, 인덱스, 초기 데이터
-├── helpers.py          # API에서 같이 쓰는 도구 (오류 응답, 날짜 검사 등)
-├── routes/             # 기능별 라우트
+├── helpers.py          # routes에서 같이 쓰는 도구 (오류 응답, 날짜 검사 등)
+├── routes/             # ① 요청과 응답: 입력 검사, JSON 응답, 화면 주소
 │   ├── pages.py        #   화면(HTML)
-│   ├── project.py      #   프로젝트 정보, 팀원 API
-│   ├── records.py      #   개인 기록 API
-│   ├── core_times.py   #   코어타임 API
-│   └── posts.py        #   회고 게시판 API (글, 댓글)
+│   ├── project.py      #   프로젝트 정보, 팀원
+│   ├── records.py      #   개인 기록
+│   ├── core_times.py   #   코어타임
+│   ├── posts.py        #   회고 게시판 (글, 댓글)
+│   └── sprints.py      #   스프린트
+├── services/           # ② 여러 단계의 규칙 (예: 글을 지우면 댓글도 지운다)
+├── repositories/       # ③ DB 접근: MongoDB 쿼리는 여기에만 있어요 (컬렉션별 파일)
 ├── requirements.txt
 ├── .env.example        # 환경 변수 예시
 ├── docs/               # 개발 계획, 설계 문서

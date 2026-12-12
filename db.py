@@ -1,6 +1,6 @@
 """MongoDB 연결과 공통 헬퍼."""
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -43,6 +43,11 @@ def init_db():
     db.sprints.create_index("start_date")
     if db.members.count_documents({}) == 0:
         db.members.insert_many([dict(m) for m in DEFAULT_MEMBERS])
+
+
+def now_utc():
+    """저장할 때 쓰는 현재 시간 (UTC)."""
+    return datetime.now(timezone.utc)
 
 
 def to_object_id(value):

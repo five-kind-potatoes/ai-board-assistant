@@ -3,10 +3,11 @@ import re
 from datetime import date
 
 from flask import Blueprint, jsonify, request
-from pymongo.errors import DuplicateKeyError
 
-from db import get_db, serialize, to_object_id
+from db import serialize, to_object_id
 from helpers import error, parse_date
+from repositories import members as members_repo
+from repositories import project as project_repo
 
 bp = Blueprint("project", __name__, url_prefix="/api")
 
@@ -18,9 +19,7 @@ NAME_MAX = 20
 
 @bp.get("/project")
 def get_project():
-    project = get_db().project.find_one({"_id": "main"}) or {}
-    project.pop("_id", None)
-
+    project = project_repo.get()
     presentation = parse_date(project.get("presentation_date"))
     project["d_day"] = (presentation - date.today()).days if presentation else None
     return jsonify(project)
@@ -42,16 +41,8 @@ def update_project():
     if start_date and presentation_date and parse_date(start_date) > parse_date(presentation_date):
         return error("발표일은 시작일보다 뒤여야 해요.")
 
-    get_db().project.update_one(
-        {"_id": "main"},
-        {"$set": {
-            "topic": topic,
-            "description": description,
-            "start_date": start_date,
-            "presentation_date": presentation_date,
-        }},
-        upsert=True,
-    )
+    project_repo.save({"topic": topic, "description": description,
+                       "start_date": start_date, "presentation_date": presentation_date})
     return get_project()
 
 
@@ -71,20 +62,18 @@ def validate_member(data):
 
 @bp.get("/members")
 def list_members():
-    members = get_db().members.find().sort("_id", 1)
-    return jsonify([serialize(m) for m in members])
+    return jsonify([serialize(m) for m in members_repo.list_all()])
 
 
 @bp.post("/members")
 def create_member():
-    member, message = validate_member(request.get_json(silent=True) or {})
+    fields, message = validate_member(request.get_json(silent=True) or {})
     if message:
         return error(message)
     try:
-        result = get_db().members.insert_one(member)
-    except DuplicateKeyError:
+        member = members_repo.create(fields)
+    except members_repo.DuplicateNameError:
         return error("이미 있는 이름이에요.", 409)
-    member["_id"] = result.inserted_id
     return jsonify(serialize(member)), 201
 
 
@@ -93,22 +82,21 @@ def update_member(member_id):
     oid = to_object_id(member_id)
     if oid is None:
         return error("팀원을 찾을 수 없어요.", 404)
-    member, message = validate_member(request.get_json(silent=True) or {})
+    fields, message = validate_member(request.get_json(silent=True) or {})
     if message:
         return error(message)
     try:
-        result = get_db().members.update_one({"_id": oid}, {"$set": member})
-    except DuplicateKeyError:
+        found = members_repo.update(oid, fields)
+    except members_repo.DuplicateNameError:
         return error("이미 있는 이름이에요.", 409)
-    if result.matched_count == 0:
+    if not found:
         return error("팀원을 찾을 수 없어요.", 404)
-    member["_id"] = oid
-    return jsonify(serialize(member))
+    return jsonify(serialize({**fields, "_id": oid}))
 
 
 @bp.delete("/members/<member_id>")
 def delete_member(member_id):
     oid = to_object_id(member_id)
-    if oid is None or get_db().members.delete_one({"_id": oid}).deleted_count == 0:
+    if oid is None or not members_repo.delete(oid):
         return error("팀원을 찾을 수 없어요.", 404)
     return "", 204

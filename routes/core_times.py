@@ -1,9 +1,10 @@
 """코어타임 API: 하루 하나의 시간과 주제."""
 from flask import Blueprint, jsonify, request
-from pymongo import DESCENDING
 
-from db import get_db, serialize
-from helpers import clean_text, error, find_member, now_utc, parse_date
+from db import serialize
+from helpers import clean_text, error, parse_date, parse_limit
+from repositories import core_times as core_times_repo
+from repositories import members as members_repo
 
 bp = Blueprint("core_times", __name__, url_prefix="/api")
 
@@ -15,19 +16,17 @@ CORE_TIMES = [f"{h:02d}:{m}" for h in range(10, 24) for m in ("00", "30")][:-1]
 
 @bp.get("/core-times")
 def list_core_times():
-    try:
-        limit = min(max(int(request.args.get("limit", 30)), 1), 100)
-    except ValueError:
+    limit = parse_limit()
+    if limit is None:
         return error("limit은 숫자여야 해요.")
-    items = get_db().core_times.find().sort("date", DESCENDING).limit(limit)
-    return jsonify([serialize(c) for c in items])
+    return jsonify([serialize(c) for c in core_times_repo.list_recent(limit)])
 
 
 @bp.get("/core-times/<date_str>")
 def get_core_time(date_str):
     if not parse_date(date_str):
         return error("날짜는 YYYY-MM-DD 형식이어야 해요.")
-    item = get_db().core_times.find_one({"date": date_str})
+    item = core_times_repo.get(date_str)
     if item is None:
         return jsonify({"date": date_str, "time": "", "topic": "", "note": "", "saved": False})
     return jsonify({**serialize(item), "saved": True})
@@ -52,16 +51,9 @@ def save_core_time(date_str):
     if time and time not in CORE_TIMES:
         return error("시간은 오전 10:00 ~ 오후 11:00 사이에서 30분 단위로 골라 주세요.")
 
-    member_oid = find_member(data.get("member_id"))
+    member_oid = members_repo.find_id(data.get("member_id"))
     if member_oid is None:
         return error("누가 저장하는지 '나는 OO'에서 골라 주세요.")
 
-    now = now_utc()
-    get_db().core_times.update_one(
-        {"date": date_str},
-        {"$set": {"time": time, "topic": topic, "note": note,
-                  "updated_by": member_oid, "updated_at": now},
-         "$setOnInsert": {"created_at": now}},
-        upsert=True,
-    )
+    core_times_repo.upsert(date_str, {"time": time, "topic": topic, "note": note}, member_oid)
     return get_core_time(date_str)

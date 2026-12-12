@@ -1,12 +1,9 @@
 """감자밭 협업 AI 매니저 — Flask 앱.
 
-기능별 코드는 routes/ 폴더에 있어요.
-  pages.py       화면(HTML)
-  project.py     프로젝트 정보, 팀원
-  records.py     개인 기록 (에너지, 한마디, 할 일)
-  core_times.py  코어타임
-  posts.py       회고 게시판 (글, 댓글)
-  sprints.py     스프린트 (목표, 기간, 역할, 팀 회고, Try)
+코드는 세 층으로 나뉘어 있어요.
+  routes/        요청과 응답 (입력 검사, JSON 응답). 화면 주소도 여기에 있어요
+  services/      여러 단계의 규칙 (예: 글을 지우면 댓글도 지운다)
+  repositories/  DB 접근 (MongoDB 쿼리는 여기에만 있어요)
 """
 from dotenv import load_dotenv
 

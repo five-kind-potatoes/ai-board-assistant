@@ -1,9 +1,7 @@
-"""여러 API에서 같이 쓰는 작은 도구들."""
-from datetime import date, datetime, timezone
+"""routes/에서 같이 쓰는 작은 도구들 (요청 검사, 오류 응답)."""
+from datetime import date
 
-from flask import jsonify
-
-from db import get_db, to_object_id
+from flask import jsonify, request
 
 
 def error(message, status=400):
@@ -24,13 +22,9 @@ def clean_text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
-def now_utc():
-    return datetime.now(timezone.utc)
-
-
-def find_member(member_id):
-    """팀원 id가 실제로 있는 팀원이면 ObjectId, 아니면 None."""
-    oid = to_object_id(member_id)
-    if oid is None or get_db().members.count_documents({"_id": oid}, limit=1) == 0:
+def parse_limit(default=30, maximum=100):
+    """?limit= 값을 1~maximum 사이 숫자로. 숫자가 아니면 None."""
+    try:
+        return min(max(int(request.args.get("limit", default)), 1), maximum)
+    except ValueError:
         return None
-    return oid
