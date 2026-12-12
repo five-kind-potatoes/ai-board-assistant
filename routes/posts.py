@@ -3,6 +3,7 @@ from flask import Blueprint, jsonify, request
 
 from db import get_db, serialize, to_object_id
 from helpers import clean_text, error, find_member, now_utc
+from routes.sprints import current_sprint
 
 bp = Blueprint("posts", __name__, url_prefix="/api")
 
@@ -72,7 +73,9 @@ def create_post():
         return error(message)
 
     now = now_utc()
-    post.update({"author_id": author, "sprint_id": None, "created_at": now, "updated_at": now})
+    sprint = current_sprint()  # 회고를 쓰는 날의 스프린트를 자동으로 붙여요
+    post.update({"author_id": author, "sprint_id": sprint["_id"] if sprint else None,
+                 "created_at": now, "updated_at": now})
     post["_id"] = get_db().posts.insert_one(post).inserted_id
     return jsonify(serialize(post)), 201
 

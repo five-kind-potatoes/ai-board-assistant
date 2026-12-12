@@ -3,6 +3,7 @@
 const filterBox = document.getElementById("filter");
 const postList = document.getElementById("post-list");
 let selectedAuthor = new URLSearchParams(location.search).get("author") || "";
+let sprintNumbers = {};
 
 function renderFilter(members) {
   const chip = (id, label) => el("button", {
@@ -39,12 +40,14 @@ async function loadPosts(members) {
           post.comment_count ? el("span", { class: "comment-count" }, `💬 ${post.comment_count}`) : null),
         el("p", { class: "post-preview" }, post.preview),
         el("div", { class: "post-meta" },
+          sprintBadge(sprintNumbers, post.sprint_id),
           authorChip(memberOf(post.author_id)),
           el("span", { class: "muted" }, formatDateTime(post.created_at))),
       ))));
 }
 
-membersReady.then((members) => {
+Promise.all([membersReady, loadSprintNumbers()]).then(([members, numbers]) => {
+  sprintNumbers = numbers;
   if (selectedAuthor && !members.some((m) => m.id === selectedAuthor)) selectedAuthor = "";
   renderFilter(members);
   return loadPosts(members);

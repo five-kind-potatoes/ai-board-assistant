@@ -6,6 +6,7 @@
   records.py     개인 기록 (에너지, 한마디, 할 일)
   core_times.py  코어타임
   posts.py       회고 게시판 (글, 댓글)
+  sprints.py     스프린트 (목표, 기간, 역할, 팀 회고, Try)
 """
 from dotenv import load_dotenv
 

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}스프린트{% endblock %}
+{% block content %}
+<section class="board-head">
+  <div>
+    <h1>🏃 스프린트</h1>
+    <p class="muted">스프린트마다 목표와 역할을 정하고, 끝나면 팀 회고를 남겨요.</p>
+  </div>
+  <button type="button" class="btn primary" id="new-sprint">스프린트 만들기</button>
+</section>
+
+<div class="filter-chips" id="sprint-chips" role="tablist" aria-label="스프린트 선택"></div>
+
+<section class="card" id="sprint-form-card" hidden>
+  <h2 id="sprint-form-title">스프린트 만들기</h2>
+  <form id="sprint-form" class="form">
+    <label>목표
+      <input name="goal" maxlength="200" required placeholder="예: 회원가입·로그인 완성">
+    </label>
+    <div class="row">
+      <label>시작일 <input type="date" name="start_date" required></label>
+      <label>종료일 <input type="date" name="end_date" required></label>
+    </div>
+    <fieldset class="roles">
+      <legend>역할 <span class="muted">(비워 두면 저장하지 않아요)</span></legend>
+      <div id="role-inputs" class="role-inputs"></div>
+    </fieldset>
+    <div class="row">
+      <button type="submit" class="btn primary">저장</button>
+      <button type="button" class="btn" id="sprint-cancel">취소</button>
+      <button type="button" class="btn danger push-right" id="sprint-delete" hidden>스프린트 삭제</button>
+    </div>
+  </form>
+</section>
+
+<div id="sprint-view" class="sprint-view"></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sprints.js') }}"></script>
+{% endblock %}

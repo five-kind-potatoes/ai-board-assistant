@@ -64,6 +64,20 @@ def list_records():
     return jsonify([serialize(r) for r in records])
 
 
+@bp.get("/members/<member_id>/records")
+def list_member_records(member_id):
+    """한 팀원의 최근 기록 (최신순)."""
+    oid = find_member(member_id)
+    if oid is None:
+        return error("팀원을 찾을 수 없어요.", 404)
+    try:
+        limit = min(max(int(request.args.get("limit", 30)), 1), 100)
+    except ValueError:
+        return error("limit은 숫자여야 해요.")
+    records = get_db().daily_records.find({"member_id": oid}).sort("date", -1).limit(limit)
+    return jsonify([serialize(r) for r in records])
+
+
 @bp.get("/records/<member_id>/<date_str>")
 def get_record(member_id, date_str):
     oid, err = find_member_and_date(member_id, date_str)

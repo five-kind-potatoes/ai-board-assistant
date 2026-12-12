@@ -18,14 +18,6 @@ for (let h = 10; h <= 23; h++) {
 }
 CORE_TIMES.pop(); // 23:30 빼기
 
-// "14:30" → "오후 2:30"
-function formatTimeKo(value) {
-  const [h, m] = value.split(":").map(Number);
-  const ampm = h < 12 ? "오전" : "오후";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${ampm} ${hour12}:${String(m).padStart(2, "0")}`;
-}
-
 function fillTimeOptions(select) {
   select.replaceChildren(el("option", { value: "" }, "시간 선택"));
   for (const value of CORE_TIMES) select.append(el("option", { value }, formatTimeKo(value)));

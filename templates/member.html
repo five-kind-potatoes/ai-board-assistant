@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}감자{% endblock %}
+{% block content %}
+<a href="/" class="back">← 감자밭</a>
+<div id="member-page" class="member-page" data-member-id="{{ member_id }}">
+  <p class="muted">불러오는 중이에요…</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/member.js') }}"></script>
+{% endblock %}

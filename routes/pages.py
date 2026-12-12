@@ -9,6 +9,11 @@ def field():
     return render_template("index.html", active="field")
 
 
+@bp.get("/members/<member_id>")
+def member(member_id):
+    return render_template("member.html", active="field", member_id=member_id)
+
+
 @bp.get("/today")
 def today():
     return render_template("today.html", active="today")
@@ -37,6 +42,11 @@ def post_detail(post_id):
 @bp.get("/posts/<post_id>/edit")
 def post_edit(post_id):
     return render_template("post_form.html", active="posts", post_id=post_id)
+
+
+@bp.get("/sprints")
+def sprints():
+    return render_template("sprints.html", active="sprints")
 
 
 @bp.get("/settings")

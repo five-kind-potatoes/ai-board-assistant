@@ -43,6 +43,12 @@ function todayString() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// "14:30" → "오후 2:30"
+function formatTimeKo(value) {
+  const [h, m] = value.split(":").map(Number);
+  return `${h < 12 ? "오전" : "오후"} ${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")}`;
+}
+
 function formatKoreanDate(dateStr) {
   const [y, m, d] = dateStr.split("-").map(Number);
   const day = "일월화수목금토"[new Date(y, m - 1, d).getDay()];
@@ -65,6 +71,17 @@ function memberLookup(members) {
 function authorChip(member) {
   return el("span", { class: "author" },
     el("span", { class: "dot", style: { background: member.color } }), member.name);
+}
+
+// 스프린트 id → 번호 ("S2" 배지를 붙일 때 써요)
+async function loadSprintNumbers() {
+  const sprints = await api("/api/sprints");
+  return Object.fromEntries(sprints.map((s) => [s.id, s.number]));
+}
+
+function sprintBadge(sprintNumbers, sprintId) {
+  const number = sprintId && sprintNumbers[sprintId];
+  return number ? el("span", { class: "sprint-badge" }, `S${number}`) : null;
 }
 
 function achievementRate(todos) {

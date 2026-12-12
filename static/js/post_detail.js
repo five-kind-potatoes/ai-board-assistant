@@ -6,6 +6,7 @@ const commentList = document.getElementById("comment-list");
 const commentForm = document.getElementById("comment-form");
 let memberOf = null;
 let post = null;
+let sprintNumbers = {};
 
 function renderPost() {
   const mine = post.author_id === getMe();
@@ -15,6 +16,7 @@ function renderPost() {
     el("header", { class: "post-head" },
       el("h1", {}, post.title),
       el("div", { class: "post-meta" },
+        sprintBadge(sprintNumbers, post.sprint_id),
         authorChip(memberOf(post.author_id)),
         el("span", { class: "muted" }, formatDateTime(post.created_at) + (edited ? " (수정됨)" : ""))),
     ),
@@ -93,8 +95,9 @@ commentForm.addEventListener("submit", async (e) => {
   }
 });
 
-membersReady.then((members) => {
+Promise.all([membersReady, loadSprintNumbers()]).then(([members, numbers]) => {
   memberOf = memberLookup(members);
+  sprintNumbers = numbers;
   return load();
 }).catch((err) => {
   postBox.replaceChildren(el("p", { class: "muted" }, err.message));
