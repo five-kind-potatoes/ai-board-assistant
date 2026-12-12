@@ -58,14 +58,14 @@ async function renderCoreTimeCard() {
   const item = await api(`/api/core-times/${today}`);
   if (!item.saved) {
     card.replaceChildren(
-      el("p", { class: "mini-label" }, "☕ 오늘의 코어타임"),
+      el("p", { class: "mini-label" }, "🕑 오늘의 코어타임"),
       el("p", { class: "muted" }, "아직 오늘 코어타임이 없어요."),
       el("a", { href: "/coretime", class: "mini-link" }, "스크럼에서 정하고 적기 →"));
     return;
   }
   setChildren(card,
-    el("p", { class: "mini-label" }, "☕ 오늘의 코어타임",
-      item.time ? el("span", { class: "ct-time" }, `🕑 ${formatTimeKo(item.time)}`) : null),
+    el("p", { class: "mini-label" }, "🕑 오늘의 코어타임",
+      item.time ? el("span", { class: "ct-time" }, `${formatTimeKo(item.time)}`) : null),
     el("a", { href: "/coretime", class: "mini-title" }, item.topic),
     item.note ? el("p", { class: "muted small clamp" }, item.note) : null);
 }

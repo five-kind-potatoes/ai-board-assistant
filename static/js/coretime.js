@@ -53,7 +53,7 @@ async function loadList() {
         formatKoreanDate(item.date),
         item.date === today ? el("span", { class: "badge" }, "오늘") : null),
       el("div", { class: "ct-body" },
-        item.time ? el("span", { class: "ct-time" }, `🕑 ${formatTimeKo(item.time)}`) : null,
+        item.time ? el("span", { class: "ct-time" }, `${formatTimeKo(item.time)}`) : null,
         el("strong", {}, item.topic),
         item.note ? el("p", { class: "ct-note" }, item.note) : null,
         el("span", { class: "muted small" }, `${nameOf(item.updated_by)} 감자가 적었어요`)),
