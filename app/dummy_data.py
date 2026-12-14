@@ -22,15 +22,21 @@ _WEEKDAYS = "월화수목금토일"
 
 
 def sentiment_summary(posts):
-    """호재/악재/중립 개수와 비율. 실제로는 MCP tool get_sentiment_stats가 계산합니다."""
+    """호재/악재/중립 개수와 비율. 나중에는 MCP tool get_sentiment_stats가 같은 계산을 합니다.
+
+    분류가 끝난 글(llm, user)만 셉니다. pending(분류 전)·failed 글은 sentiment가 임시 neutral이라
+    세면 중립이 부풀려집니다. 대신 classified / total로 "몇 건 중 몇 건 기준인지"를 화면에 보여줍니다.
+    """
     counts = {key: 0 for key in SENTIMENT_LABELS}
     for post in posts:
-        counts[post["sentiment"]] += 1
-    total = sum(counts.values()) or 1
+        if post.get("sentiment_status", "user") in ("llm", "user"):
+            counts[post["sentiment"]] += 1
+    classified = sum(counts.values())
     return {
         "counts": counts,
-        "ratio": {key: round(value * 100 / total) for key, value in counts.items()},
-        "total": sum(counts.values()),
+        "ratio": {key: round(value * 100 / (classified or 1)) for key, value in counts.items()},
+        "classified": classified,
+        "total": len(posts),
     }
 
 

@@ -30,6 +30,8 @@ def insert_fixture_posts(path: Path = FIXTURE_FILE) -> int:
                 body=item.get("body") or item["summary"],
                 author=item["author"],
                 sentiment=item["sentiment"],
+                # fixture 글은 감성이 이미 정해져 있으므로 "분류 끝난 글"로 넣습니다 (수집 글=llm, 사용자 글=user)
+                sentiment_status="llm" if is_collected else "user",
                 reaction_bullish=item["reactions"][0],
                 reaction_bearish=item["reactions"][1],
                 is_ai_summary=is_collected,

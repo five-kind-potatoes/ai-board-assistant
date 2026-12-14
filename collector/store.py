@@ -41,11 +41,14 @@ def save_items(items: list[NewsItem]) -> SaveReport:
                 summary=item.summary,
                 body=item.summary,          # 전문은 저장하지 않으므로 본문 = 발췌문
                 author=COLLECTOR_AUTHOR,
-                sentiment="neutral",        # 호재/악재 분류는 LLM 단계에서 (이번 범위 아님)
-                is_ai_summary=False,        # 아직 AI 번역·요약 전 → 화면에 "AI 번역·요약" 표시 안 함
+                sentiment="neutral",        # 임시값. 저장 직후 sentiment/ 단계가 LLM으로 분류함
+                sentiment_status="pending",  # "아직 분류 전" 표시. 진짜 중립(llm + neutral)과 구분됨
+                is_ai_summary=False,        # 아직 번역 전. sentiment/가 번역하면 True ("AI 번역" 표시)
                 source=item.source,
                 source_url=item.source_url,
                 original_lang=item.original_lang,
+                title_original=item.title,      # 번역 후에도 원문을 남겨 둠 (title은 한국어로 바뀜)
+                summary_original=item.summary,
                 created_at=item.created_at,
                 tags=_get_or_create_tags(s, item.tags),
                 coins=[PostCoin(symbol=c) for c in item.coins],

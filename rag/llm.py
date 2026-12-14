@@ -48,7 +48,12 @@ class GeminiLLM(LLM):
 
     def __init__(self, api_key: str | None = None, model: str | None = None, client=None,
                  max_retries: int = 2, timeout_sec: float = 30.0,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep,
+                 schema: dict | None = None, max_output_tokens: int = 1024):
+        # schema: 강제할 출력 JSON 모양. 기본은 RAG 답변 모양(ANSWER_SCHEMA).
+        #         감성 분류(sentiment/)처럼 다른 일에 같은 클래스를 쓸 때는 그 일의 스키마를 넘깁니다.
+        self.schema = schema or ANSWER_SCHEMA
+        self.max_output_tokens = max_output_tokens
         self.model_id = (model or os.getenv("LLM_MODEL") or DEFAULT_LLM_MODEL).strip().removeprefix("models/")
         self.max_retries = max_retries
         self._sleep = sleep
@@ -73,9 +78,9 @@ class GeminiLLM(LLM):
         config = types.GenerateContentConfig(
             system_instruction=system,        # 규칙은 시스템 영역에 둠. 사용자 메시지(근거·질문)와 분리
             temperature=0,                    # 같은 입력에는 같은 답 (재현성)
-            max_output_tokens=1024,
+            max_output_tokens=self.max_output_tokens,
             response_mime_type="application/json",
-            response_json_schema=ANSWER_SCHEMA,
+            response_json_schema=self.schema,
             # 근거를 읽고 짧게 답하는 일이라 긴 "생각"이 필요 없습니다 (생각 토큰은 출력 한도와 시간을 씀)
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
         )

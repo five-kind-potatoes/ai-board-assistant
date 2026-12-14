@@ -84,7 +84,7 @@ def call_with_retry(
             if not e.retryable or attempt >= max_retries:
                 raise
             delay = min(max_delay, base_delay * (2 ** attempt)) + jitter()
-            logger.warning("embedding retry %d/%d in %.1fs: %s", attempt + 1, max_retries, delay, e)
+            logger.warning("API retry %d/%d in %.1fs: %s", attempt + 1, max_retries, delay, e)
             sleep(delay)
             attempt += 1
 

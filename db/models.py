@@ -50,6 +50,16 @@ class Post(Base):
     body: Mapped[str] = mapped_column(Text)             # 번역·요약 본문 또는 사용자 글 본문
     author: Mapped[str] = mapped_column(String(30))     # 수집 글은 "collector"
     sentiment: Mapped[str] = mapped_column(String(10), default="neutral")  # bullish / bearish / neutral
+    # 감성 값이 "어떻게 정해졌는가". sentiment만 보면 "아직 분류 전"과 "진짜 중립"이 둘 다 neutral이라 구분이 안 됩니다.
+    #   pending: 수집됐지만 아직 LLM 분류 전 (sentiment는 임시로 neutral)
+    #   llm:     LLM이 분류함 (sentiment_reason, sentiment_model, sentiment_at이 채워짐)
+    #   user:    사용자가 글쓰기 화면에서 직접 고름. LLM이 다시 분류하지 않음
+    #   failed:  LLM 분류를 여러 번 시도했지만 실패. 같은 글에 계속 호출하지 않도록 멈춤
+    sentiment_status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
+    sentiment_reason: Mapped[str | None] = mapped_column(String(200))   # LLM이 준 한 줄 이유 (한국어)
+    sentiment_model: Mapped[str | None] = mapped_column(String(60))     # 어느 모델이 분류했는가 (모델을 바꾸면 비교용)
+    sentiment_at: Mapped[datetime | None] = mapped_column(DateTime)     # 분류한 시각 (KST)
+    sentiment_attempts: Mapped[int] = mapped_column(Integer, default=0)  # 실패 횟수. 한도에 닿으면 failed
     reaction_bullish: Mapped[int] = mapped_column(Integer, default=0)
     reaction_bearish: Mapped[int] = mapped_column(Integer, default=0)
     is_ai_summary: Mapped[bool] = mapped_column(default=False)
@@ -57,6 +67,10 @@ class Post(Base):
     source: Mapped[str | None] = mapped_column(String(100))
     source_url: Mapped[str | None] = mapped_column(String(500), unique=True)  # 수집 시 URL 기준 중복 제거
     original_lang: Mapped[str] = mapped_column(String(5), default="ko")
+    # 수집 글의 원문(영어) 제목·발췌. LLM이 번역하면 title/summary/body는 한국어로 바뀌고, 원문은 여기 남습니다.
+    # (사용자 글은 비어 있음)
+    title_original: Mapped[str | None] = mapped_column(String(200))
+    summary_original: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
     tags: Mapped[list[Tag]] = relationship(secondary=post_tags, lazy="selectin")
