@@ -1,4 +1,7 @@
-"""수집 글의 호재/악재/중립을 LLM으로 분류해 DB에 저장합니다.
+"""수집 글을 LLM으로 가공해 DB에 저장합니다: 호재/악재/중립 분류 + 한국어 번역 (한 번 호출).
+
+번역은 새로 수집된 글(pending)에만 합니다. 이미 분류가 끝난 예전 영어 글은 다시 부르지 않습니다 (호출 절약).
+필요하면 `--translate-recent N`으로 최근 N건만 골라 다시 가공할 수 있습니다.
 
 흐름 (한 회차):
   1. DB에서 sentiment_status='pending'인 수집 글을 최신순으로 최대 batch_size × max_calls건 꺼냄
@@ -16,11 +19,13 @@
   python -m sentiment.classify              대기 중(pending) 글을 한 회차 분량만 분류 (최대 50건)
   python -m sentiment.classify --backfill   대기 중 글이 없어질 때까지 (기존 글 한꺼번에 분류할 때)
   python -m sentiment.classify --fake       LLM 대신 키워드 규칙 가짜 분류기 (키 불필요, 연습용)
+  python -m sentiment.classify --translate-recent 20   번역 안 된 예전 글 중 최근 20건만 다시 가공
 """
 import argparse
 import json
 import logging
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -28,7 +33,10 @@ from typing import Callable
 
 from sqlalchemy import select, update
 
-from sentiment.prompt import LABELS, REASON_MAX, RESULT_SCHEMA, SYSTEM_PROMPT, build_user_message
+from sentiment.prompt import (LABELS, REASON_MAX, RESULT_SCHEMA, SUMMARY_KO_MAX, SYSTEM_PROMPT, TITLE_KO_MAX,
+                              build_user_message)
+
+_HANGUL = re.compile(r"[가-힣]")
 
 logger = logging.getLogger("sentiment")
 
@@ -60,6 +68,8 @@ class Label:
     id: int
     label: str      # bullish / bearish / neutral
     reason: str
+    title_ko: str = ""
+    summary_ko: str = ""
 
 
 class ResponseError(ValueError):
@@ -69,6 +79,11 @@ class ResponseError(ValueError):
 # ---------------------------------------------------------------------------
 # 1. 응답 검증: LLM 출력은 믿지 않고 코드가 확인합니다
 # ---------------------------------------------------------------------------
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(str(text or "").split())                # 줄바꿈·연속 공백 정리
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
 
 def parse_response(text: str, expected_ids: list[int]) -> tuple[dict[int, Label], list[str]]:
     """LLM 응답 JSON → {id: Label}, 문제 목록.
@@ -100,13 +115,17 @@ def parse_response(text: str, expected_ids: list[int]) -> tuple[dict[int, Label]
         if label not in LABELS:
             problems.append(f"id {pid}: 잘못된 라벨 {label!r:.20}")
             continue
-        reason = " ".join(str(reason or "").split())            # 줄바꿈·연속 공백 정리
+        reason = _clip(reason, REASON_MAX)
+        title_ko = _clip(item.get("title_ko"), TITLE_KO_MAX)
+        summary_ko = _clip(item.get("summary_ko"), SUMMARY_KO_MAX)
         if not reason:
             problems.append(f"id {pid}: 이유가 비어 있음")
             continue
-        if len(reason) > REASON_MAX:
-            reason = reason[: REASON_MAX - 1].rstrip() + "…"
-        accepted[pid] = Label(pid, label, reason)
+        # 번역 확인: 비어 있거나 한글이 한 글자도 없으면 번역이 안 된 것 (영어를 그대로 돌려준 경우 등)
+        if not _HANGUL.search(title_ko) or (summary_ko and not _HANGUL.search(summary_ko)):
+            problems.append(f"id {pid}: 번역이 비었거나 한국어가 아님")
+            continue
+        accepted[pid] = Label(pid, label, reason, title_ko, summary_ko)
     return accepted, problems
 
 
@@ -129,12 +148,19 @@ def pending_articles(limit: int | None) -> list[Article]:
         stmt = select(Post).where(Post.sentiment_status == "pending").order_by(Post.created_at.desc())
         if limit:
             stmt = stmt.limit(limit)
-        return [Article(p.id, p.title, p.summary or "", p.source or "", [c.symbol for c in p.coins])
+        # LLM에는 항상 원문을 보냅니다 (다시 가공할 때 번역문을 또 번역하지 않게)
+        return [Article(p.id, p.title_original or p.title, p.summary_original or p.summary or "",
+                        p.source or "", [c.symbol for c in p.coins])
                 for p in s.scalars(stmt)]
 
 
 def save_labels(labels: dict[int, Label], model_id: str) -> int:
-    """검증된 라벨 저장. 여전히 pending인 글만 바꿉니다 (그사이 다른 실행이 바꿨으면 건드리지 않음)."""
+    """검증된 결과 저장. 여전히 pending인 글만 바꿉니다 (그사이 다른 실행이 바꿨으면 건드리지 않음).
+
+    번역: 외국어 글이면 title/summary/body를 한국어로 바꾸고 is_ai_summary=True ("AI 번역" 표시).
+          원문은 title_original/summary_original에 이미 들어 있습니다 (collector/store.py).
+          RAG 색인은 내용이 바뀐 것을 해시로 알아채고 다음 색인 때 한국어로 다시 임베딩합니다.
+    """
     from db.models import Post
     from db.repository import now_kst
     from db.session import SessionLocal
@@ -143,13 +169,18 @@ def save_labels(labels: dict[int, Label], model_id: str) -> int:
     saved = 0
     with SessionLocal() as s:
         for lab in labels.values():
-            res = s.execute(
-                update(Post)
-                .where(Post.id == lab.id, Post.sentiment_status == "pending")
-                .values(sentiment=lab.label, sentiment_status="llm", sentiment_reason=lab.reason,
-                        sentiment_model=model_id, sentiment_at=now)
-            )
-            saved += res.rowcount
+            post = s.get(Post, lab.id)
+            if post is None or post.sentiment_status != "pending":
+                continue
+            post.sentiment, post.sentiment_status = lab.label, "llm"
+            post.sentiment_reason, post.sentiment_model, post.sentiment_at = lab.reason, model_id, now
+            if post.original_lang != "ko" and lab.title_ko:
+                if post.title_original is None:          # 혹시 원문이 비어 있으면 덮어쓰기 전에 보관
+                    post.title_original, post.summary_original = post.title, post.summary
+                post.title = lab.title_ko
+                post.summary = post.body = lab.summary_ko or post.summary
+                post.is_ai_summary = True
+            saved += 1
         s.commit()
     return saved
 
@@ -170,6 +201,23 @@ def record_failures(ids: list[int]) -> int:
                         .values(sentiment_status="failed"))
         s.commit()
         return res.rowcount
+
+
+def requeue_untranslated(n: int) -> int:
+    """번역 안 된 예전 수집 글 중 최근 n건을 다시 pending으로 (번역 기능 이전에 분류만 된 글용)."""
+    from db.models import Post
+    from db.session import SessionLocal
+
+    with SessionLocal() as s:
+        ids = list(s.scalars(select(Post.id)
+                             .where(Post.author == "collector", Post.original_lang != "ko",
+                                    Post.is_ai_summary.is_(False), Post.sentiment_status.in_(("llm", "failed")))
+                             .order_by(Post.created_at.desc()).limit(n)))
+        if ids:
+            s.execute(update(Post).where(Post.id.in_(ids))
+                      .values(sentiment_status="pending", sentiment_attempts=0))
+        s.commit()
+        return len(ids)
 
 
 def reset_failed() -> int:
@@ -214,9 +262,9 @@ def make_llm(fake: bool = False):
         from sentiment.fake import KeywordFakeLLM
         return KeywordFakeLLM()
     from rag.llm import GeminiLLM
-    # 10건 × 이유 60자 + JSON 껍데기 → 1024 토큰이면 빠듯해서 2048. 배치 작업이라 재시도를 조금 더 허용.
+    # 10건 × (번역 제목 + 번역 발췌 최대 400자 + 이유 60자) → 넉넉히 8192 토큰. 배치 작업이라 재시도를 조금 더 허용.
     return GeminiLLM(model=os.getenv("SENTIMENT_MODEL") or None, schema=RESULT_SCHEMA,
-                     max_output_tokens=2048, max_retries=3, timeout_sec=60.0)
+                     max_output_tokens=8192, max_retries=3, timeout_sec=90.0)
 
 
 def run_classification(llm=None, batch_size: int = BATCH_SIZE, max_calls: int | None = MAX_CALLS_PER_RUN,
@@ -273,10 +321,12 @@ def run_classification(llm=None, batch_size: int = BATCH_SIZE, max_calls: int | 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="수집 글의 호재/악재/중립을 LLM으로 분류합니다.")
+    parser = argparse.ArgumentParser(description="수집 글을 LLM으로 번역하고 호재/악재/중립을 분류합니다.")
     parser.add_argument("--backfill", action="store_true", help="대기 중인 글이 없어질 때까지 분류")
     parser.add_argument("--fake", action="store_true", help="LLM 대신 키워드 규칙 가짜 분류기 (키 불필요)")
     parser.add_argument("--retry-failed", action="store_true", help="failed 글을 다시 대기(pending)로 돌린 뒤 분류")
+    parser.add_argument("--translate-recent", type=int, metavar="N",
+                        help="번역 안 된 예전 수집 글 중 최근 N건을 다시 가공 (분류도 새로 함)")
     args = parser.parse_args(argv)
 
     try:
@@ -291,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.retry_failed:
         print(f"failed → pending: {reset_failed()}건")
+    if args.translate_recent:
+        print(f"번역 대기로 돌림: {requeue_untranslated(args.translate_recent)}건")
     report = run_classification(max_calls=None if args.backfill else MAX_CALLS_PER_RUN, fake=args.fake)
     print(report.summary())
     return 1 if report.stopped else 0

@@ -77,7 +77,7 @@
           <button type="button" class="link-btn expand">펼쳐보기</button>
           <div class="chips">
             {% if post.sentiment != "neutral" %}{{ sentiment_badge(post.sentiment) }}{% endif %}
-            {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 요약</span>{% endif %}
+            {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 번역</span>{% endif %}
             {% if post.author != "collector" %}<span class="user-chip">사용자 글</span>{% endif %}
             {{ coin_chips(post.coins) }}
             {# 과제 요구사항(목록에 작성자·태그·작성일)이라 태그는 옅은 글자로 유지 #}

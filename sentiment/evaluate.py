@@ -75,7 +75,8 @@ def to_articles(items: list[dict]) -> list[Article]:
     out = []
     for i, it in enumerate(items):
         p = by_url.get(it["source_url"])
-        out.append(Article(i, it["title"], (p.summary if p else ""), (p.source if p else "") or "",
+        excerpt = (p.summary_original or p.summary) if p else ""      # 원문 발췌 (번역문 아님)
+        out.append(Article(i, it["title"], excerpt, (p.source if p else "") or "",
                            [c.symbol for c in p.coins] if p else []))
     return out
 

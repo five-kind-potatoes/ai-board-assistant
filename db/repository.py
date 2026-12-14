@@ -45,6 +45,7 @@ def post_to_dict(post: Post, with_comments: bool = True) -> dict:
         "source": post.source,
         "source_url": post.source_url,
         "original_lang": post.original_lang,
+        "title_original": post.title_original,       # 번역된 수집 글의 원문 제목 (없으면 None)
         "comment_count": len(post.comments),
         "created_at": post.created_at.isoformat(timespec="seconds"),
     }

@@ -100,6 +100,7 @@ h2 { font-size: 1rem; margin: 0 0 10px; }
 .badge.neutral { background: var(--neutral); }
 .badge.pending { background: transparent; color: var(--neutral); border: 1px solid var(--line); }  /* 감성 분류 전 */
 .sentiment-reason { margin: 8px 0 0; font-size: 0.85rem; }
+.original-title { margin: -4px 0 8px; font-size: 0.85rem; }
 .ai-chip { padding: 1px 8px; border-radius: 6px; background: #e3fafc; color: var(--accent); font-size: 0.75rem; font-weight: 600; }
 .user-chip { padding: 1px 8px; border-radius: 6px; background: #fff4e6; color: #d9480f; font-size: 0.75rem; }
 .coin-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 3px; border: 1px solid var(--line); border-radius: 12px; font-size: 0.75rem; font-weight: 600; }

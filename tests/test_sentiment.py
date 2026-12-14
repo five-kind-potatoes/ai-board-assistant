@@ -22,7 +22,9 @@ def add_collected(n: int, title: str = "News {i}") -> list[int]:
     ids = []
     with SessionLocal() as s:
         for i in range(n):
-            p = Post(title=title.format(i=i), summary=f"excerpt {i}", body=f"excerpt {i}", author="collector",
+            t = title.format(i=i)
+            p = Post(title=t, summary=f"excerpt {i}", body=f"excerpt {i}", author="collector",
+                     title_original=t, summary_original=f"excerpt {i}",
                      sentiment="neutral", sentiment_status="pending", source="Sample",
                      source_url=f"https://news.example.org/{i}", original_lang="en",
                      created_at=BASE + timedelta(minutes=i))
@@ -34,8 +36,10 @@ def add_collected(n: int, title: str = "News {i}") -> list[int]:
 
 
 def answer(*items) -> str:
-    """FakeLLM이 돌려줄 응답 JSON. items: (id, label[, reason])"""
-    return json.dumps({"results": [{"id": i[0], "label": i[1], "reason_ko": i[2] if len(i) > 2 else "이유"}
+    """FakeLLM이 돌려줄 응답 JSON. items: (id, label[, reason[, title_ko]])"""
+    return json.dumps({"results": [{"id": i[0], "label": i[1], "reason_ko": i[2] if len(i) > 2 else "이유",
+                                    "title_ko": i[3] if len(i) > 3 else f"번역 제목 {i[0]}",
+                                    "summary_ko": f"번역 발췌 {i[0]}"}
                                    for i in items]}, ensure_ascii=False)
 
 
@@ -53,19 +57,23 @@ def run(llm, **kw):
 # ---------- 응답 검증 ----------
 
 def test_parse_response_keeps_valid_items_and_drops_bad_ones():
+    ko = {"title_ko": "비트코인 ETF", "summary_ko": "자금 유입"}
     text = json.dumps({"results": [
-        {"id": 1, "label": "bullish", "reason_ko": "ETF  자금\n유입"},
-        {"id": 2, "label": "moon", "reason_ko": "x"},          # 잘못된 라벨
-        {"id": 99, "label": "bearish", "reason_ko": "x"},      # 보내지 않은 id (지어낸 id)
-        {"id": 1, "label": "bearish", "reason_ko": "x"},       # 중복 → 처음 것만
-        {"id": True, "label": "neutral", "reason_ko": "x"},    # bool은 id가 아님
-        {"id": 3, "label": "neutral", "reason_ko": "  "},      # 빈 이유
+        {"id": 1, "label": "bullish", "reason_ko": "ETF  자금\n유입", **ko},
+        {"id": 2, "label": "moon", "reason_ko": "x", **ko},          # 잘못된 라벨
+        {"id": 99, "label": "bearish", "reason_ko": "x", **ko},      # 보내지 않은 id (지어낸 id)
+        {"id": 1, "label": "bearish", "reason_ko": "x", **ko},       # 중복 → 처음 것만
+        {"id": True, "label": "neutral", "reason_ko": "x", **ko},    # bool은 id가 아님
+        {"id": 3, "label": "neutral", "reason_ko": "  ", **ko},      # 빈 이유
+        {"id": 4, "label": "neutral", "reason_ko": "이유", "title_ko": "Bitcoin ETF", "summary_ko": "x"},  # 번역 안 됨
+        {"id": 5, "label": "neutral", "reason_ko": "이유", "summary_ko": "발췌"},                          # 제목 없음
         "garbage",
     ]})
-    labels, problems = sc.parse_response(text, [1, 2, 3])
+    labels, problems = sc.parse_response(text, [1, 2, 3, 4, 5])
     assert list(labels) == [1]
     assert labels[1].label == "bullish" and labels[1].reason == "ETF 자금 유입"
-    assert len(problems) == 6
+    assert labels[1].title_ko == "비트코인 ETF" and labels[1].summary_ko == "자금 유입"
+    assert len(problems) == 8
 
 
 def test_parse_response_clips_long_reason():
@@ -203,12 +211,16 @@ def test_detail_shows_pending_badge_and_reason(empty_app):
 def test_add_missing_columns_upgrades_old_db_once(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
     with engine.begin() as c:
-        c.execute(text("CREATE TABLE posts (id INTEGER PRIMARY KEY, author VARCHAR(30), sentiment VARCHAR(10))"))
-        c.execute(text("INSERT INTO posts (author, sentiment) VALUES ('collector', 'neutral'), ('j', 'bullish')"))
-    assert "sentiment_status" in add_missing_columns(engine)
+        c.execute(text("CREATE TABLE posts (id INTEGER PRIMARY KEY, title VARCHAR(200), summary TEXT, "
+                       "author VARCHAR(30), sentiment VARCHAR(10))"))
+        c.execute(text("INSERT INTO posts (title, summary, author, sentiment) VALUES "
+                       "('BTC up', 'ex', 'collector', 'neutral'), ('제 글', '본문', 'j', 'bullish')"))
+    added = add_missing_columns(engine)
+    assert "sentiment_status" in added and "title_original" in added
     with engine.connect() as c:
-        rows = c.execute(text("SELECT author, sentiment_status, sentiment_attempts FROM posts ORDER BY id")).all()
-    assert rows == [("collector", "pending", 0), ("j", "user", 0)]
+        rows = c.execute(text("SELECT author, sentiment_status, sentiment_attempts, title_original, summary_original "
+                              "FROM posts ORDER BY id")).all()
+    assert rows == [("collector", "pending", 0, "BTC up", "ex"), ("j", "user", 0, None, None)]
     assert add_missing_columns(engine) == []                               # 두 번째는 할 일 없음
 
 
@@ -250,3 +262,37 @@ def test_evaluate_waits_out_temporary_overload_then_aborts_cleanly(empty_app, tm
     assert result["accuracy"] == 1.0 and sleeps == [15.0]                   # 한 번 기다렸다 성공
     with pytest.raises(ev.EvalAborted):
         ev.evaluate(items, FakeLLM(busy, busy, busy), sleep=sleeps.append)  # 계속 503 → 한 줄 오류로
+
+
+
+# ---------- 번역 ----------
+
+def test_translation_replaces_text_and_keeps_original(empty_app):
+    (pid,) = add_collected(1, title="Bitcoin drops 5% {i}")
+    run(FakeLLM(answer((pid, "bearish", "가격 하락", "비트코인 5% 하락"))))
+    p = status_of(pid)
+    assert (p.title, p.summary, p.body, p.is_ai_summary) == ("비트코인 5% 하락", f"번역 발췌 {pid}", f"번역 발췌 {pid}", True)
+    assert (p.title_original, p.summary_original) == ("Bitcoin drops 5% 0", "excerpt 0")
+    html = empty_app.test_client().get(f"/posts/{pid}").get_data(as_text=True)
+    assert "비트코인 5% 하락" in html and "원문: Bitcoin drops 5% 0" in html
+
+
+def test_llm_always_receives_original_text(empty_app):
+    (pid,) = add_collected(1, title="Ether ETF inflows {i}")
+    run(FakeLLM(answer((pid, "bullish"))))
+    assert sc.requeue_untranslated(5) == 0                                   # 이미 번역됨 → 대상 아님
+    with SessionLocal() as s:                                               # 번역 전 상태의 예전 글 흉내
+        p = s.get(Post, pid)
+        p.is_ai_summary, p.title = False, "번역 제목"
+        s.commit()
+    assert sc.requeue_untranslated(5) == 1 and status_of(pid).sentiment_status == "pending"
+    llm = FakeLLM(answer((pid, "bullish")))
+    run(llm)
+    assert "Ether ETF inflows 0" in llm.calls[0][1] and "번역 제목" not in llm.calls[0][1]
+
+
+def test_untranslated_answer_is_retried_not_saved(empty_app):
+    (pid,) = add_collected(1)
+    run(FakeLLM(answer((pid, "neutral", "이유", "News 0"))))                 # 영어 그대로 돌려줌
+    p = status_of(pid)
+    assert p.sentiment_status == "pending" and p.sentiment_attempts == 1 and p.title == "News 0"

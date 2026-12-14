@@ -23,6 +23,8 @@ ADDED_COLUMNS = [
     ("posts", "sentiment_model", "VARCHAR(60)"),
     ("posts", "sentiment_at", "TIMESTAMP"),
     ("posts", "sentiment_attempts", "INTEGER NOT NULL DEFAULT 0"),
+    ("posts", "title_original", "VARCHAR(200)"),
+    ("posts", "summary_original", "TEXT"),
 ]
 
 
@@ -44,4 +46,8 @@ def add_missing_columns(engine) -> list[str]:
             # 기존 글의 상태를 정합니다. 수집 글은 지금까지 전부 임시 neutral이었으므로 pending(분류 대상),
             # 사용자 글은 작성자가 직접 고른 값이므로 user(LLM이 건드리지 않음).
             conn.execute(text("UPDATE posts SET sentiment_status = 'user' WHERE author <> 'collector'"))
+        if "title_original" in added:
+            # 지금까지의 수집 글은 번역 전(영어)이므로, 현재 제목·발췌가 곧 원문입니다.
+            conn.execute(text("UPDATE posts SET title_original = title, summary_original = summary "
+                              "WHERE author = 'collector'"))
     return added

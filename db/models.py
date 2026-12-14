@@ -67,6 +67,10 @@ class Post(Base):
     source: Mapped[str | None] = mapped_column(String(100))
     source_url: Mapped[str | None] = mapped_column(String(500), unique=True)  # 수집 시 URL 기준 중복 제거
     original_lang: Mapped[str] = mapped_column(String(5), default="ko")
+    # 수집 글의 원문(영어) 제목·발췌. LLM이 번역하면 title/summary/body는 한국어로 바뀌고, 원문은 여기 남습니다.
+    # (사용자 글은 비어 있음)
+    title_original: Mapped[str | None] = mapped_column(String(200))
+    summary_original: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
     tags: Mapped[list[Tag]] = relationship(secondary=post_tags, lazy="selectin")

@@ -5,12 +5,16 @@
 <article class="detail" data-post-id="{{ post.id }}">
   <a class="back" href="/">← 피드</a>
   <h1>{{ post.title }}</h1>
+  {# 번역된 수집 글은 원문 제목을 작게 함께 보여줍니다 (sentiment/classify.py save_labels) #}
+  {% if post.is_ai_summary and post.title_original and post.title_original != post.title %}
+  <p class="original-title muted">원문: {{ post.title_original }}</p>
+  {% endif %}
   <div class="detail-meta muted">
     {{ post.created_at[:10]|replace("-", ".") }} {{ post.created_at|hhmm }}
     · {{ post.author }}
     {% if post.sentiment_status in ("pending", "failed") %}<span class="badge pending">분류 전</span>
     {% else %}{{ sentiment_badge(post.sentiment) }}{% endif %}
-    {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 번역·요약</span>{% endif %}
+    {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 번역</span>{% endif %}
   </div>
 
   {# LLM이 분류한 글은 한 줄 이유를 보여줍니다 (sentiment/classify.py가 저장) #}

@@ -40,5 +40,6 @@ class KeywordFakeLLM(LLM):
         results = []
         for a in articles:
             label = keyword_label(f"{a['title']} {a['excerpt']}")
-            results.append({"id": a["id"], "label": label, "reason_ko": "키워드 규칙으로 정한 가짜 분류입니다."})
+            results.append({"id": a["id"], "label": label, "reason_ko": "키워드 규칙으로 정한 가짜 분류입니다.",
+                            "title_ko": f"[가짜 번역] {a['title']}", "summary_ko": f"[가짜 번역] {a['excerpt']}"})
         return json.dumps({"results": results}, ensure_ascii=False)

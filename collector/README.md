@@ -41,5 +41,5 @@ Chroma는 웹이 읽기만 하므로 지금 규모에서는 문제가 없지만,
 - **본문 전문은 저장하지 않습니다.** RSS `<description>`을 300자 안에서 자른 발췌, 제목, 원문 링크만 씁니다. 일부 피드가 주는 `content:encoded`(전문)는 일부러 읽지 않습니다.
 - 약관에서 자동 수집·AI 활용을 명시적으로 금지한 매체(예: Cointelegraph)는 넣지 않습니다.
 - 피드 하나가 실패해도 나머지는 계속 수집합니다. 색인이 실패해도 저장한 글은 남고, 다음 실행 때 해시 비교로 따라잡습니다.
-- 아직 번역·요약을 하지 않습니다. 그래서 글은 영어 원문입니다 (다음 단계).
-- 호재/악재는 저장 직후 `sentiment/`가 LLM으로 분류합니다. 분류 전 글은 `sentiment_status=pending`입니다 ([sentiment/README.md](../sentiment/README.md)).
+- 저장 직후 `sentiment/`가 LLM 한 번 호출로 한국어 번역 + 호재/악재 분류를 합니다. 원문은 `title_original`, `summary_original`에 남습니다.
+- 분류·번역 전 글은 `sentiment_status=pending`입니다 ([sentiment/README.md](../sentiment/README.md)).
