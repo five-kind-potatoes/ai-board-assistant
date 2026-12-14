@@ -12,7 +12,8 @@ class Element {
     this._text = "";
     this.attrs = {};
     this.listeners = {};
-    this.style = { setProperty() {} };
+    const vars = {};
+    this.style = { vars, setProperty(name, value) { vars[name] = value; } };
     this.dataset = {};
     this.className = "";
   }

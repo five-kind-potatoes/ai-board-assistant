@@ -3,7 +3,7 @@ import { api, postUrl } from "./api.js";
 import { app, el, formatDate, formValues, tags } from "./dom.js";
 import { renderMermaid } from "./mermaid.js";
 import { renderMath } from "./math.js";
-import { isCurrent, rememberEditPosition } from "./view.js";
+import { isCurrent, rememberEditPosition, takeNoteHeading } from "./view.js";
 
 export async function renderList(token) {
   const { posts } = await api("/api/posts");
@@ -116,6 +116,7 @@ function noteView(postId, note, token, refresh) {
 }
 
 export async function renderDetail(id, token, assistantWidget) {
+  const target = takeNoteHeading(id); // 개념 상세의 이해도 칸에서 왔을 때만 있다
   const post = await api(postUrl(id));
   if (!isCurrent(token)) return;
   const body = markdownBlock(post.body_html);
@@ -167,5 +168,13 @@ export async function renderDetail(id, token, assistantWidget) {
   for (const root of [body, notes]) { // Mermaid ID는 모듈 전역 순번이라 본문과 note가 겹치지 않는다
     await renderMath(root);
     await renderMermaid(root);
+  }
+  if (target && isCurrent(token)) { // 수식·다이어그램으로 높이가 정해진 뒤 옮긴다
+    const heading = target.heading === null ? null : body.querySelectorAll("h1, h2, h3, h4, h5, h6")[target.heading];
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.scrollIntoView({ block: "start" });
+      heading.focus({ preventScroll: true });
+    } else window.scrollTo(0, 0);
   }
 }

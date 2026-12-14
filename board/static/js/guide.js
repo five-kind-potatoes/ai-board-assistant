@@ -1,9 +1,9 @@
-// 학습 가이드(#/assistant): 목적 표시(변경은 #/settings), 이해도 그래프(홈과 같은 연결·배치, 확대·이동, 노드 = 개념 상세 링크),
-// 관심사 기준 전체 방향(결정적 분석과 AI 새 주제를 나눔), 보조 영역의 과제 RAG 질문(/api/study/ask). 상태 판단과 순서는 서버가 정한다. 퀴즈는 개념 상세(concept.js)에서 한다.
+// 학습 가이드: 상태는 마지막 퀴즈 질문에 대한 판단이며 숙달 점수가 아니다.
+// 서버의 복습 추천 순서를 그대로 사용해 다음 행동과 상태 근거를 보여 준다.
 import { api } from "./api.js";
 import { app, el, formValues } from "./dom.js";
 import { validLinks } from "./graph.js";
-import { NODE_BOX, ZOOM_MAX, ZOOM_MIN, fitScale, layoutGraph, revealOffset, zoomBy } from "./graph_layout.js";
+import { fitScale, layoutGraph } from "./graph_layout.js";
 import { renderMath } from "./math.js";
 import { markdownBlock } from "./posts.js";
 import { GOALS } from "./settings.js";
@@ -14,8 +14,10 @@ export const STATUS = { unchecked: "미확인", checked: "최근 퀴즈 이해�
 export const VERDICT = { understood: "이해함", partial: "부분 이해", not_yet: "아직 아님" };
 export const EDITED = "확인 후 수정됨";
 const AI_LABEL = "AI 추론 · 노트 내용 아님";
+const STATUS_ORDER = ["review", "unchecked", "checked"];
+const GUIDE_PREVIEW_COUNT = 5;
+const DOT_SIZES = [30, 24, 18, 16, 14];
 const SVG_NS = "http://www.w3.org/2000/svg";
-const ZOOM_STEP = 1.25;
 
 export const noteLink = (id, title) => el("a", { href: `#/posts/${encodeURIComponent(id)}`, textContent: title });
 export const conceptHref = (id) => `#/assistant/concepts/${encodeURIComponent(id)}`;
@@ -25,184 +27,162 @@ export const alert = (message) => el("p", { className: "error", role: "alert", t
 export const goalLine = (goal) => (goal
   ? el("p", { className: "meta guide-goal-line" }, `학습 목적: ${GOAL_LABELS[goal]} · `, settingsLink("설정에서 변경"))
   : el("p", { className: "meta guide-goal-line" }, "학습 목적이 설정되지 않았습니다. ", settingsLink("설정에서 목적 고르기")));
+const goalControl = (goal) => el("a", { className: "guide-goal-control", href: "#/settings",
+  textContent: goal ? `학습 목적 · ${GOAL_LABELS[goal]} ↗` : "학습 목적 설정하기 ↗" });
 
-// 같은 탭 세션 안에서만 기억하는 그래프 보기(배율·이동)와 개념 상세로 떠난 노드. 저장하지 않는다.
-let memory = { zoom: 1, pan: { x: 0, y: 0 }, returnTo: null };
+const countStatuses = (notes) => {
+  const counts = { review: 0, unchecked: 0, checked: 0 };
+  for (const note of notes) if (note.status in counts) counts[note.status] += 1;
+  return counts;
+};
 
-export async function renderGuide(token) {
-  // 상태와 연결을 함께 받아 한 번만 배치한다. 연결을 못 받으면 홈처럼 선 없이 배치한다.
-  const statusRequest = api("/api/study/status");
-  const linksRequest = api("/api/graph/links").then(validLinks).catch(() => null);
-  const data = await statusRequest;
-  const linkData = await linksRequest;
-  if (!isCurrent(token)) return;
-  const goal = data.goal;
-  const graph = conceptGraph(data.notes, linkData, token);
-  const direction = el("section", { className: "guide-section guide-direction" }, el("h2", { textContent: "관심사별 전체 방향" }));
-  app.replaceChildren(el("div", { className: "guide-stage" },
-    el("div", { className: "guide-left" },
-      el("h1", { textContent: "학습 가이드" }),
-      el("p", { className: "meta assistant-intro",
-        textContent: "작성 = 이해할 범위, 확인 = 마지막 퀴즈 질문 1개에 대한 AI 판단(노트 전체 숙달 아님), 방향 = AI 제안." }),
-      goalLine(goal),
-      direction,
-      el("details", { className: "guide-section guide-ask-details" },
-        el("summary", { textContent: "노트에 직접 질문하기 (RAG)" }), askForm())),
-    graph.section));
-  graph.start();
-  await loadDirection(direction);
+function statusOverview(notes) {
+  const counts = countStatuses(notes);
+  const percent = notes.length ? Math.round(100 * counts.checked / notes.length) : null;
+  const ring = el("div", { className: "guide-share-ring" },
+    el("strong", { textContent: percent === null ? "—" : `${percent}%` }),
+    el("span", { textContent: "최근 퀴즈 이해함" }));
+  ring.setAttribute("role", "img");
+  ring.setAttribute("aria-label", percent === null
+    ? "노트 0개, 마지막 퀴즈에서 이해함으로 판단된 노트 없음"
+    : `마지막 퀴즈에서 이해함으로 판단된 노트 ${counts.checked}/${notes.length}개, ${percent}%`);
+  ring.style.setProperty("--guide-share", `${percent ?? 0}%`);
+  return el("section", { className: "guide-status-overview", "aria-label": "학습 상태 요약" },
+    el("div", { className: "guide-section-heading" },
+      el("h2", { textContent: "현재 확인 상태" }),
+      el("span", { className: "meta", textContent: `노트 ${notes.length}개` })),
+    el("div", { className: "guide-status-visual" }, ring,
+      el("ul", { className: "guide-status-key" }, ...STATUS_ORDER.map((status) =>
+        el("li", { className: `status-${status}` },
+          el("span", { className: "guide-status-mark", "aria-hidden": "true" }),
+          el("span", { textContent: STATUS[status] }),
+          el("strong", { textContent: String(counts[status]) }))))));
 }
 
-function conceptGraph(notes, linkData, token) {
-  const counts = { review: 0, unchecked: 0, checked: 0 };
-  for (const n of notes) counts[n.status] += 1;
-  const shown = new Set(notes.map((n) => n.id));
-  const links = (linkData?.links ?? []).filter((l) => shown.has(l.source) && shown.has(l.target));
-  const { positions } = layoutGraph(notes.map((n) => n.id), links, linkData?.min_score ?? 1);
-  let { zoom } = memory;
-  const pan = { ...memory.pan };
-  const items = notes.map((n) => {
-    const name = [n.title, STATUS[n.status], n.updated_after_check ? EDITED : null].filter(Boolean).join(", ");
-    const a = el("a", { href: conceptHref(n.id),
-      className: `node understanding-node status-${n.status}${n.updated_after_check ? " is-edited" : ""}` },
-      el("span", { className: "dot" }), el("span", { className: "label", textContent: n.title }),
-      el("span", { className: "node-status", textContent: STATUS[n.status] }));
-    a.setAttribute("aria-label", name);
-    a.dataset.postId = n.id;
-    return { id: n.id, a, li: el("li", {}, a) };
+function nextStudy(notes) {
+  const next = notes.find((note) => note.status !== "checked") || notes[0];
+  if (!next) return el("section", { className: "guide-next is-compact" },
+    label("다음 학습"), el("h2", { textContent: "첫 노트부터 시작하세요" }),
+    el("p", { className: "meta", textContent: "노트를 작성하면 이곳에 다음 학습 항목을 제안합니다." }),
+    el("a", { className: "guide-next-link", href: "#/new", textContent: "노트 작성하기 →" }));
+  const guidance = next.status === "review"
+    ? "노트를 다시 읽고, 기억나는 내용을 먼저 설명한 뒤 퀴즈로 확인해 보세요."
+    : next.status === "unchecked"
+      ? "노트를 덮고 핵심을 떠올려 본 뒤 퀴즈로 확인해 보세요."
+      : "이미 확인한 노트입니다. 시간을 두고 다시 떠올려 보세요.";
+  return el("section", { className: "guide-next is-compact" },
+    label("다음 학습"),
+    el("div", { className: "guide-next-title" }, el("span", { className: `guide-status-mark status-${next.status}`, "aria-hidden": "true" }),
+      el("h2", { textContent: next.title })),
+    el("p", { className: "guide-next-state", textContent: `${STATUS[next.status]}${next.updated_after_check ? ` · ${EDITED}` : ""}` }),
+    el("p", { className: "guide-next-guidance", textContent: guidance }),
+    el("a", { className: "guide-next-link", href: conceptHref(next.id), textContent: "개념 열기 →" }));
+}
+
+function svgEl(tag, attrs, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+}
+
+function noteList(notes, linkData, token) {
+  const preview = notes.slice(0, GUIDE_PREVIEW_COUNT);
+  const hidden = notes.slice(GUIDE_PREVIEW_COUNT);
+  const visible = new Set(preview.map((note) => note.id));
+  const links = (linkData?.links ?? []).filter((link) => visible.has(link.source) && visible.has(link.target));
+  const { positions } = layoutGraph(preview.map((note) => note.id), links, linkData?.min_score ?? 1);
+  const items = preview.map((note, index) => {
+    const size = DOT_SIZES[index]; // 서버 복습 추천 순서의 강조이며 이해도 점수가 아니다.
+    const link = el("a", { className: `node guide-map-node status-${note.status}${note.updated_after_check ? " is-edited" : ""}`,
+      href: conceptHref(note.id) },
+      el("span", { className: "dot", "aria-hidden": "true" }),
+      el("span", { className: "guide-node-caption" },
+        el("span", { className: "label", textContent: note.title }),
+        el("span", { className: "guide-map-status", textContent: STATUS[note.status] })));
+    link.setAttribute("aria-label", `${index + 1}번째 추천, ${note.title}, ${STATUS[note.status]}${note.updated_after_check ? `, ${EDITED}` : ""}`);
+    link.style.setProperty("--guide-dot-size", `${size}px`);
+    return { id: note.id, size, link, item: el("li", {}, link) };
   });
-  const list = el("ul", { className: "graph-area understanding-map" },
-    ...(items.length ? items.map((i) => i.li)
-      : [el("li", { className: "meta guide-graph-empty", textContent: "아직 노트가 없습니다. 노트를 작성하면 여기에 미확인으로 보입니다." })]));
-  list.setAttribute("aria-label", `노트 ${notes.length}개, 복습 추천 순`);
+  const map = el("ol", { className: "graph-area guide-focus-map" }, ...items.map((entry) => entry.item));
+  map.setAttribute("aria-label", `현재 복습 추천 상위 ${preview.length}개`);
   const lineEls = links.map(({ source, target, score }) => {
-    const strength = Math.max(0, Math.min(1, (score - linkData.min_score) / (1 - linkData.min_score)));
+    const strength = Math.max(0, Math.min(1, (score - (linkData?.min_score ?? 0)) / Math.max(0.001, 1 - (linkData?.min_score ?? 0))));
     return { source, target, line: svgEl("line", { "stroke-opacity": (0.3 + 0.3 * strength).toFixed(2) }) };
   });
-  // 그래프는 이 영역 안에서만 그린다(바깥 카드·헤더가 노드를 가리지 않게). 안내·버튼도 영역 밖에 둔다.
-  const viewport = el("div", { className: "guide-graph" },
-    lineEls.length ? svgEl("svg", { class: "graph-links", "aria-hidden": "true", focusable: "false" }, ...lineEls.map((l) => l.line)) : null,
-    list);
-  const screen = new Map();
-
+  const canvas = el("div", { className: "guide-map-canvas" },
+    lineEls.length ? svgEl("svg", { class: "graph-links", "aria-hidden": "true", focusable: "false" }, ...lineEls.map((edge) => edge.line)) : null,
+    map,
+    el("span", { className: "guide-map-order", textContent: "복습 추천 순" }));
+  const list = el("ol", { className: "guide-note-list" }, ...hidden.map((note, index) =>
+    el("li", { className: `guide-note-row status-${note.status}` },
+      el("span", { className: "guide-note-rank", textContent: String(index + GUIDE_PREVIEW_COUNT + 1).padStart(2, "0") }),
+      el("span", { className: "guide-status-mark", "aria-hidden": "true" }),
+      el("div", { className: "guide-note-main" },
+        el("a", { href: conceptHref(note.id), textContent: note.title }),
+        el("span", { className: "guide-note-meta", textContent: `${STATUS[note.status]}${note.updated_after_check ? ` · ${EDITED}` : ""}` })),
+      el("span", { className: "guide-note-arrow", "aria-hidden": "true", textContent: "↗" }))));
+  const section = el("section", { className: "guide-notes" },
+    el("div", { className: "guide-section-heading" }, el("h2", { textContent: "이번에 볼 노트" })),
+    notes.length ? canvas : el("p", { className: "meta", textContent: "아직 노트가 없습니다." }),
+    hidden.length ? el("details", { className: "guide-more-notes" },
+      el("summary", { textContent: `나머지 ${hidden.length}개 노트 보기` }), list) : null);
   function draw() {
-    const rect = viewport.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const scale = fitScale(positions, rect.width, rect.height) * zoom;
-    // 배율 1 미만이면 레이블 상자가 겹칠 수 있어 점만 보인다(포커스·호버 노드는 레이블을 보인다, 접근성 이름은 그대로).
-    viewport.className = `guide-graph${scale < 1 ? " is-compact" : ""}`;
-    for (const { id, li } of items) {
-      const p = positions.get(id);
-      const at = { x: rect.width / 2 + pan.x + scale * p.x, y: rect.height / 2 + pan.y + scale * p.y };
-      screen.set(id, at);
-      li.style.left = `${at.x.toFixed(1)}px`;
-      li.style.top = `${at.y.toFixed(1)}px`;
+    const scale = fitScale(positions, rect.width, rect.height) * (rect.width < 450 ? 0.74 : 0.62);
+    const screen = new Map();
+    for (const { id, link, item } of items) {
+      const point = positions.get(id);
+      const x = rect.width / 2 + scale * point.x;
+      const y = rect.height / 2 + scale * point.y;
+      screen.set(id, { x, y });
+      item.style.left = `${x.toFixed(1)}px`;
+      item.style.top = `${y.toFixed(1)}px`;
+      link.style.setProperty("--node-position", `${Math.round(Math.max(0, Math.min(1, x / rect.width)) * 100)}%`);
     }
     for (const { source, target, line } of lineEls) {
-      const a = screen.get(source), b = screen.get(target);
-      for (const [k, v] of [["x1", a.x], ["y1", a.y], ["x2", b.x], ["y2", b.y]]) line.setAttribute(k, v.toFixed(1));
+      const from = screen.get(source), to = screen.get(target);
+      for (const [key, value] of [["x1", from.x], ["y1", from.y], ["x2", to.x], ["y2", to.y]]) line.setAttribute(key, value.toFixed(1));
     }
-    memory = { ...memory, zoom, pan: { ...pan } };
   }
-  const setZoom = (next) => {
-    const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
-    pan.x *= z / zoom; pan.y *= z / zoom; // 영역 가운데 기준으로 확대·축소
-    zoom = z;
-    draw();
-  };
-  const control = (name, text, action) => {
-    const b = el("button", { type: "button", className: "guide-graph-control", textContent: text });
-    b.setAttribute("aria-label", name);
-    b.addEventListener("click", action);
-    return b;
-  };
-  viewport.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    setZoom(zoomBy(zoom, e.deltaY, e.ctrlKey));
-  }, { passive: false });
-  // 배경을 끌면 이동한다. 노드에서 시작한 끌기는 링크 클릭으로 둔다.
-  let drag = null;
-  viewport.addEventListener("pointerdown", (e) => {
-    if ((e.button ?? 0) !== 0 || items.some((i) => i.a === e.target) || e.target?.closest?.(".understanding-node")) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    viewport.setPointerCapture?.(e.pointerId);
-  });
-  viewport.addEventListener("pointermove", (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    pan.x += e.clientX - drag.x; pan.y += e.clientY - drag.y;
-    drag.x = e.clientX; drag.y = e.clientY;
-    draw();
-  });
-  const stop = () => { drag = null; };
-  viewport.addEventListener("pointerup", stop);
-  viewport.addEventListener("pointercancel", stop);
-  // 키보드 포커스가 간 노드는 상자 전체가 영역 안에 보이게 옮긴다. 영역 크기가 바뀐 뒤에도 다시 맞춘다(포커스는 옮기지 않음).
-  let focusedId = null;
-  function reveal(id) {
-    const at = screen.get(id), rect = viewport.getBoundingClientRect();
-    if (!at) return;
-    const { width: bw, height: bh, dotY } = NODE_BOX;
-    const { dx, dy } = revealOffset({ left: at.x - bw / 2, top: at.y - dotY, right: at.x + bw / 2, bottom: at.y - dotY + bh }, rect);
-    if (dx || dy) { pan.x += dx; pan.y += dy; draw(); } // pan만 바뀌어 영역 크기는 그대로라 ResizeObserver가 다시 불리지 않는다
-  }
-  for (const { id, a } of items) {
-    a.addEventListener("focus", () => {
-      a.className += " is-revealed";
-      focusedId = id;
-      reveal(id);
-    });
-    a.addEventListener("blur", () => {
-      a.className = a.className.replace(" is-revealed", "");
-      if (focusedId === id) focusedId = null;
-    });
-    a.addEventListener("click", () => { memory = { ...memory, returnTo: id }; });
-  }
-  const section = el("section", { className: "guide-understanding" },
-    el("h2", { textContent: "이해도 그래프 · 복습 추천 순" }),
-    el("p", { className: "meta guide-graph-summary",
-      textContent: `노트 ${notes.length}개 · 다시 볼 것 ${counts.review} · 미확인 ${counts.unchecked} · 최근 퀴즈 이해함 ${counts.checked}` }),
-    legend(),
-    lineEls.length ? el("p", { className: "meta", textContent: "선: AI 추천 연결 (내용 유사도)" }) : null,
-    el("div", { className: "guide-graph-tools" },
-      el("p", { className: "meta", textContent: "점을 누르면 개념 상세로 갑니다. 키보드는 Tab → Enter, 배경을 끌어 이동합니다." }),
-      el("div", { className: "guide-graph-controls" },
-        control("확대", "+", () => setZoom(zoom * ZOOM_STEP)), control("축소", "−", () => setZoom(zoom / ZOOM_STEP)),
-        control("맞춤", "⤢", () => { pan.x = 0; pan.y = 0; zoom = 1; draw(); }))),
-    viewport);
   function start() {
     draw();
-    const back = items.find((i) => i.id === memory.returnTo);
-    memory = { ...memory, returnTo: null };
-    back?.a.focus(); // 개념 상세에서 돌아오면 마지막 노드로
     if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(() => {
-        if (!isCurrent(token)) return observer.disconnect();
-        draw();
-        if (focusedId) reveal(focusedId);
-      });
-      observer.observe(viewport);
+      const observer = new ResizeObserver(() => (isCurrent(token) ? draw() : observer.disconnect()));
+      observer.observe(canvas);
     }
   }
   return { section, start };
 }
 
-function svgEl(tag, attrs, ...children) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.append(...children);
-  return node;
+export async function renderGuide(token) {
+  const statusRequest = api("/api/study/status");
+  const linksRequest = api("/api/graph/links").then(validLinks).catch(() => null);
+  const data = await statusRequest;
+  const linkData = await linksRequest;
+  if (!isCurrent(token)) return;
+  const graph = noteList(data.notes, linkData, token);
+  const direction = el("section", { className: "guide-section guide-direction" },
+    el("div", { className: "guide-section-heading" }, el("h2", { textContent: "관심사별 학습 방향" }),
+      settingsLink("관심사 설정 →")));
+  app.replaceChildren(el("div", { className: "guide-stage" },
+    el("div", { className: "guide-overview" },
+      el("div", { className: "guide-hero" },
+        el("p", { className: "guide-eyebrow", textContent: "STUDY GUIDE / YOUR NOTES" }),
+        el("h1", { textContent: "어디부터 다시 볼까요?" }),
+        goalControl(data.goal)),
+      statusOverview(data.notes),
+      graph.section,
+      nextStudy(data.notes)),
+    direction,
+    el("details", { className: "guide-section guide-ask-details" },
+      el("summary", { textContent: "내 노트에 질문하기" }), askForm())));
+  graph.start();
+  await loadDirection(direction);
 }
 
-function legend() {
-  const item = (cls, text) => el("li", {}, el("span", { className: `legend-dot ${cls}` }), text);
-  const items = el("ul", {}, item("status-unchecked", STATUS.unchecked), item("status-review", STATUS.review),
-    item("status-checked", STATUS.checked), item("is-edited", EDITED));
-  items.setAttribute("aria-label", "범례");
-  return el("div", { className: "understanding-legend" }, items,
-    el("p", { className: "meta", textContent: "점 모양은 그 노트에서 받은 마지막 퀴즈 질문 1개의 AI 판단입니다. 노트 전체 숙달·점수가 아닙니다." }));
-}
-
-export function showQuiz(box, quiz, onJudged, onConflict) {
+export function showQuiz(box, quiz, onJudged, onConflict, opts = {}) {
   const id = `guide-answer-${quiz.post.id}-${quiz.section?.index ?? 0}`;
   const answer = el("textarea", { id, name: "answer", required: true, maxLength: 5000, rows: 4 });
   const submit = el("button", { type: "submit", className: "editor-save", textContent: "답 제출" });
@@ -233,30 +213,48 @@ export function showQuiz(box, quiz, onJudged, onConflict) {
     }
   });
   // 화면이 바뀌면 이 노드들이 떨어져 나가므로 늦은 응답이 새 화면을 덮어쓰지 않는다.
-  box.replaceChildren(...[
-    label("퀴즈 · AI가 이 노트에서 만든 질문"),
-    quiz.section ? el("p", { className: "meta", textContent:
-      `구간 ${quiz.section.index + 1}/${quiz.section.total} · ${quiz.section.title} · 이 질문에 대한 판단만 기록됩니다.` }) : null,
+  // opts.compact(개념 상세): 안내 문구 없이 'AI 퀴즈' 제목과 오른쪽 구간 표시를 한 줄에 둔다. 가이드 메인은 기존 그대로.
+  const intro = opts.compact
+    ? [el("div", { className: "guide-quiz-head" }, el("p", { className: "guide-quiz-title", textContent: "AI 퀴즈" }),
+        quiz.section ? el("span", { className: "guide-quiz-section", textContent:
+          `구간 ${quiz.section.index + 1}/${quiz.section.total} · ${quiz.section.title}` }) : null)]
+    : [label("퀴즈 · AI가 이 노트에서 만든 질문"),
+      quiz.section ? el("p", { className: "meta", textContent:
+        `구간 ${quiz.section.index + 1}/${quiz.section.total} · ${quiz.section.title} · 이 질문에 대한 판단만 기록됩니다.` }) : null];
+  box.replaceChildren(...[...intro,
     el("p", { className: "guide-question", textContent: quiz.question }), form, result].filter(Boolean));
   answer.focus();
   return answer;
 }
 
-export function showQuizSession(box, session, onJudged, onConflict) {
+export function showQuizSession(box, session, onJudged, onConflict, opts = {}) {
   if (!session.questions) {
-    showQuiz(box, session, onJudged, onConflict);
+    showQuiz(box, session, onJudged, onConflict, opts);
     return;
   }
-  const progress = el("p", { className: "meta", role: "status", textContent: `이번 세션 확인 0/${session.questions.length}개` });
+  const progress = el("p", { className: "meta guide-quiz-progress", role: "status", textContent: `이번 세션 확인 0/${session.questions.length}개` });
   const done = new Set();
   const answers = [];
+  // opts.compact(개념 상세): 판단까지 받은 질문 블록은 숨기고(결과는 질문별 확인 기록) 남은 질문이나 완료 안내로 포커스를 옮긴다.
+  // 실패·409는 onJudged가 불리지 않아 블록과 답이 그대로 남는다. 가이드 메인은 기존 그대로.
+  const finish = (part) => {
+    part.hidden = true;
+    const next = items.findIndex((p) => !p.hidden);
+    if (next >= 0) { answers[next].focus(); return; }
+    const message = el("p", { className: "meta guide-quiz-done", tabIndex: -1,
+      textContent: "모든 질문을 제출했습니다. 결과는 질문별 확인 기록에서 볼 수 있습니다." });
+    box.append(message);
+    message.focus();
+  };
   const items = session.questions.map((q) => {
     const panel = el("section", { className: "guide-quiz-part" });
     answers.push(showQuiz(panel, { ...q, post: session.post }, async (verdict, at) => {
       done.add(q.section.index);
-      progress.textContent = `이번 세션 확인 ${done.size}/${session.questions.length}개 · 나머지 구간은 아직 확인하지 않았습니다.`;
+      progress.textContent = opts.compact ? `이번 세션 확인 ${done.size}/${session.questions.length}개`
+        : `이번 세션 확인 ${done.size}/${session.questions.length}개 · 나머지 구간은 아직 확인하지 않았습니다.`;
+      if (opts.compact) finish(panel); // 재조회를 기다리기 전에 옮겨 제출 버튼이 사라져도 포커스가 body로 빠지지 않게 한다
       await onJudged(verdict, at);
-    }, onConflict));
+    }, onConflict, opts));
     return panel;
   });
   box.replaceChildren(

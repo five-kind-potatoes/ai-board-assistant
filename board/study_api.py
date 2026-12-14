@@ -9,8 +9,9 @@ from .posts_validation import (ValidationError, validate_check, validate_goal, v
 from .rag_answer import RagUnavailable
 from .rag_api import NOT_CONFIGURED, UNAVAILABLE
 from .graph_links import post_vectors, recommend_links
-from .study import (GuideUnavailable, SESSION_QUESTIONS, check_view, interest_analysis, note_version, quiz_sections,
-                    section_hash, section_title, related_notes, study_status)
+from .study import (GuideUnavailable, SESSION_QUESTIONS, check_view, concept_board, exclude_known_topics, interest_analysis,
+                    linked_notes,
+                    note_version, quiz_sections, section_hash, section_title, related_notes, study_status)
 
 bp = Blueprint("study", __name__, url_prefix="/api/study")
 
@@ -27,6 +28,8 @@ NO_GOAL = "학습 목적을 먼저 골라 주세요."
 QUIZ_MISMATCH = "이 퀴즈는 지금 노트·학습 목적과 맞지 않습니다. 퀴즈를 다시 받아 주세요."
 NOTE_CHANGED = "노트가 바뀌었습니다. 퀴즈를 다시 받아 주세요."
 GOAL_CHANGED = "학습 목적이 바뀌었습니다. 퀴즈를 다시 받아 주세요."
+RETRY_LEGACY = "노트 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
+RETRY_CHANGED = "이 기록 이후 노트가 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
 
 
 def _quiz_signer():
@@ -116,9 +119,13 @@ def concept(post_id):
     tags = {p["id"]: p["tags"] for p in posts}
     version = note_version(post["title"], post["body"])
     links = _content_links([p["id"] for p in posts], post["id"])
+    # shortcut: 한 사람용이라 그 노트의 현재 목적 기록을 모두 읽는다, 기록이 수천 개로 늘면 질문·구간별 집계 쿼리로 바꾼다.
+    checks = _study().recent_checks(goal, post["id"], limit=0) if goal else []
     return jsonify(goal=goal, concept={**row, "tags": tags[post["id"]]},
-                   checks=[check_view(c, version) for c in _study().recent_checks(goal, post["id"])] if goal else [],
-                   related=related_notes(post["id"], notes, tags, links), links_available=links is not None)
+                   checks=[check_view(c, version) for c in checks[:5]],
+                   **concept_board(checks, quiz_sections(post["body"]), version),
+                   related=related_notes(post["id"], notes, tags, links), neighbors=linked_notes(post["id"], notes, links),
+                   links_available=links is not None)
 
 
 @bp.get("/status")
@@ -129,15 +136,17 @@ def status():
 
 @bp.post("/concepts/<post_id>/related-topics")
 def related_topics(post_id):
-    """AI 일반 개념 추천(버튼 요청). 입력은 목적·제목·태그뿐. 실패·형식 오류는 503, 저장하지 않는다."""
+    """AI 일반 개념 추천(버튼 요청). 입력은 목적·제목·태그·기존 노트 제목뿐. 실패·형식 오류는 503, 저장하지 않는다.
+    이미 노트로 정리된 개념을 거른 뒤 모두 빠지면 200 빈 목록이다."""
     guide = _guide()
     post = _post(post_id)
+    titles = [p["title"] for p in current_app.extensions["post_store"].list_for_study()]
     try:
-        items = guide.related_topics(_study().get_goal(), post["title"], post["tags"])
+        items = guide.related_topics(_study().get_goal(), post["title"], post["tags"], titles)
     except GuideUnavailable as e:
         current_app.logger.warning("관련 주제 추천 실패: %s", e)
         abort(503, description="AI 추천을 지금 만들 수 없습니다. 잠시 후 다시 시도해 주세요.")
-    return jsonify(items=items)
+    return jsonify(items=exclude_known_topics(items, [post["title"], *titles]))
 
 
 @bp.get("/direction")
@@ -210,6 +219,32 @@ def quiz():
         abort(503, description=GUIDE_UNAVAILABLE)
     return jsonify(post={"id": post["id"], "title": post["title"]}, questions=questions,
                    question=questions[0]["question"], quiz_token=questions[0]["quiz_token"])
+
+
+@bp.post("/concepts/<post_id>/checks/<check_id>/retry")
+def retry_check(post_id, check_id):
+    """기록의 같은 질문에 다시 답할 새 확인값. 기록 당시와 같은 노트 버전일 때만 발급하고, 제출은 기존 /checks가 맡는다.
+    LLM을 부르지 않으며 기록하지 않는다."""
+    goal, post = _goal_and_post(post_id)
+    record = _study().get_check(check_id, goal, post["id"])
+    if record is None:
+        abort(404, description="확인 기록을 찾을 수 없습니다.")
+    assert record is not None
+    version = note_version(post["title"], post["body"])
+    if not record.get("note_version"):
+        abort(409, description=RETRY_LEGACY)
+    if record["note_version"] != version:
+        abort(409, description=RETRY_CHANGED)
+    claims = {"post_id": post["id"], "goal": goal, "question": record["question"], "note_version": version}
+    result = {"post": {"id": post["id"], "title": post["title"]}, "question": record["question"]}
+    if "section_index" in record:
+        sections = quiz_sections(post["body"])
+        index = record["section_index"]
+        if type(index) is not int or not 0 <= index < len(sections):
+            abort(409, description=RETRY_CHANGED)  # 같은 버전이면 생기지 않지만 깨진 기록을 판단에 쓰지 않는다
+        claims.update(section_index=index, section_hash=section_hash(sections[index]))
+        result["section"] = {"index": index, "total": len(sections), "title": section_title(sections[index])}
+    return jsonify(**result, quiz_token=_quiz_signer().dumps(claims))
 
 
 @bp.post("/checks")

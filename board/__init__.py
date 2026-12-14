@@ -13,6 +13,7 @@ from .graph_api import bp as graph_bp
 from .posts_api import bp as posts_bp
 from .posts_store import PostStore
 from .rag_answer import GeminiChat, GeneralExplainer, RagAnswerer
+from .note_draft import NoteDrafter
 from .rag_api import bp as rag_bp, explain_bp
 from .rag_index import GeminiEmbedder, RagSync, open_index
 from .study import StudyGuide
@@ -63,6 +64,7 @@ def create_app(config=None):
     if chat is not None:
         app.extensions["editor_suggester"] = EditorSuggester(chat)
         app.extensions["general_explainer"] = GeneralExplainer(chat)
+        app.extensions["note_drafter"] = NoteDrafter(chat)
         app.extensions["study_guide"] = StudyGuide(chat)
 
     @app.cli.command("rag-reindex")

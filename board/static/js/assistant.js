@@ -21,7 +21,7 @@ export function assistantWidget({ postId = null, onSaved = null } = {}) {
     submit.disabled = true;
     result.replaceChildren(el("p", { className: "meta", textContent: "AI 설명을 만드는 중입니다…" }));
     const values = formValues(form);
-    const question = values.question.trim(); // 저장할 Q는 입력란의 이후 값이 아니라 이 답변을 만든 질문(서버도 trim한다)
+    const question = values.question.trim(); // 초안에는 이 답변을 만든 질문을 사용한다
     try {
       // 제목·태그는 서버가 글 ID로 직접 읽는다(클라이언트 값은 믿지 않는다).
       const data = await api("/api/explain", { method: "POST", body: JSON.stringify(postId ? { ...values, post_id: postId } : values) });
@@ -42,9 +42,10 @@ function saveNoteAction(postId, note, label, onSaved) {
   const save = el("button", { type: "button", className: "assistant-save-note", textContent: label });
   if (note.length > 5000) {
     save.disabled = true;
-    status.textContent = "질문과 설명을 합친 note가 길이 제한(5000자)을 넘었습니다.";
+    status.textContent = "note가 길이 제한(5000자)을 넘었습니다.";
   }
   save.addEventListener("click", async () => {
+    if (save.disabled) return;
     save.disabled = true;
     status.textContent = "AI 작성자로 저장하는 중…";
     try {
@@ -61,14 +62,38 @@ function saveNoteAction(postId, note, label, onSaved) {
   return el("div", { className: "assistant-save-action" }, save, status);
 }
 
+function prepareNoteAction(postId, question, answer, onSaved) {
+  const status = el("p", { className: "meta", role: "status" });
+  const preview = el("div", { className: "assistant-note-preview" });
+  const prepare = el("button", { type: "button", className: "assistant-save-note", textContent: "AI 설명을 note로 저장" });
+  prepare.addEventListener("click", async () => {
+    if (prepare.disabled) return;
+    prepare.disabled = true;
+    status.className = "meta";
+    status.textContent = "본문과 비교해 note 초안을 만드는 중…";
+    try {
+      const data = await api("/api/explain/note-draft", { method: "POST",
+        body: JSON.stringify({ post_id: postId, question, answer }) });
+      preview.replaceChildren(el("p", { className: "meta", textContent: "저장할 note 미리보기" }),
+        markdownBlock(data.note_html), saveNoteAction(postId, data.note, "이 내용으로 note 저장", onSaved));
+      await renderMath(preview);
+      status.textContent = "내용을 확인한 뒤 저장해 주세요.";
+    } catch (err) {
+      status.className = "error";
+      status.textContent = err.message;
+      prepare.disabled = false;
+    }
+  });
+  return el("div", { className: "assistant-save-action" }, prepare, status, preview);
+}
+
 function generalView(data, { postId, onSaved, question }) {
   const general = el("section", { className: "assistant-general" },
     el("p", { className: "assistant-label", textContent: "AI 설명" }),
     markdownBlock(data.answer_html));
-  const note = `Q: ${question}\n\nA : ${data.answer}`; // 사용자가 정한 저장 원문 형식(두 문단)
   if (postId) {
-    general.append(el("p", { className: "meta", textContent: "내용을 확인한 뒤 저장하면 작성자는 AI로 표시됩니다." }),
-      saveNoteAction(postId, note, "AI 설명을 note로 저장", onSaved));
+    general.append(el("p", { className: "meta", textContent: "본문과 비교한 note 초안을 확인한 뒤 저장하면 작성자는 AI로 표시됩니다." }),
+      prepareNoteAction(postId, question, data.answer, onSaved));
   }
   return general;
 }

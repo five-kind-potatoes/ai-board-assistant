@@ -1,7 +1,7 @@
 """AI 질문 HTTP API: /api/rag/ask(RAG 답변 + 일반 설명, 호환 유지)와 /api/explain(일반 설명만, 검색 없음)."""
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from .posts_validation import ValidationError, validate_explain, validate_question
+from .posts_validation import ValidationError, validate_explain, validate_question, validate_note_draft
 from .rag_answer import RagUnavailable
 
 bp = Blueprint("rag", __name__, url_prefix="/api/rag")
@@ -48,3 +48,23 @@ def explain():
     except RagUnavailable:
         current_app.logger.exception("일반 설명 실패")
         abort(503, description=UNAVAILABLE)
+
+
+@explain_bp.post("/api/explain/note-draft")
+def note_draft():
+    """원문 본문을 서버에서 읽고, 설명과 비교한 Markdown note 초안만 돌려준다. 저장은 별도 확인 후 수행한다."""
+    try:
+        question, answer, post_id = validate_note_draft(request.get_json(silent=True))
+    except ValidationError as e:
+        abort(400, description=str(e))
+    drafter = current_app.extensions.get("note_drafter")
+    if drafter is None:
+        abort(503, description=NOT_CONFIGURED)
+    post = current_app.extensions["post_store"].get(post_id)
+    if post is None:
+        abort(404, description="게시글을 찾을 수 없습니다.")
+    try:
+        return jsonify(drafter.draft(question, answer, post["body"]))
+    except RagUnavailable:
+        current_app.logger.exception("note 초안 생성 실패")
+        abort(503, description="note 초안을 만들 수 없습니다. 잠시 후 다시 시도해 주세요.")

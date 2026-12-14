@@ -104,64 +104,85 @@ test("답변이 오기 전에 다른 화면으로 가면 그 화면을 바꾸지
   assert.equal(texts(env.root), before);
 });
 
-test("글 상세에서 일반 설명을 확인한 뒤 AI 작성자 note로 저장한다", async () => {
-  const env = await setup(`#/posts/${ID}`);
-  const post = { id: ID, title: "TCP", author: "unknown", tags: [], created_at: "2026-12-11T00:00:00.000Z",
-    updated_at: null, body: "본문", body_html: "<p>본문</p>", comments: [] };
-  env.pending[0].resolve(ok(post));
-  await tick(); await tick();
-  const form = all(env.root, n => n.tag === "form" && n.className.includes("assistant-form"))[0];
-  byName(form, "question").value = "TCP란?";
-  const asked = form.listeners.submit(submitEvent);
-  assert.equal(env.pending.length, 2);
-  env.pending[1].resolve(ok(general));
-  await asked;
-  assert.equal(env.pending.length, 2);
-  byName(form, "question").value = "아직 보내지 않은 다른 질문"; // 답변을 만든 질문을 써야 한다
-  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
-  assert.ok(save);
-  const saved = save.listeners.click();
-  assert.equal(env.pending[2].url, `/api/posts/${ID}/comments`);
-  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: `Q: TCP란?\n\nA : ${general.answer}` });
-  env.pending[2].resolve(ok({ author: "AI", body: "x" }, 201));
-  await tick();
-  env.pending[3].resolve(ok({ ...post, comments: [{ id: "c".repeat(24), author: "AI", body: "Q: TCP란?\n\nA : 일반 설명",
-    body_html: "<p>Q: TCP란?</p>\n<p>A : 일반 설명</p>\n", created_at: post.created_at, updated_at: null }] }));
-  await saved;
-  assert.match(env.root.textContent, /AI[\s\S]*A : 일반 설명/);
-});
-
-test("note 길이 제한은 Q/A 형식으로 만든 전체 글자 수에 적용한다", async () => {
-  const question = "TCP란?";
-  const fits = "가".repeat(5000 - "Q: TCP란?\n\nA : ".length);
-  for (const [answer, enabled] of [[fits, true], [fits + "가", false]]) {
-    const env = await assistant();
-    const { done } = await ask(env, question);
-    env.pending[0].resolve(ok({ ...general, answer }));
-    await done;
-    const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
-    assert.equal(answer.length <= 5000, true); // 설명만으로는 제한 안이다
-    assert.equal(Boolean(save.disabled), !enabled);
-    assert.equal(/5000자/.test(byClass(env.root, "assistant-general")[0].textContent), !enabled);
-  }
-});
-
-test("note 저장이 실패하면 설명과 Q/A 원문을 그대로 두고 다시 저장할 수 있다", async () => {
+test("초안 생성에 실패하면 설명을 유지하고 다시 생성할 수 있다", async () => {
   const env = await assistant();
   const { done } = await ask(env, "TCP란?");
   env.pending[0].resolve(ok(general));
   await done;
   const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
-  let saved = save.listeners.click();
+  let drafted = save.listeners.click();
   env.pending[1].resolve(ok({ error: { message: "데이터베이스에 연결할 수 없습니다." } }, 503));
-  await saved;
+  await drafted;
   assert.equal(save.disabled, false);
   assert.match(byClass(panel(env.root), "error")[0].textContent, /데이터베이스/);
   assert.deepEqual(markdownHtml(byClass(env.root, "assistant-general")[0]), [general.answer_html]);
-  saved = save.listeners.click();
-  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: `Q: TCP란?\n\nA : ${general.answer}` });
+  drafted = save.listeners.click();
+  assert.equal(env.pending[2].url, "/api/explain/note-draft");
+  env.pending[2].resolve(ok({ note: "### TCP", note_html: "<h3>TCP</h3>" }));
+  await drafted;
+  assert.equal(env.pending.length, 3);
+});
+
+test("저장 버튼은 먼저 Markdown 초안을 만들어 본문 위치와 요점을 확인시킨 뒤 저장한다", async () => {
+  const env = await assistant();
+  const { done } = await ask(env, "TCP 연결은 어떻게 만들지?");
+  env.pending[0].resolve(ok(general));
+  await done;
+  byName(env.root, "question").value = "다른 질문";
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const drafted = save.listeners.click();
+  assert.equal(env.pending[1].url, "/api/explain/note-draft");
+  assert.deepEqual(JSON.parse(env.pending[1].opts.body), {
+    post_id: ID, question: "TCP 연결은 어떻게 만들지?", answer: general.answer });
+  const note = "### TCP 연결 수립\n\n본문의 **「연결 수립」 절**에 같은 내용이 정리되어 있다.\n- 추가 요점";
+  env.pending[1].resolve(ok({ note, note_html: "<h3>TCP 연결 수립</h3><p>본문의 연결 수립 절</p>" }));
+  await drafted;
+  assert.equal(env.pending.length, 2); // 초안은 아직 DB에 쓰이지 않는다
+  assert.deepEqual(markdownHtml(panel(env.root)).slice(-1), ["<h3>TCP 연결 수립</h3><p>본문의 연결 수립 절</p>"]);
+  const confirm = all(env.root, n => n.tag === "button" && n.textContent === "이 내용으로 note 저장")[0];
+  const saved = confirm.listeners.click();
+  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: note });
   env.pending[2].resolve(ok({}, 201));
   await tick();
-  env.pending[3]?.resolve(ok(detailPost));
+  env.pending[3].resolve(ok(detailPost));
   await saved;
+});
+
+test("초안 생성 중 버튼을 다시 눌러도 생성 요청은 하나다", async () => {
+  const env = await assistant();
+  const { done } = await ask(env, "TCP?");
+  env.pending[0].resolve(ok(general));
+  await done;
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const first = save.listeners.click();
+  const second = save.listeners.click();
+  await tick();
+  const count = env.pending.length;
+  for (const request of env.pending.slice(1)) request.resolve(ok({ note: "### TCP", note_html: "<h3>TCP</h3>" }));
+  await Promise.all([first, second]);
+  assert.equal(count, 2);
+});
+
+test("note 저장 실패 후 같은 초안으로 다시 저장할 수 있다", async () => {
+  const env = await assistant();
+  const { done } = await ask(env, "TCP?");
+  env.pending[0].resolve(ok(general));
+  await done;
+  const prepare = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const drafted = prepare.listeners.click();
+  env.pending[1].resolve(ok({ note: "### TCP\n\n- 요점", note_html: "<h3>TCP</h3>" }));
+  await drafted;
+  const confirm = all(env.root, n => n.tag === "button" && n.textContent === "이 내용으로 note 저장")[0];
+  const first = confirm.listeners.click();
+  env.pending[2].resolve(ok({ error: { message: "저장 실패" } }, 503));
+  await first;
+  assert.equal(confirm.disabled, false);
+  assert.match(byClass(panel(env.root), "error")[0].textContent, /저장 실패/);
+  const retry = confirm.listeners.click();
+  assert.equal(env.pending[3].url, `/api/posts/${ID}/comments`);
+  assert.deepEqual(JSON.parse(env.pending[3].opts.body), { author: "AI", body: "### TCP\n\n- 요점" });
+  env.pending[3].resolve(ok({}, 201));
+  await tick();
+  env.pending[4].resolve(ok(detailPost));
+  await retry;
 });

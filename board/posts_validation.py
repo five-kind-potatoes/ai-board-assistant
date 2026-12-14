@@ -112,6 +112,17 @@ def validate_explain(data):
     return _text(data, "question", LIMITS["question"], "질문").strip(), post_id
 
 
+def validate_note_draft(data):
+    """초안 생성은 글 ID와 실제 질문·설명만 받으며, 본문은 서버에서 읽는다."""
+    data = _object(data, {"post_id", "question", "answer"})
+    post_id = data.get("post_id")
+    if not isinstance(post_id, str) or not post_id:
+        raise ValidationError("글 ID가 올바르지 않습니다.")
+    question = _text(data, "question", LIMITS["question"], "질문").strip()
+    answer = _text(data, "answer", 5000, "설명").strip()
+    return question, answer, post_id
+
+
 def validate_goal(data):
     """학습 목적(PUT /api/study/profile). 허용 값만 받는다(GOALS)."""
     from .study import GOALS

@@ -1,6 +1,7 @@
 // 화면 전환마다 증가하는 번호. 늦게 끝난 이전 요청이 새 화면을 덮어쓰지 않게 한다.
 let view = 0;
 let editPosition = null;
+let noteHeading = null;
 
 export function nextView() {
   return ++view;
@@ -39,4 +40,15 @@ export function takeEditPosition(id, source) {
   editPosition = null;
   const matched = excerpt ? source.indexOf(excerpt) : -1;
   return matched >= 0 ? matched : Math.round(source.length * ratio);
+}
+
+// 개념 상세의 이해도 칸 → 노트 보기: 다음 상세 화면 한 번만 그 구간의 헤딩(렌더링된 h1~h6 순번, null이면 맨 위)으로 옮긴다.
+export function rememberNoteHeading(id, heading) {
+  noteHeading = { id, heading };
+}
+
+export function takeNoteHeading(id) {
+  const pending = noteHeading;
+  noteHeading = null;
+  return pending?.id === id ? pending : undefined;
 }

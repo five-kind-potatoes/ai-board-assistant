@@ -88,3 +88,8 @@ _md.block.ruler.before("fence", "aside", _aside_rule, {"alt": ["paragraph", "ref
 
 def render_markdown(text):
     return _md.render(text)
+
+
+def heading_lines(text):
+    """render_markdown 결과의 h1~h6 문서 순서대로, 각 헤딩이 시작하는 원문 줄 번호(0부터, markdown-it 줄 기준)."""
+    return [t.map[0] for t in _md.parse(text) if t.type == "heading_open"]

@@ -144,7 +144,9 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 상태 규칙·API는 [아키텍처 7절](docs/ARCHITECTURE.md#7-학습-가이드-1차-설계)의 1차 기본값을 따른다(사용자 승인 전). 3차 그래프(A)·관심사 기준 전체 방향(B)·개념 상세(C)를 구현했다(사용자 시각 검토 전).
 
 ### 글 상세 AI 질문 패널
-글 상세에서 질문하면 RAG 검색·embedding 없이 AI의 일반 기술 설명만 `AI 설명`으로 표시한다(`/api/explain`). 서버는 글 ID로 현재 글의 **제목·태그만** 읽어, 질문 속 모호한 용어를 해석하는 힌트로 LLM에 넘긴다(정답 근거가 아니며, 질문이 명확하면 질문을 우선한다). 본문·note는 읽지 않는다. 노트 근거 답변·참고 글·근거 부족 표시는 학습 가이드 탭(`/api/study/ask`)이 맡는다. 설명을 확인한 뒤 현재 글에 `AI` 작성자 note로 저장할 수 있다. 저장 원문은 `Q: {질문}`, 빈 줄, `A : {일반 설명}`의 두 문단 형식이며(이미 저장된 note는 바꾸지 않는다), 질문은 그 답변을 만든 질문이다. 5000자 제한은 이 전체 글자 수에 적용한다. AI note는 이후 수정 추천의 참고 자료로 쓰지만 RAG 검색 근거에서는 제외한다. 외부 API 실패는 오류로 표시하고 앞선 설명을 지운다. note 저장이 실패하면 설명과 저장 버튼을 그대로 두어 다시 저장할 수 있다. 설명 Markdown은 게시글과 같은 서버 변환기로 표시한다.
+- **AI 설명:** `/api/explain`은 검색 없이 일반 설명을 만든다. 현재 글의 제목·태그는 용어 해석 힌트로만 쓰며 본문·note는 읽지 않는다. 노트 근거 답변은 학습 가이드(`/api/study/ask`)가 맡는다.
+- **note 초안:** `AI 설명을 note로 저장`을 누르면 `/api/explain/note-draft`가 **기존 질문·AI 답변만으로** 제목·요점을 요약한다. 별도 단계에서 본문은 중복 내용의 위치(제목 절 또는 행)를 찾는 데만 사용하며 새 요점을 추가하지 않는다.
+- **확인 후 저장:** Markdown 미리보기를 보고 `이 내용으로 note 저장`을 눌러야 `AI` 작성자로 저장된다(최대 5000자). 기존 note는 변경하지 않는다. AI note는 수정 추천에 참고하지만 RAG 검색 근거에서는 제외한다. 초안·저장 실패 시 설명과 재시도 버튼을 유지한다.
 
 ## 5. API 목록
 
@@ -156,6 +158,7 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | PUT | `/api/posts/<id>` | 게시글 수정 — 작성과 같은 필드·검증, ID·작성일·note 유지, `updated_at` 기록. `author`를 보내지 않으면 원래 작성자 유지 (구현) |
 | DELETE | `/api/posts/<id>` | 게시글 삭제 — 성공 시 204 (구현) |
 | POST | `/api/posts/<id>/comments` | note 작성 — 경로·필드 이름은 호환을 위해 `comments` 유지. 응답·상세의 각 note는 `id`, `author`, 원문 `body`, 글 본문과 같은 변환기로 만든 `body_html`, `created_at`, `updated_at`(수정 전 `null`). ID 없는 기존 note는 `flask note-ids` 전까지 `id`가 `null` (구현) |
+| POST | `/api/explain/note-draft` | 질문·설명·글 ID를 받아 본문과 비교한 Markdown note 초안과 렌더링 HTML 반환. 저장하지 않음 (구현) |
 | PUT | `/api/posts/<id>/comments/<note_id>` | note 수정 — `{"body"}`만 받는다(작성과 같은 5000자 검증, `author` 등 다른 필드는 400). 작성자·작성 시각 유지, `updated_at` 기록, 수정한 note 반환. 글이나 note가 없으면 404 (구현) |
 | DELETE | `/api/posts/<id>/comments/<note_id>` | note 삭제 — 성공 시 204, 글이나 note가 없으면 404 (구현) |
 | POST | `/api/rag/ask` | `{"question":"..."}` → 근거 답변 `answer`, `answer_html`, `grounded`, `sources`(글 ID·제목)와 별도 일반 설명 `general_answer`, `general_answer_html`. 근거 부족이면 참고 글 없음 (구현; 호환용으로 유지, 현재 화면은 사용하지 않음) |
