@@ -34,6 +34,13 @@
 ## 데이터와 인프라
 
 - [ ] SQLite에서 PostgreSQL로 이전 (SQLAlchemy 사용 중이라 `DATABASE_URL` 변경 + 마이그레이션 도구 도입)
-- [ ] 스키마 변경 관리 도구(Alembic) 도입. 지금은 스키마가 바뀌면 `docker compose down -v`로 초기화해야 함
+- [ ] 스키마 변경 관리 도구(Alembic) 도입. 지금은 컬럼 추가만 `db/upgrade.py`가 자동 처리, 그 외 변경은 `docker compose down -v` 필요
 - [ ] 마켓 시세가 더미. 시세 API 수집 → `prices` 테이블
 - [ ] 시간대 처리: 지금은 한국 시간(KST)을 시간대 정보 없이 저장
+
+## LLM 가공 (번역·감성)
+
+- [ ] 번역 품질 다듬기: 어색한 번역 사례를 모아 `sentiment/prompt.py`의 `TRANSLATE_RULES` 보강, 용어집(코인·기관 이름) 추가 검토
+- [ ] 번역 품질 평가 방법 (지금은 한글 포함 여부만 자동 확인)
+- [ ] 감성 평가셋 확대 (지금 30건, 정답 호재 1건뿐이라 호재 정밀도가 불안정)
+- [ ] Chroma 메타데이터의 sentiment가 재분류 후 옛값일 수 있음 (통계는 DB 기준으로 계산)
