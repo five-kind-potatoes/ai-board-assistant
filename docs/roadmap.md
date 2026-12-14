@@ -23,12 +23,15 @@
 ## Day 2: LLM API 연결과 RAG 준비
 
 - [x] Gemini 단순 호출 (google-genai 직접 호출, `rag/llm.py`)
-- [ ] 번역·요약·감성 분류 프롬프트 (structured output, JSON)
+- [x] 감성 분류 프롬프트 (structured output, JSON, 인젝션 방어) — `sentiment/`
+- [ ] 번역·요약 프롬프트
 - [x] 게시글 → RAG 문서 변환 (제목, 본문, 태그, 댓글), 코인 별칭 정규화 ([docs/rag/01](rag/01-documents.md))
 - [x] chunk 분할 (`rag/chunking.py`)
 - [x] collector: RSS 3개에서 수집 → 중복 제거 → 저장 → Chroma 증분 색인 (`python -m collector.run`)
-- [ ] collector: 30분 주기 실행 (별도 compose 서비스 + APScheduler)
-- [ ] collector: 번역·요약·감성 분류 (Gemma 4 / Flash-Lite 묶음 호출)
+- [x] collector: 30분 주기 실행 (별도 compose 서비스 + APScheduler, `collector/scheduler.py`)
+- [x] collector: 감성 분류 (Flash-Lite 10건 묶음 호출, 실패 글은 다음 회차에 재시도)
+- [ ] 감성 분류 평가셋 30건 라벨링 후 실측 (`python -m sentiment.evaluate`)
+- [ ] collector: 번역·요약 (Gemma 4 / Flash-Lite 묶음 호출)
 - [ ] 실제 뉴스 기준으로 `data/rag_eval.json` 다시 만들고 임계값 재측정
 - 확인: 단순 LLM 호출이 되고, 게시글을 RAG 문서로 변환한다
 

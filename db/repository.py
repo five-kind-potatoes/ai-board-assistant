@@ -37,6 +37,8 @@ def post_to_dict(post: Post, with_comments: bool = True) -> dict:
         "tags": [t.name for t in post.tags],
         "coins": [c.symbol for c in post.coins],
         "sentiment": post.sentiment,
+        "sentiment_status": post.sentiment_status,   # pending이면 sentiment는 아직 임시값(neutral)
+        "sentiment_reason": post.sentiment_reason,
         "reactions": {"bullish": post.reaction_bullish, "bearish": post.reaction_bearish},
         "is_ai_summary": post.is_ai_summary,
         "must_see": post.is_featured,
@@ -165,6 +167,7 @@ def create_post(data: dict) -> Post:
             summary=clean["body"][:200],
             author=clean["author"],
             sentiment=clean["sentiment"],
+            sentiment_status="user",          # 작성자가 고른 값. LLM 분류 대상이 아님
             original_lang="ko",
             created_at=now_kst(),
             tags=_get_or_create_tags(s, clean["tags"]),
@@ -207,4 +210,6 @@ def add_reaction(post_id: int, reaction_type) -> dict | None:
 
 def create_all():
     from db.session import engine
+    from db.upgrade import add_missing_columns
     Base.metadata.create_all(engine)
+    add_missing_columns(engine)          # 예전 DB 파일에 새 컬럼(감성 상태 등)만 채워 넣음

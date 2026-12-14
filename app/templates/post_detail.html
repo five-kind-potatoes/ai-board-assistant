@@ -8,9 +8,15 @@
   <div class="detail-meta muted">
     {{ post.created_at[:10]|replace("-", ".") }} {{ post.created_at|hhmm }}
     · {{ post.author }}
-    {{ sentiment_badge(post.sentiment) }}
+    {% if post.sentiment_status in ("pending", "failed") %}<span class="badge pending">분류 전</span>
+    {% else %}{{ sentiment_badge(post.sentiment) }}{% endif %}
     {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 번역·요약</span>{% endif %}
   </div>
+
+  {# LLM이 분류한 글은 한 줄 이유를 보여줍니다 (sentiment/classify.py가 저장) #}
+  {% if post.sentiment_status == "llm" and post.sentiment_reason %}
+  <p class="sentiment-reason muted">✦ AI 판단: {{ post.sentiment_reason }}</p>
+  {% endif %}
 
   <div class="detail-body">
     <p>{{ post.summary }}</p>

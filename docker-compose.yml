@@ -19,6 +19,27 @@ services:
       - db-data:/data/db
       - chroma-data:/data/chroma
 
+  # 30분마다 뉴스 수집 → 호재/악재 분류 → 색인 (collector/scheduler.py).
+  # 웹과 같은 이미지·같은 데이터 볼륨을 쓰고, 실행 명령만 다릅니다.
+  # 로그: logs/collector.log 또는 `docker compose logs -f collector`
+  collector:
+    build: .
+    image: coin-feed-assistant:dev
+    container_name: coin-feed-collector
+    command: ["python", "-m", "collector.scheduler"]
+    restart: unless-stopped          # 컨테이너가 죽거나 PC를 재시작해도 Docker Desktop이 다시 띄움
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/db/coin_feed.db
+      CHROMA_PATH: /data/chroma
+      COLLECT_INTERVAL_MINUTES: "30"
+    volumes:
+      - .:/app
+      - db-data:/data/db
+      - chroma-data:/data/chroma
+
 volumes:
   db-data:
   chroma-data:

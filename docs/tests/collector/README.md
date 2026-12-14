@@ -1,6 +1,6 @@
 # 수집기(collector) 테스트 결과
 
-자동 테스트 **10개** 통과 (`tests/test_collector.py`, 네트워크 없이 `tests/fixtures/rss_sample.xml` 사용).
+자동 테스트 **14개** 통과 (`tests/test_collector.py`, 네트워크 없이 `tests/fixtures/rss_sample.xml` 사용).
 
 | 확인 항목 | 테스트 |
 | --- | --- |
@@ -12,7 +12,9 @@
 | 깨진 XML은 `FeedError` | 1 |
 | DB·배치 내 중복 제거 | 1 |
 | 피드 하나가 실패해도 나머지 수집 | 1 |
-| 신규 글만 Chroma 증분 색인 (가짜 임베더) | 1 |
+| 신규 글만 Chroma 증분 색인 (가짜 임베더), 저장 직후 감성 분류 | 1 |
+| 감성 분류가 429로 멈춰도 수집은 성공, 글은 pending 유지 | 1 |
+| 30분 스케줄러: 간격 30분·겹침 없음, 최소 10분, 회차 오류에도 스케줄러 유지 | 3 |
 | 빈 DB에서도 홈/API 정상 | 1 |
 
 소스: CoinDesk, Decrypt, CryptoSlate RSS 3개. 실행: `python -m collector.run`.

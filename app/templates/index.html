@@ -9,7 +9,8 @@
   {# 1. 제목 + 가는 시장 분위기 막대 (호재/악재 지표는 서비스 핵심이라 한 줄로 유지) #}
   <header class="home-head">
     <h1>속보</h1>
-    <div class="mood" aria-label="오늘의 시장 분위기" title="최근 글 {{ sentiment.total }}개 기준">
+    {# 분류가 끝난 글만으로 계산합니다 (app/dummy_data.py sentiment_summary). 분류 전 글이 있으면 "n/m건" 표시 #}
+    <div class="mood" aria-label="오늘의 시장 분위기" title="분류된 글 {{ sentiment.classified }}/{{ sentiment.total }}건 기준">
       <span class="mood-label up">호재 {{ sentiment.ratio.bullish }}%</span>
       <span class="mood-bar">
         <span class="seg bullish" style="width: {{ sentiment.ratio.bullish }}%"></span>
@@ -17,6 +18,9 @@
         <span class="seg bearish" style="width: {{ sentiment.ratio.bearish }}%"></span>
       </span>
       <span class="mood-label down">악재 {{ sentiment.ratio.bearish }}%</span>
+      {% if sentiment.classified < sentiment.total %}
+      <span class="muted mood-note">분류 {{ sentiment.classified }}/{{ sentiment.total }}</span>
+      {% endif %}
     </div>
   </header>
 

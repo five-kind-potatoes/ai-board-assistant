@@ -408,7 +408,7 @@ docker compose up
 docker compose build --no-cache
 ```
 
-### 4-9. DB와 뉴스 수집 ⚠️ 수집은 미검증 (네트워크가 있는 PC에서 처음 실행해 확인 필요)
+### 4-9. DB와 뉴스 수집 ✅ 수동 수집 검증됨 (12-12) · ⚠️ 30분 자동 수집은 미검증
 
 게시글·댓글·반응은 SQLite 파일(컨테이너 안 `/data/db/coin_feed.db`, `db-data` 볼륨)에 저장됩니다.
 
@@ -424,9 +424,19 @@ docker compose exec web python -m collector.run
 
 - 색인 없이 수집만: `python -m collector.run --no-index` / 키 없이 연습: `--fake`
 - 기록은 `logs/collector.log`에도 남습니다.
+- **30분 자동 수집**: `docker compose up -d`를 하면 `web`과 함께 `collector` 컨테이너도 뜹니다. 뜨자마자 한 번 수집하고, 그 뒤 30분마다 수집 → 호재/악재 분류 → 색인을 합니다. 아래 명령은 모두 VS Code 터미널에서 실행합니다.
+
+```powershell
+docker compose ps                      # web, collector 둘 다 running 인지
+docker compose logs -f collector       # 회차 기록 실시간 보기 (Ctrl+C로 나가기. 컨테이너는 계속 돎)
+docker compose stop collector          # 자동 수집 잠시 멈춤 (다시: docker compose start collector)
+```
+
+  **기대 결과**: 로그에 `수집 스케줄러 시작: 30분 간격` 다음 `회차 끝: 수집 …건 → 새 글 …, … | 감성: 분류 …건 … | 색인: …`. 간격은 `docker-compose.yml`의 `COLLECT_INTERVAL_MINUTES`로 바꿉니다 (최소 10분).
+  PC가 절전에 들어가면 그동안은 수집하지 않고, 깨어난 뒤 밀린 회차를 한 번만 실행합니다.
 - **작성한 글과 댓글은 남습니다**: `docker compose down` 후 다시 `up`해도 그대로입니다 (볼륨에 저장).
 
-- **테이블 구조(스키마)가 바뀌는 업데이트를 받았을 때**: 지금은 자동 마이그레이션 도구가 없어서, 기존 DB 파일은 새 컬럼을 모릅니다. 4-10의 `docker compose down -v`로 볼륨을 지우고 다시 `up`하세요. 스키마가 바뀌는 PR에는 그렇게 적어 둡니다.
+- **테이블 구조(스키마)가 바뀌는 업데이트를 받았을 때**: 컬럼 "추가"는 앱이 시작할 때 `db/upgrade.py`가 자동으로 해 줍니다 (데이터 유지). 이름 변경·삭제 같은 다른 변경은 4-10의 `docker compose down -v`로 볼륨을 지우고 다시 `up`해야 합니다. 그런 PR에는 그렇게 적어 둡니다.
 
 ### 4-10. 데이터 볼륨 초기화 ✅ 검증됨
 

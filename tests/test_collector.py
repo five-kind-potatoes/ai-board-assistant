@@ -85,6 +85,7 @@ def test_save_items_dedups_against_db_and_within_batch(empty_app):
     with SessionLocal() as s:
         post = s.query(Post).filter_by(source_url="https://a/3").one()
         assert post.author == "collector" and post.sentiment == "neutral" and not post.is_ai_summary
+        assert post.sentiment_status == "pending"          # 분류 전 표시 (진짜 중립과 구분)
         assert post.body == post.summary and [c.symbol for c in post.coins] == ["BTC"]
 
 
@@ -106,6 +107,7 @@ def test_run_once_indexes_new_posts_with_fake_embedder(empty_app, tmp_path, monk
     monkeypatch.setattr("collector.run.fetch_feed", lambda f, n, a: parse_feed(f, SAMPLE, n, timedelta(days=3650)))
     first = run_once(fake=True, feeds=[FEED])
     assert first.inserted == 3 and first.index_summary.startswith("추가 3,") and not first.index_failed
+    assert first.sentiment_summary.startswith("분류 3/3건")                 # 저장 직후 가짜 분류기로 분류
     second = run_once(fake=True, feeds=[FEED])
     assert second.inserted == 0 and "건너뜀 3" in second.index_summary   # 새 글이 없으면 임베딩 호출 0
 
@@ -114,3 +116,38 @@ def test_home_and_api_work_with_empty_db(empty_app):
     client = empty_app.test_client()
     assert client.get("/").status_code == 200
     assert client.get("/api/posts").get_json() == []
+
+
+def test_run_once_classification_failure_keeps_posts(empty_app, monkeypatch):
+    """분류가 한도 초과로 멈춰도 수집은 성공하고, 글은 pending으로 남아 다음 회차를 기다립니다."""
+    from rag.llm import FakeLLM, LLMError
+    monkeypatch.setattr("collector.run.fetch_feed", lambda f, n, a: parse_feed(f, SAMPLE, n, timedelta(days=3650)))
+    llm = FakeLLM(LLMError("Gemini API 오류 429", retryable=True, code=429))
+    report = run_once(index=False, feeds=[FEED], sentiment_llm=llm)
+    assert report.inserted == 3 and "중단" in report.sentiment_summary
+    assert {p.sentiment_status for p in list_posts()} == {"pending"}
+
+
+# ---------- 30분 스케줄러 ----------
+
+def test_scheduler_runs_every_30_minutes_without_overlap(monkeypatch):
+    from collector.scheduler import build_scheduler
+    monkeypatch.delenv("COLLECT_INTERVAL_MINUTES", raising=False)
+    job = build_scheduler(run=lambda: None, start_now=False).get_jobs()[0]
+    assert job.trigger.interval == timedelta(minutes=30)
+    assert job.max_instances == 1 and job.coalesce
+
+
+def test_scheduler_interval_has_floor(monkeypatch):
+    from collector.scheduler import interval_minutes
+    monkeypatch.setenv("COLLECT_INTERVAL_MINUTES", "1")
+    assert interval_minutes() == 10                     # RSS·Gemini 한도 보호용 최소 10분
+
+
+def test_collect_job_survives_errors(caplog):
+    from collector.scheduler import collect_job
+
+    def boom():
+        raise RuntimeError("feed down")
+    collect_job(run=boom)                               # 예외가 밖으로 나오지 않음 → 스케줄러 유지
+    assert "회차 실패" in caplog.text
