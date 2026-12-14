@@ -73,6 +73,13 @@ class PostStore:
         return [{"id": str(d["_id"]), "title": d["title"], "body": d["body"], "tags": d.get("tags", []),
                  "comments": d.get("comments", [])} for d in docs]
 
+    def list_for_study(self):
+        """학습 상태 계산용: 노트 버전·퀴즈 가능 여부도 본문에서 계산한다."""
+        docs = self._collection.find({}, {"title": 1, "body": 1, "tags": 1, "created_at": 1, "updated_at": 1})
+        return [{"id": str(d["_id"]), "title": d["title"], "body": d["body"], "tags": d.get("tags", []),
+                 "created_at": _iso(d["created_at"]),
+                 "updated_at": _iso(d["updated_at"]) if d.get("updated_at") else None} for d in docs]
+
     def get(self, post_id):
         oid = _object_id(post_id)
         doc = oid and self._collection.find_one({"_id": oid})

@@ -1,0 +1,954 @@
+"""학습 가이드 1차(docs/ARCHITECTURE.md 7절 G01~G12). 가짜 검색·가짜 LLM·임시 MongoDB DB만 쓴다."""
+import json
+import os
+import uuid
+
+import pytest
+
+from board import create_app
+from board.study import study_status
+
+
+def note(post_id, created_at="2026-12-01T00:00:00.000Z", updated_at=None, title=None):
+    return {"id": post_id, "title": title or f"노트 {post_id}", "body": "내용", "created_at": created_at, "updated_at": updated_at}
+
+
+def check(post_id, verdict, created_at, goal="interview"):
+    return {"post_id": post_id, "goal": goal, "verdict": verdict, "created_at": created_at}
+
+
+def by_id(rows):
+    return {r["id"]: r for r in rows}
+
+
+# --- 상태 계산(순수 함수, DB·LLM 없음) ---
+
+def test_g01_note_without_check_is_unchecked_even_with_or_without_goal():
+    for goal in ("interview", None):
+        [row] = study_status([note("p1")], [], goal)
+        assert row == {"id": "p1", "title": "노트 p1", "status": "unchecked", "last_checked_at": None,
+                       "updated_after_check": False, "quiz_available": True}
+    # 목적이 없으면 기록이 있어도 미확인
+    [row] = study_status([note("p1")], [check("p1", "understood", "2026-12-02T00:00:00.000Z")], None)
+    assert row["status"] == "unchecked" and row["last_checked_at"] is None
+
+
+def test_g02_latest_check_wins():
+    checks = [check("p1", "understood", "2026-12-02T00:00:00.000Z"), check("p1", "not_yet", "2026-12-03T00:00:00.000Z"),
+              check("p2", "partial", "2026-12-02T00:00:00.000Z"), check("p2", "understood", "2026-12-04T00:00:00.000Z")]
+    rows = by_id(study_status([note("p1"), note("p2")], list(reversed(checks)), "interview"))
+    assert rows["p1"]["status"] == "review" and rows["p1"]["last_checked_at"] == "2026-12-03T00:00:00.000Z"
+    assert rows["p2"]["status"] == "checked" and rows["p2"]["last_checked_at"] == "2026-12-04T00:00:00.000Z"
+    [row] = study_status([note("p3")], [check("p3", "partial", "2026-12-02T00:00:00.000Z")], "interview")
+    assert row["status"] == "review"
+
+
+def test_g03_checks_of_other_goal_are_ignored():
+    checks = [check("p1", "understood", "2026-12-02T00:00:00.000Z", goal="exam"),
+              check("p1", "not_yet", "2026-12-01T00:00:00.000Z", goal="interview")]
+    assert study_status([note("p1")], checks, "interview")[0]["status"] == "review"
+    assert study_status([note("p1")], checks, "exam")[0]["status"] == "checked"
+    assert study_status([note("p1")], checks, "expand")[0]["status"] == "unchecked"
+
+
+def test_g04_note_edited_after_check_keeps_status_and_is_flagged():
+    checks = [check("p1", "understood", "2026-12-02T00:00:00.000Z"), check("p2", "understood", "2026-12-02T00:00:00.000Z")]
+    rows = by_id(study_status([note("p1", updated_at="2026-12-03T00:00:00.000Z"),
+                               note("p2", updated_at="2026-12-01T00:00:00.000Z"), note("p3", updated_at="2026-12-03T00:00:00.000Z")],
+                              checks, "interview"))
+    assert rows["p1"]["status"] == "checked" and rows["p1"]["updated_after_check"] is True
+    assert rows["p2"]["updated_after_check"] is False
+    assert rows["p3"]["updated_after_check"] is False  # 확인 기록이 없으면 표시하지 않는다
+
+
+def test_g05_review_order_then_unchecked_then_checked_newest_note_first_then_id():
+    notes = [note("a", "2026-12-01T00:00:00.000Z"), note("b", "2026-12-05T00:00:00.000Z"),
+             note("c", "2026-12-03T00:00:00.000Z"), note("e", "2026-12-04T00:00:00.000Z"),
+             note("d", "2026-12-04T00:00:00.000Z"), note("f", "2026-12-02T00:00:00.000Z")]
+    checks = [check("a", "not_yet", "2026-12-06T00:00:00.000Z"), check("f", "partial", "2026-12-06T00:00:00.000Z"),
+              check("b", "understood", "2026-12-06T00:00:00.000Z")]
+    rows = study_status(notes, checks, "interview")
+    assert [r["id"] for r in rows] == ["f", "a", "d", "e", "c", "b"]
+    assert [r["status"] for r in rows] == ["review", "review", "unchecked", "unchecked", "unchecked", "checked"]
+
+
+def test_checks_of_deleted_notes_do_not_appear():
+    rows = study_status([note("p1")], [check("gone", "understood", "2026-12-02T00:00:00.000Z")], "interview")
+    assert [r["id"] for r in rows] == ["p1"]
+
+
+# --- HTTP API (임시 MongoDB DB, 가짜 embedding·검색·LLM) ---
+
+TEST_MONGO_URI = os.environ.get("TEST_MONGO_URI")
+needs_mongo = pytest.mark.skipif(not TEST_MONGO_URI, reason="TEST_MONGO_URI 미설정: 실제 MongoDB 테스트 생략")
+
+
+class FakeChat:
+    """지시문(instruction)의 표지로 호출 종류를 나눠 정해 둔 응답을 돌려준다. 값이 Exception이면 던진다."""
+
+    def __init__(self, **replies):
+        self.replies = {"rag": "노트 근거 답변", "suggest": "AI 제안 주제", "quiz": "TCP 연결 수립 순서를 설명하라.",
+                        "judge": json.dumps({"verdict": "partial", "feedback": "ACK 단계가 빠졌다."}), "general": "일반 설명",
+                        "direction": json.dumps({"new_topics": [{"interest": "네트워크", "topic": "흐름 제어",
+                                                                 "reason": "TCP 다음 단계"}]}, ensure_ascii=False),
+                        "topics": json.dumps({"items": [{"topic": "흐름 제어", "reason": "TCP 다음 단계"}]}, ensure_ascii=False),
+                        **replies}
+        self.calls = []
+
+    def kind(self, instruction):
+        for kind, marker in (("suggest", "[학습 가이드:제안]"), ("direction", "[학습 가이드:방향]"), ("topics", "[학습 가이드:관련 주제]"), ("quiz", "[학습 가이드:퀴즈]"),
+                             ("judge", "[학습 가이드:판단]"), ("general", "학습 보조자")):
+            if marker in instruction:
+                return kind
+        return "rag"
+
+    def generate(self, instruction, prompt):
+        kind = self.kind(instruction)
+        self.calls.append((kind, instruction, prompt))
+        reply = self.replies[kind]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def of(self, kind):
+        return [c for c in self.calls if c[0] == kind]
+
+
+class FakeSearch:
+    def __init__(self):
+        self.hits, self.fail = [], False
+
+    def search(self, question, k):
+        if self.fail:
+            raise RuntimeError("가짜 검색 실패")
+        return sorted(self.hits, key=lambda h: -h["score"])[:k]
+
+
+@pytest.fixture
+def guide(tmp_path):
+    """create_app으로 띄우고 RAG 검색만 가짜로 바꾼다(색인·embedding 없이 정해 둔 조각을 돌려준다)."""
+    db_name = f"ai_board_test_{uuid.uuid4().hex[:8]}"
+    chat = FakeChat()
+    app = create_app({"MONGO_URI": TEST_MONGO_URI, "MONGO_DB_NAME": db_name, "TESTING": True, "RAG_CHAT": chat,
+                      "RAG_EMBED": _NoEmbed(), "RAG_CHROMA_DIR": str(tmp_path / "chroma")})
+    search = FakeSearch()
+    app.extensions["rag_answerer"]._index = search
+    yield app, app.test_client(), chat, search
+    mongo = app.extensions["mongo_client"]
+    mongo.drop_database(db_name)
+    mongo.close()
+
+
+class _NoEmbed:
+    """글 저장 시 색인 동기화가 부르는 embedding. 질문 검색은 FakeSearch가 맡는다."""
+
+    def documents(self, items):
+        return [[1.0, 0.0] for _ in items]
+
+    def query(self, text):
+        return [1.0, 0.0]
+
+
+def make_post(client, title="TCP", body="# 연결\n\nSYN → SYN-ACK → ACK"):
+    res = client.post("/api/posts", json={"title": title, "body": body, "tags": []})
+    assert res.status_code == 201
+    return res.get_json()
+
+
+@needs_mongo
+def test_g06_goal_defaults_to_null_saves_allowed_values_and_rejects_others(guide):
+    app, client, _, _ = guide
+    assert client.get("/api/study/profile").get_json() == {"goal": None, "interests": []}
+    for goal in ("interview", "exam", "expand"):
+        res = client.put("/api/study/profile", json={"goal": goal})
+        assert res.status_code == 200 and res.get_json() == {"goal": goal}
+        assert client.get("/api/study/profile").get_json() == {"goal": goal, "interests": []}
+    for payload in ({"goal": "career"}, {"goal": None}, {"goal": 1}, {}, {"goal": "exam", "x": 1}, [], "exam"):
+        res = client.put("/api/study/profile", json=payload)
+        assert res.status_code == 400, payload
+        assert "error" in res.get_json()
+        assert client.get("/api/study/profile").get_json() == {"goal": "expand", "interests": []}
+
+
+@needs_mongo
+def test_status_api_uses_current_goal_review_order_and_excludes_deleted_notes(guide):
+    app, client, _, _ = guide
+    older, newer, gone = make_post(client, "오래된 노트"), make_post(client, "새 노트"), make_post(client, "지울 노트")
+    store = app.extensions["study_store"]
+    assert client.get("/api/study/status").get_json() == {"goal": None, "notes": [
+        {"id": p["id"], "title": p["title"], "status": "unchecked", "last_checked_at": None,
+         "updated_after_check": False, "quiz_available": True}
+        for p in (gone, newer, older)]}
+    client.put("/api/study/profile", json={"goal": "exam"})
+    for p, verdict in ((older, "not_yet"), (gone, "understood"), (newer, "understood")):
+        store.add_check({"post_id": p["id"], "goal": "exam", "question": "q", "answer": "a", "verdict": verdict,
+                         "feedback": "f"})
+    store.add_check({"post_id": older["id"], "goal": "interview", "question": "q", "answer": "a",
+                     "verdict": "understood", "feedback": "f"})
+    assert client.delete(f"/api/posts/{gone['id']}").status_code == 204
+    assert client.put(f"/api/posts/{newer['id']}", json={"title": "새 노트", "body": "고친 본문", "tags": []}).status_code == 200
+    body = client.get("/api/study/status").get_json()
+    assert body["goal"] == "exam"
+    assert [(n["title"], n["status"], n["updated_after_check"]) for n in body["notes"]] == [
+        ("오래된 노트", "review", False), ("새 노트", "checked", True)]
+    assert all(n["last_checked_at"].endswith("Z") for n in body["notes"])
+
+
+def hit(post, score, text):
+    return {"post_id": post["id"], "title": post["title"], "section": "", "score": score, "text": text}
+
+
+@needs_mongo
+def test_g07_guide_answer_uses_only_kept_chunks_and_sources_carry_status(guide):
+    app, client, chat, search = guide
+    tcp, cooking = make_post(client, "TCP"), make_post(client, "요리", "김치찌개 레시피 본문")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    app.extensions["study_store"].add_check({"post_id": tcp["id"], "goal": "interview", "question": "q", "answer": "a",
+                                             "verdict": "not_yet", "feedback": "f"})
+    search.hits = [hit(tcp, 0.9, "TCP 조각: SYN → SYN-ACK → ACK"), hit(cooking, 0.5, "김치찌개 조각")]
+    res = client.post("/api/study/ask", json={"question": "  TCP는 어디까지 봤지?  "})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["grounded"] is True and body["answer"] == "노트 근거 답변"
+    assert body["answer_html"] == "<p>노트 근거 답변</p>\n"
+    assert body["sources"] == [{"id": tcp["id"], "title": "TCP", "status": "review"}]
+    assert body["goal_suggestion"] == "AI 제안 주제" and body["goal_suggestion_html"] == "<p>AI 제안 주제</p>\n"
+    assert "general_answer" not in body and "suggestion_error" not in body  # 가이드 탭은 일반 설명을 두지 않는다
+    [(_, _, rag_prompt)] = chat.of("rag")
+    assert "SYN → SYN-ACK → ACK" in rag_prompt and "김치찌개" not in rag_prompt
+    assert "TCP는 어디까지 봤지?" in rag_prompt
+
+
+@needs_mongo
+def test_g08_ungrounded_guide_question_skips_grounded_llm_and_has_no_sources(guide):
+    _, client, chat, search = guide
+    cooking = make_post(client, "요리", "김치찌개 레시피 본문")
+    search.hits = [hit(cooking, 0.3, "김치찌개 조각")]
+    body = client.post("/api/study/ask", json={"question": "B+ 트리 공부 범위?"}).get_json()
+    assert body["grounded"] is False and body["sources"] == [] and "근거" in body["answer"]
+    assert chat.of("rag") == []
+    assert "general_answer" not in body
+
+
+@needs_mongo
+def test_g09_suggestion_gets_no_note_text_is_labeled_ai_and_its_failure_keeps_grounded_answer(guide):
+    app, client, chat, search = guide
+    tcp = make_post(client, "TCP", "본문 비밀 문장 SYN-ACK")
+    client.put("/api/study/profile", json={"goal": "exam"})
+    search.hits = [hit(tcp, 0.9, "조각 본문 비밀 문장 SYN-ACK")]
+    client.post("/api/study/ask", json={"question": "시험 범위는?"})
+    [(_, instruction, prompt)] = chat.of("suggest")
+    assert "시험 범위는?" in prompt and "시험" in prompt and "TCP" in prompt
+    assert "비밀 문장" not in prompt and "비밀 문장" not in instruction
+    assert "노트" in instruction and "일반 개념 설명" in instruction  # 노트 내용처럼 말하지 않고 일반 설명도 하지 않는다
+
+    for broken in (RuntimeError("제안 실패"), "   "):
+        chat.replies["suggest"] = broken
+        res = client.post("/api/study/ask", json={"question": "시험 범위는?"})
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["grounded"] is True and body["answer"] == "노트 근거 답변" and body["sources"][0]["id"] == tcp["id"]
+        assert body["suggestion_error"] and "goal_suggestion" not in body
+
+
+@needs_mongo
+def test_guide_ask_rejects_bad_input_and_reports_search_or_grounded_llm_failure_as_503(guide):
+    _, client, chat, search = guide
+    for payload in ({}, {"question": ""}, {"question": "x" * 1001}, {"question": "q", "extra": 1}):
+        assert client.post("/api/study/ask", json=payload).status_code == 400
+    search.fail = True
+    assert client.post("/api/study/ask", json={"question": "q"}).status_code == 503
+    search.fail = False
+    tcp = make_post(client, "TCP")
+    search.hits = [hit(tcp, 0.9, "조각")]
+    chat.replies["rag"] = RuntimeError("LLM 실패")
+    res = client.post("/api/study/ask", json={"question": "q"})
+    assert res.status_code == 503 and "error" in res.get_json()
+
+
+MISSING_ID = "0" * 24
+
+
+@needs_mongo
+def test_g10_quiz_needs_goal_and_existing_note_and_uses_note_title_and_body_without_notes(guide):
+    _, client, chat, _ = guide
+    tcp = make_post(client, "TCP", "본문: SYN → SYN-ACK → ACK")
+    client.post(f"/api/posts/{tcp['id']}/comments", json={"body": "댓글 비밀 의견"})
+    assert client.post("/api/study/quiz", json={"post_id": tcp["id"]}).status_code == 400  # 목적 미설정
+    assert chat.of("quiz") == []
+    client.put("/api/study/profile", json={"goal": "interview"})
+    for payload in ({}, {"post_id": 1}, {"post_id": tcp["id"], "x": 1}):
+        assert client.post("/api/study/quiz", json=payload).status_code == 400, payload
+    for missing in (MISSING_ID, "not-an-id"):
+        assert client.post("/api/study/quiz", json={"post_id": missing}).status_code == 404
+    res = client.post("/api/study/quiz", json={"post_id": tcp["id"]})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["post"] == {"id": tcp["id"], "title": "TCP"}
+    assert body["question"] == "TCP 연결 수립 순서를 설명하라."
+    assert isinstance(body["quiz_token"], str) and body["quiz_token"]
+    [(_, instruction, prompt)] = chat.of("quiz")
+    assert "기술 면접" in instruction or "기술 면접" in prompt
+    assert "TCP" in prompt and "SYN → SYN-ACK → ACK" in prompt and "댓글 비밀 의견" not in prompt
+
+    for broken in (RuntimeError("LLM 실패"), "  "):
+        chat.replies["quiz"] = broken
+        res = client.post("/api/study/quiz", json={"post_id": tcp["id"]})
+        assert res.status_code == 503 and "error" in res.get_json()
+
+
+def checks_in_db(app):
+    return list(app.extensions["mongo_client"][app.config["MONGO_DB_NAME"]]["study_checks"].find({}, {"_id": 0}))
+
+
+def get_quiz(client, post):
+    res = client.post("/api/study/quiz", json={"post_id": post["id"]})
+    assert res.status_code == 200
+    return res.get_json()
+
+
+def answer_payload(quiz, answer="SYN 다음 SYN-ACK", **overrides):
+    return {"post_id": quiz["post"]["id"], "question": quiz["question"], "answer": answer,
+            "quiz_token": quiz["quiz_token"],
+            **({"section_index": quiz["section"]["index"]} if "section" in quiz else
+               {"section_index": quiz["questions"][0]["section"]["index"]} if "questions" in quiz else {}),
+            **overrides}
+
+
+@needs_mongo
+def test_g11_judged_answer_adds_one_record_and_updates_status(guide):
+    app, client, chat, _ = guide
+    tcp = make_post(client, "TCP", "본문: SYN → SYN-ACK → ACK")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz = get_quiz(client, tcp)
+    res = client.post("/api/study/checks", json=answer_payload(quiz))
+    assert res.status_code == 201
+    body = res.get_json()
+    assert body["post"] == {"id": tcp["id"], "title": "TCP"} and body["verdict"] == "partial"
+    assert body["feedback"] == "ACK 단계가 빠졌다." and body["feedback_html"] == "<p>ACK 단계가 빠졌다.</p>\n"
+    [record] = checks_in_db(app)
+    from board.study import note_version
+    assert {k: v for k, v in record.items() if k != "created_at"} == {
+        "post_id": tcp["id"], "goal": "interview", "question": quiz["question"], "answer": "SYN 다음 SYN-ACK",
+        "verdict": "partial", "feedback": "ACK 단계가 빠졌다.",
+        "note_version": note_version("TCP", "본문: SYN → SYN-ACK → ACK"),
+        "section_index": 0, "section_total": 1, "section_title": "본문"}
+    assert body["created_at"].endswith("Z")
+    [(_, instruction, prompt)] = chat.of("judge")
+    assert "노트" in instruction and "JSON" in instruction
+    assert "SYN → SYN-ACK → ACK" in prompt and quiz["question"] in prompt and "SYN 다음 SYN-ACK" in prompt
+    [row] = client.get("/api/study/status").get_json()["notes"]
+    assert row["status"] == "review" and row["last_checked_at"] == body["created_at"]
+
+    chat.replies["judge"] = "```json\n" + json.dumps({"verdict": "understood", "feedback": "좋다"}) + "\n```"
+    assert client.post("/api/study/checks", json=answer_payload(quiz)).get_json()["verdict"] == "understood"
+    assert client.get("/api/study/status").get_json()["notes"][0]["status"] == "checked"
+    assert len(checks_in_db(app)) == 2
+
+
+@needs_mongo
+def test_g11_client_verdict_bad_input_and_quiz_binding_mismatch_are_rejected_without_record(guide):
+    app, client, _, _ = guide
+    tcp, other = make_post(client, "TCP"), make_post(client, "소켓")
+    assert client.post("/api/study/checks", json={"post_id": tcp["id"], "question": "q", "answer": "a",
+                                                  "quiz_token": "x"}).status_code == 400  # 목적 미설정
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz, other_quiz = get_quiz(client, tcp), get_quiz(client, other)
+    bad = [answer_payload(quiz, verdict="understood"), answer_payload(quiz, answer="   "),
+           answer_payload(quiz, answer="x" * 5001), {k: v for k, v in answer_payload(quiz).items() if k != "quiz_token"},
+           answer_payload(quiz, post_id=other["id"]), answer_payload(quiz, question="다른 질문"),
+           answer_payload(quiz, quiz_token=other_quiz["quiz_token"]), answer_payload(quiz, quiz_token="위조"),
+           answer_payload(quiz, quiz_token=quiz["quiz_token"][:-2] + "AA")]
+    for payload in bad:
+        res = client.post("/api/study/checks", json=payload)
+        assert res.status_code == 400, payload
+        assert "error" in res.get_json()
+    client.put("/api/study/profile", json={"goal": "exam"})  # 퀴즈를 받은 뒤 목적이 바뀌었다
+    assert client.post("/api/study/checks", json=answer_payload(quiz)).status_code == 400
+    client.put("/api/study/profile", json={"goal": "interview"})
+    assert client.delete(f"/api/posts/{tcp['id']}").status_code == 204
+    assert client.post("/api/study/checks", json=answer_payload(quiz)).status_code == 404
+    assert checks_in_db(app) == []
+
+
+@needs_mongo
+@pytest.mark.parametrize("reply", [RuntimeError("LLM 실패"), "판단 아님", json.dumps({"verdict": "correct", "feedback": "f"}),
+                                   json.dumps({"verdict": "understood", "feedback": "  "}),
+                                   json.dumps({"verdict": "understood", "feedback": "f", "score": 1}),
+                                   json.dumps(["understood"])])
+def test_g11_llm_failure_or_bad_judgement_is_503_without_record_or_logged_content(guide, caplog, reply):
+    app, client, chat, _ = guide
+    tcp = make_post(client, "TCP", "로그에 남으면 안 되는 본문")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz = get_quiz(client, tcp)
+    chat.replies["judge"] = reply
+    res = client.post("/api/study/checks", json=answer_payload(quiz, answer="로그에 남으면 안 되는 답"))
+    assert res.status_code == 503 and "error" in res.get_json()
+    assert checks_in_db(app) == []
+    assert "로그에 남으면 안 되는" not in caplog.text
+
+
+@needs_mongo
+def test_g12_check_records_stay_out_of_notes_and_rag_index(guide):
+    app, client, _, _ = guide
+    tcp = make_post(client, "TCP")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz = get_quiz(client, tcp)
+    index = app.extensions["rag_sync"].index
+    before = index.collection.get(include=["documents"])
+    assert client.post("/api/study/checks", json=answer_payload(quiz, answer="색인에 들어가면 안 되는 답")).status_code == 201
+    after = index.collection.get(include=["documents"])
+    assert (sorted(after["ids"]), sorted(after["documents"])) == (sorted(before["ids"]), sorted(before["documents"]))
+    assert all("색인에 들어가면 안 되는 답" not in d and "ACK 단계가 빠졌다" not in d for d in after["documents"])
+    post = client.get(f"/api/posts/{tcp['id']}").get_json()
+    assert post["comment_count"] == 0 and post["comments"] == []
+
+@needs_mongo
+def test_g14_note_revision_bound_to_quiz_before_and_during_judgement(guide):
+    app, client, chat, _ = guide
+    post = make_post(client)
+    client.put("/api/study/profile", json={"goal": "interview"})
+    old = get_quiz(client, post)
+    assert client.put(f"/api/posts/{post['id']}", json={"title": "TCP", "body": "수정된 본문", "tags": []}).status_code == 200
+    assert client.post("/api/study/checks", json=answer_payload(old)).status_code == 409
+    assert chat.of("judge") == [] and checks_in_db(app) == []
+
+    current = get_quiz(client, post)
+    generate = chat.generate
+    def change_during_judgement(instruction, prompt):
+        if "[학습 가이드:판단]" in instruction:
+            assert client.put(f"/api/posts/{post['id']}", json={"title": "TCP", "body": "판단 중 바뀐 본문", "tags": []}).status_code == 200
+        return generate(instruction, prompt)
+    chat.generate = change_during_judgement
+    assert client.post("/api/study/checks", json=answer_payload(current)).status_code == 409
+    assert checks_in_db(app) == []
+    chat.generate = generate
+
+    latest = get_quiz(client, post)
+    assert client.post("/api/study/checks", json=answer_payload(latest)).status_code == 201
+    [record] = checks_in_db(app)
+    assert isinstance(record["note_version"], str) and record["note_version"]
+    assert client.put(f"/api/posts/{post['id']}", json={"title": "TCP", "body": "판단 뒤 바뀐 본문", "tags": []}).status_code == 200
+    [row] = client.get("/api/study/status").get_json()["notes"]
+    assert row["updated_after_check"] is True
+
+@needs_mongo
+def test_g15_goal_switch_during_judgement_rejects_without_cross_goal_record(guide):
+    app, client, chat, _ = guide
+    post = make_post(client)
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz = get_quiz(client, post)
+    generate = chat.generate
+    def switch_goal(instruction, prompt):
+        if "[학습 가이드:판단]" in instruction:
+            assert client.put("/api/study/profile", json={"goal": "exam"}).status_code == 200
+        return generate(instruction, prompt)
+    chat.generate = switch_goal
+    assert client.post("/api/study/checks", json=answer_payload(quiz)).status_code == 409
+    assert checks_in_db(app) == []
+
+@needs_mongo
+def test_g16_long_note_is_segmented_without_silent_truncation(guide):
+    app, client, chat, _ = guide
+    short = make_post(client, "경계", "a" * 8000)
+    long = make_post(client, "초과", "a" * 8000 + "TAIL")
+    client.put("/api/study/profile", json={"goal": "exam"})
+    rows = {r["id"]: r for r in client.get("/api/study/status").get_json()["notes"]}
+    assert rows[short["id"]]["quiz_available"] is True
+    assert rows[long["id"]]["quiz_available"] is True
+    for post in (short, long):
+        quiz = get_quiz(client, post)
+        assert len(quiz["questions"]) == 3
+        assert all(len(p) < 3200 for _, _, p in chat.of("quiz"))
+    assert checks_in_db(app) == []
+
+
+# --- 3차 B: 관심사 저장(G31)과 관심사 기준 전체 방향(G26) ---
+
+def post_with(client, title, tags=(), body="본문 비밀 문장"):
+    res = client.post("/api/posts", json={"title": title, "body": body, "tags": list(tags)})
+    assert res.status_code == 201
+    return res.get_json()
+
+
+@needs_mongo
+def test_g31_interests_save_independently_of_goal_cleanup_and_reject_invalid_without_change(guide):
+    _, client, _, _ = guide
+    client.put("/api/study/profile", json={"goal": "exam"})
+    res = client.put("/api/study/interests", json={"interests": [
+        {"name": "  네트워크 ", "keywords": ["TCP", " tcp ", "", "  ", "소켓"]},
+        {"name": "운영체제", "keywords": []}]})
+    assert res.status_code == 200
+    saved = [{"name": "네트워크", "keywords": ["TCP", "소켓"]}, {"name": "운영체제", "keywords": []}]
+    assert res.get_json() == {"interests": saved}  # 공백 정리, 빈 키워드·정규화 후 중복 키워드 제거
+    assert client.get("/api/study/profile").get_json() == {"goal": "exam", "interests": saved}
+    # 목적 저장은 관심사를 지우지 않는다
+    client.put("/api/study/profile", json={"goal": "interview"})
+    assert client.get("/api/study/profile").get_json() == {"goal": "interview", "interests": saved}
+    bad = [
+        {}, [], {"interests": "네트워크"}, {"interests": [], "x": 1},
+        {"interests": [{"name": "", "keywords": []}]},
+        {"interests": [{"name": "  ", "keywords": []}]},
+        {"interests": [{"name": "네트워크", "keywords": []}, {"name": "ＮＥＴ", "keywords": []}, {"name": "net", "keywords": []}]},
+        {"interests": [{"name": "A", "keywords": []}, {"name": " a ", "keywords": []}]},  # 정규화 후 중복 이름
+        {"interests": [{"name": 1, "keywords": []}]},
+        {"interests": [{"name": "A", "keywords": "TCP"}]},
+        {"interests": [{"name": "A", "keywords": [1]}]},
+        {"interests": [{"name": "A", "keywords": [], "x": 1}]},
+        {"interests": ["A"]},
+        {"interests": [{"name": "가" * 41, "keywords": []}]},
+        {"interests": [{"name": "A", "keywords": ["가" * 31]}]},
+        {"interests": [{"name": "A", "keywords": [f"k{i}" for i in range(11)]}]},
+        {"interests": [{"name": f"관심사 {i}", "keywords": []} for i in range(13)]},
+    ]
+    for payload in bad:
+        res = client.put("/api/study/interests", json=payload)
+        assert res.status_code == 400 and "error" in res.get_json(), payload
+        assert client.get("/api/study/profile").get_json() == {"goal": "interview", "interests": saved}, payload
+    # 상한 그대로는 허용, 빈 목록으로 지우기도 허용
+    full = [{"name": f"관심사 {i}", "keywords": [f"k{j}" for j in range(10)]} for i in range(12)]
+    assert client.put("/api/study/interests", json={"interests": full}).status_code == 200
+    assert client.put("/api/study/interests", json={"interests": []}).get_json() == {"interests": []}
+    assert client.get("/api/study/profile").get_json() == {"goal": "interview", "interests": []}
+
+
+def srows(*items):
+    return [{"id": i, "title": t, "status": st, "updated_after_check": False, "last_checked_at": None, "quiz_available": True}
+            for i, t, st in items]
+
+
+def test_g26_analysis_matches_by_normalized_tag_or_title_only_and_keeps_coverage_and_status_separate():
+    from board.study import interest_analysis
+    # rows는 study_status 결과처럼 복습 추천 순(다시 볼 것 → 미확인 → 최근 퀴즈 이해함)이다.
+    rows = srows(("a", "TCP 3-way 핸드셰이크", "review"), ("e", "스레드", "review"), ("b", "ＵＤＰ 정리", "unchecked"),
+                 ("d", "페이지 교체", "unchecked"), ("f", "요리", "unchecked"), ("g", "네트워크 계층", "unchecked"),
+                 ("h", "라우팅", "unchecked"), ("c", "소켓 API", "checked"))
+    tags = {"a": ["네트워크"], "b": [], "c": ["Network"], "d": ["OS"], "e": ["운영체제", "동시성"], "f": [], "g": [],
+            "h": ["  네트워크  "]}
+    interests = [{"name": "네트워크", "keywords": ["udp", "Network", "QUIC"]},
+                 {"name": "운영체제", "keywords": ["os", "스레드"]},
+                 {"name": "보안", "keywords": []}]
+    result = interest_analysis(interests, rows, tags)
+    assert set(result) == {"interests", "unmatched_count"}
+    net, os_, sec = result["interests"]
+    assert net["name"] == "네트워크" and net["terms"] == ["네트워크", "udp", "Network", "QUIC"]
+    # 태그 일치(정규화: NFKC·소문자·공백) 또는 제목 포함만. 의미가 비슷해도(라우팅) 문자열이 맞지 않으면 넣지 않는다.
+    assert [(n["id"], n["match"]) for n in net["notes"]] == [
+        ("a", [{"term": "네트워크", "by": "tag"}]),
+        ("b", [{"term": "udp", "by": "title"}]),
+        ("g", [{"term": "네트워크", "by": "title"}]),
+        ("h", [{"term": "네트워크", "by": "tag"}]),
+        ("c", [{"term": "Network", "by": "tag"}]),
+    ]
+    assert net["status_counts"] == {"review": 1, "unchecked": 3, "checked": 1}
+    assert net["uncovered_terms"] == ["QUIC"]
+    assert [r["id"] for r in net["review"]] == ["a", "b", "g"]  # 다시 볼 것 → 미확인 순 앞 3개, 이해함 제외
+    assert all(set(n) == {"id", "title", "status", "updated_after_check", "match"} for n in net["notes"] + net["review"])
+    assert [n["id"] for n in os_["notes"]] == ["e", "d"]  # 한 노트가 여러 용어(태그 운영체제·제목 스레드)에 맞아도 한 번
+    assert os_["notes"][0]["match"] == [{"term": "운영체제", "by": "tag"}, {"term": "스레드", "by": "title"}]
+    assert sec["notes"] == [] and sec["uncovered_terms"] == ["보안"] and sec["review"] == []
+    assert sec["status_counts"] == {"review": 0, "unchecked": 0, "checked": 0}
+    assert result["unmatched_count"] == 1  # f만 어느 관심사에도 들지 않음(h는 태그 공백 정리 후 일치)
+    flat = json.dumps(result, ensure_ascii=False)
+    for word in ("score", "percent", "sufficient", "%"):
+        assert word not in flat
+    # 같은 노트가 여러 관심사에 들 수 있다
+    both = interest_analysis([{"name": "A", "keywords": []}, {"name": "B", "keywords": []}],
+                             srows(("x", "A와 B", "unchecked")), {"x": []})
+    assert [len(i["notes"]) for i in both["interests"]] == [1, 1] and both["unmatched_count"] == 0
+
+
+@needs_mongo
+def test_g26_direction_without_interests_does_not_call_llm_and_works_without_goal(guide):
+    _, client, chat, _ = guide
+    post_with(client, "TCP")
+    res = client.get("/api/study/direction")
+    assert res.status_code == 200
+    assert res.get_json() == {"goal": None, "interests": [], "unmatched_count": 1, "new_topics": []}
+    assert chat.of("direction") == []
+
+
+@needs_mongo
+def test_g26_direction_sends_only_goal_terms_and_status_summary_and_returns_validated_topics(guide):
+    app, client, chat, _ = guide
+    tcp = post_with(client, "TCP", ["네트워크"], body="본문 비밀 문장")
+    post_with(client, "요리", body="요리 본문 비밀")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    client.put("/api/study/interests", json={"interests": [{"name": "네트워크", "keywords": ["QUIC"]},
+                                                          {"name": "보안", "keywords": []}]})
+    app.extensions["study_store"].add_check({"post_id": tcp["id"], "goal": "interview", "question": "질문 비밀",
+                                             "answer": "답 비밀", "verdict": "not_yet", "feedback": "피드백 비밀"})
+    body = client.get("/api/study/direction").get_json()
+    assert set(body) == {"goal", "interests", "unmatched_count", "new_topics"}
+    assert body["goal"] == "interview" and body["unmatched_count"] == 1
+    assert [i["name"] for i in body["interests"]] == ["네트워크", "보안"]
+    assert body["interests"][0]["status_counts"] == {"review": 1, "unchecked": 0, "checked": 0}
+    assert body["interests"][0]["review"][0]["id"] == tcp["id"]
+    assert body["new_topics"] == [{"interest": "네트워크", "topic": "흐름 제어", "reason": "TCP 다음 단계"}]
+    [(_, instruction, prompt)] = chat.of("direction")
+    assert "기술 면접" in prompt and "네트워크" in prompt and "QUIC" in prompt and "TCP" in prompt and "보안" in prompt
+    assert "비밀" not in prompt and "비밀" not in instruction and "요리" not in prompt  # 관심사 밖 노트 제목도 넣지 않는다
+    assert "점수" in instruction and "JSON" in instruction
+
+
+@needs_mongo
+def test_g26_direction_invalid_or_failed_topics_keep_deterministic_analysis(guide):
+    _, client, chat, _ = guide
+    post_with(client, "TCP", ["네트워크"])
+    client.put("/api/study/interests", json={"interests": [{"name": "네트워크", "keywords": []}]})
+    good = client.get("/api/study/direction").get_json()
+    item = {"interest": "네트워크", "topic": "흐름 제어", "reason": "이유"}
+    broken = [
+        RuntimeError("LLM 실패"), "JSON 아님", json.dumps([item]), json.dumps({"new_topics": [item], "x": 1}),
+        json.dumps({"new_topics": [{**item, "interest": "보안"}]}),  # 입력에 없는 관심사
+        json.dumps({"new_topics": [{**item, "topic": "가" * 61}]}), json.dumps({"new_topics": [{**item, "reason": "가" * 121}]}),
+        json.dumps({"new_topics": [{**item, "topic": " "}]}), json.dumps({"new_topics": [{**item, "extra": 1}]}),
+        json.dumps({"new_topics": [item, item, item]}),  # 관심사당 2개 초과
+        json.dumps({"new_topics": [{**item, "topic": 1}]}), json.dumps({"new_topics": "흐름 제어"}),
+    ]
+    for reply in broken:
+        chat.replies["direction"] = reply
+        res = client.get("/api/study/direction")
+        assert res.status_code == 200, reply
+        body = res.get_json()
+        assert body["new_topics"] == [] and body["topics_error"], reply
+        assert body["interests"] == good["interests"] and body["unmatched_count"] == good["unmatched_count"]
+    chat.replies["direction"] = json.dumps({"new_topics": []})  # 0개는 허용
+    body = client.get("/api/study/direction").get_json()
+    assert body["new_topics"] == [] and "topics_error" not in body
+
+
+def test_g26_direction_without_llm_keeps_analysis_and_reports_topics_error(tmp_path):
+    if not TEST_MONGO_URI:
+        pytest.skip("TEST_MONGO_URI 미설정")
+    db_name = f"ai_board_test_{uuid.uuid4().hex[:8]}"
+    app = create_app({"MONGO_URI": TEST_MONGO_URI, "MONGO_DB_NAME": db_name, "TESTING": True})
+    try:
+        client = app.test_client()
+        post_with(client, "TCP", ["네트워크"])
+        client.put("/api/study/interests", json={"interests": [{"name": "네트워크", "keywords": []}]})
+        res = client.get("/api/study/direction")
+        assert res.status_code == 200
+        body = res.get_json()
+        assert len(body["interests"][0]["notes"]) == 1 and body["new_topics"] == [] and body["topics_error"]
+    finally:
+        app.extensions["mongo_client"].drop_database(db_name)
+        app.extensions["mongo_client"].close()
+
+
+@needs_mongo
+def test_p1_saved_note_version_round_trips_through_store_into_status(guide):
+    """검토 P1: 기록의 note_version이 StudyStore에서 빠지면 지문 비교 대신 시각 비교로 떨어진다."""
+    app, client, _, _ = guide
+    body = "# 연결\n\nSYN → SYN-ACK → ACK"
+    tcp = make_post(client, "TCP", body)
+    client.put("/api/study/profile", json={"goal": "interview"})
+    assert client.post("/api/study/checks", json=answer_payload(get_quiz(client, tcp))).status_code == 201
+    [check] = app.extensions["study_store"].list_checks("interview")
+    assert isinstance(check.get("note_version"), str)
+
+    def edited():
+        [row] = client.get("/api/study/status").get_json()["notes"]
+        return row["updated_after_check"]
+
+    assert edited() is False
+    assert client.put(f"/api/posts/{tcp['id']}", json={"title": "TCP", "body": body, "tags": ["태그만"]}).status_code == 200
+    assert edited() is False  # 태그만 바뀌면 퀴즈 범위(제목·본문)는 그대로다
+    assert client.put(f"/api/posts/{tcp['id']}", json={"title": "TCP", "body": body + "\n\n추가", "tags": []}).status_code == 200
+    assert edited() is True
+    assert client.put(f"/api/posts/{tcp['id']}", json={"title": "TCP", "body": body, "tags": []}).status_code == 200
+    assert edited() is False  # 본문을 되돌리면 확인한 내용과 같다
+
+
+@needs_mongo
+def test_p1_legacy_check_without_note_version_still_uses_time_fallback(guide):
+    app, client, _, _ = guide
+    tcp = make_post(client, "TCP")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    app.extensions["study_store"].add_check({"post_id": tcp["id"], "goal": "interview", "question": "q", "answer": "a",
+                                             "verdict": "understood", "feedback": "f"})
+    [check] = app.extensions["study_store"].list_checks("interview")
+    assert "note_version" not in check
+    assert client.get("/api/study/status").get_json()["notes"][0]["updated_after_check"] is False
+    client.put(f"/api/posts/{tcp['id']}", json={"title": "TCP", "body": "고친 본문", "tags": []})
+    assert client.get("/api/study/status").get_json()["notes"][0]["updated_after_check"] is True
+
+
+# --- 3차: 개념 상세·관련 추천 (G23~G25) ---
+
+from board.study import related_notes  # noqa: E402
+
+
+def srow(post_id, status="unchecked", edited=False):
+    return {"id": post_id, "title": f"노트 {post_id}", "status": status, "last_checked_at": None,
+            "updated_after_check": edited, "quiz_available": True}
+
+
+def test_g23_related_candidates_are_shared_tag_or_linked_sorted_by_status_evidence_order():
+    # status 행은 이미 복습 추천 순(상태 → created_at 최신 → id)이다.
+    rows = [srow("r1", "review"), srow("me", "review"), srow("r2", "review"), srow("u1"), srow("u2"), srow("c1", "checked"),
+            srow("x", "review")]
+    tags = {"me": ["RAG", "DB"], "r1": ["RAG"], "r2": ["DB", "RAG"], "u1": [], "u2": ["db"], "c1": ["RAG"], "x": ["기타"]}
+    links = [{"source": "u1", "target": "me", "score": 0.9}, {"source": "r2", "target": "me", "score": 0.85},
+             {"source": "x", "target": "u2", "score": 0.95}]
+    result = related_notes("me", rows, tags, links)
+    assert [r["id"] for r in result] == ["r2", "r1", "u1", "c1"]  # 자신·후보 아닌 x·u2(대소문자 다른 태그) 제외
+    assert result[0] == {"id": "r2", "title": "노트 r2", "status": "review", "updated_after_check": False,
+                         "shared_tags": ["RAG", "DB"], "linked": True}
+    assert result[1]["shared_tags"] == ["RAG"] and result[1]["linked"] is False
+    assert result[2]["shared_tags"] == [] and result[2]["linked"] is True
+
+
+def test_g23_related_limit_is_five_and_tags_only_without_links():
+    rows = [srow(f"n{i}") for i in range(8)] + [srow("me")]
+    tags = {**{f"n{i}": ["T"] for i in range(8)}, "me": ["T"]}
+    result = related_notes("me", rows, tags, None)
+    assert [r["id"] for r in result] == [f"n{i}" for i in range(5)]
+    assert all(r["linked"] is False for r in result)
+    assert related_notes("me", [srow("me")], {"me": []}, []) == []
+
+
+CHECK_KEYS = {"question", "answer", "verdict", "feedback_html", "created_at", "same_version"}
+
+
+@needs_mongo
+def test_g24_concept_api_returns_concept_recent_checks_of_goal_related_and_links_flag(guide):
+    app, client, chat, _ = guide
+    assert client.get(f"/api/study/concepts/{MISSING_ID}").status_code == 404
+    assert client.get("/api/study/concepts/not-an-id").status_code == 404
+    body = "# 연결\n\nSYN → SYN-ACK → ACK"
+    tcp = client.post("/api/posts", json={"title": "TCP", "body": body, "tags": ["RAG"]}).get_json()
+    sock = client.post("/api/posts", json={"title": "소켓", "body": "소켓 본문", "tags": ["RAG"]}).get_json()
+    empty = client.get(f"/api/study/concepts/{tcp['id']}").get_json()
+    assert empty["goal"] is None and empty["checks"] == []  # 목적 미설정이면 빈 목록
+
+    client.put("/api/study/profile", json={"goal": "interview"})
+    store = app.extensions["study_store"]
+    store.add_check({"post_id": tcp["id"], "goal": "interview", "question": "옛 질문", "answer": "a", "verdict": "partial",
+                     "feedback": "f"})  # note_version 없는 이전 기록
+    store.add_check({"post_id": tcp["id"], "goal": "exam", "question": "다른 목적", "answer": "a", "verdict": "understood",
+                     "feedback": "f"})
+    for i in range(5):
+        chat.replies["quiz"] = f"질문 {i}"
+        assert client.post("/api/study/checks", json=answer_payload(get_quiz(client, tcp), answer=f"답 {i}")).status_code == 201
+    client.put(f"/api/posts/{tcp['id']}", json={"title": "TCP", "body": body + "\n\n추가", "tags": ["RAG"]})
+    chat.replies["quiz"] = "질문 5"
+    assert client.post("/api/study/checks", json=answer_payload(get_quiz(client, tcp), answer="답 5")).status_code == 201
+
+    data = client.get(f"/api/study/concepts/{tcp['id']}").get_json()
+    assert set(data) == {"goal", "concept", "checks", "related", "links_available"}
+    assert data["goal"] == "interview"
+    assert data["concept"] == {"id": tcp["id"], "title": "TCP", "tags": ["RAG"], "status": "review",
+                               "last_checked_at": data["checks"][0]["created_at"], "updated_after_check": False,
+                               "quiz_available": True}
+    assert [c["question"] for c in data["checks"]] == ["질문 5", "질문 4", "질문 3", "질문 2", "질문 1"]  # 최신 5개
+    assert all(set(c) == CHECK_KEYS | {"section"} for c in data["checks"])
+    assert all(c["section"] == {"index": 0, "total": 1, "title": "연결"} for c in data["checks"])
+    assert [c["same_version"] for c in data["checks"]] == [True, False, False, False, False]
+    assert data["checks"][0]["answer"] == "답 5" and data["checks"][0]["feedback_html"] == "<p>ACK 단계가 빠졌다.</p>\n"
+    assert data["links_available"] is True
+    assert [r["id"] for r in data["related"]] == [sock["id"]]
+    assert data["related"][0]["shared_tags"] == ["RAG"]
+
+    # 이전 기록만 남은 노트: same_version은 알 수 없음(null), 다른 목적 기록은 빠진다.
+    other = client.post("/api/posts", json={"title": "옛 노트", "body": "본문", "tags": []}).get_json()
+    store.add_check({"post_id": other["id"], "goal": "interview", "question": "q", "answer": "a", "verdict": "understood",
+                     "feedback": "f"})
+    store.add_check({"post_id": other["id"], "goal": "exam", "question": "x", "answer": "a", "verdict": "understood",
+                     "feedback": "f"})
+    old = client.get(f"/api/study/concepts/{other['id']}").get_json()
+    assert [(c["question"], c["same_version"]) for c in old["checks"]] == [("q", None)]
+
+
+@needs_mongo
+def test_g24_concept_title_status_and_same_version_come_from_one_snapshot_when_note_changes_mid_request(guide):
+    """한 요청 안에서 노트를 두 번 읽는 사이 제목·본문이 바뀌어도, 보이는 노트와 지문 비교가 같은 스냅샷이어야 한다."""
+    app, client, chat, _ = guide
+    client.put("/api/study/profile", json={"goal": "interview"})
+    tcp = client.post("/api/posts", json={"title": "A", "body": "본문 A", "tags": []}).get_json()
+    assert client.post("/api/study/checks", json=answer_payload(get_quiz(client, tcp))).status_code == 201
+    store = app.extensions["post_store"]
+    original = store.list_for_study
+
+    def changed_between_reads():  # 첫 읽기 뒤, 상태 목록 읽기 전에 다른 요청이 노트를 고친 상황
+        store.update(tcp["id"], {"title": "B", "body": "본문 B", "tags": []})
+        return original()
+
+    store.list_for_study = changed_between_reads
+    try:
+        data = client.get(f"/api/study/concepts/{tcp['id']}").get_json()
+    finally:
+        store.list_for_study = original
+    assert data["concept"]["title"] == "B" and data["concept"]["updated_after_check"] is True
+    assert [c["same_version"] for c in data["checks"]] == [False]
+
+
+@needs_mongo
+def test_g24_concept_api_without_rag_uses_tags_only(tmp_path):
+    db_name = f"ai_board_test_{uuid.uuid4().hex[:8]}"
+    app = create_app({"MONGO_URI": TEST_MONGO_URI, "MONGO_DB_NAME": db_name, "TESTING": True})
+    try:
+        client = app.test_client()
+        a = client.post("/api/posts", json={"title": "A", "body": "a", "tags": ["T"]}).get_json()
+        client.post("/api/posts", json={"title": "B", "body": "b", "tags": []})
+        data = client.get(f"/api/study/concepts/{a['id']}").get_json()
+        assert data["links_available"] is False and data["related"] == []
+    finally:
+        app.extensions["mongo_client"].drop_database(db_name)
+        app.extensions["mongo_client"].close()
+
+
+@needs_mongo
+def test_g25_ai_related_topics_use_title_tags_goal_only_and_return_plain_items(guide):
+    _, client, chat, _ = guide
+    assert client.post(f"/api/study/concepts/{MISSING_ID}/related-topics").status_code == 404
+    tcp = client.post("/api/posts", json={"title": "TCP", "body": "본문 비밀", "tags": ["네트워크"]}).get_json()
+    res = client.post(f"/api/study/concepts/{tcp['id']}/related-topics")  # 목적 미설정도 허용
+    assert res.status_code == 200
+    assert res.get_json() == {"items": [{"topic": "흐름 제어", "reason": "TCP 다음 단계"}]}
+    client.put("/api/study/profile", json={"goal": "exam"})
+    client.post(f"/api/study/concepts/{tcp['id']}/related-topics")
+    (_, i1, p1), (_, _, p2) = chat.of("topics")
+    assert "미설정" in p1 and "시험" in p2
+    for prompt in (p1, p2):
+        assert "TCP" in prompt and "네트워크" in prompt and "비밀" not in prompt
+    assert "노트" in i1 and "링크" in i1
+
+
+@needs_mongo
+@pytest.mark.parametrize("reply", [RuntimeError("LLM 실패"), "JSON 아님", json.dumps({"items": []}),
+                                   json.dumps({"items": [{"topic": "t", "reason": "r"}] * 4}),
+                                   json.dumps({"items": [{"topic": "t" * 61, "reason": "r"}]}),
+                                   json.dumps({"items": [{"topic": "t", "reason": "r" * 121}]}),
+                                   json.dumps({"items": [{"topic": "t", "reason": "r", "url": "x"}]}),
+                                   json.dumps({"items": [{"topic": " ", "reason": "r"}]}),
+                                   json.dumps([{"topic": "t", "reason": "r"}])])
+def test_g25_ai_related_topics_bad_output_is_503(guide, reply):
+    _, client, chat, _ = guide
+    tcp = make_post(client)
+    chat.replies["topics"] = reply
+    res = client.post(f"/api/study/concepts/{tcp['id']}/related-topics")
+    assert res.status_code == 503 and "error" in res.get_json()
+
+
+@needs_mongo
+def test_long_quiz_balanced_sections_and_bounded_prompts(guide):
+    app, client, chat, _ = guide
+    body = "\n".join(f"## 구간 {i}\n" + (f"고유내용{i} 문장입니다. " * 220) for i in range(8))
+    post = make_post(client, "긴 노트", body)
+    client.put("/api/study/profile", json={"goal": "exam"})
+    assert client.get("/api/study/status").get_json()["notes"][0]["quiz_available"] is True
+    first = get_quiz(client, post)
+    assert len(first["questions"]) == 3
+    assert len({q["section"]["index"] for q in first["questions"]}) == 3
+    assert all(len(p) < 3200 for _, _, p in chat.of("quiz"))
+    seen = {q["section"]["index"] for q in first["questions"]}
+    for _ in range(10):
+        seen.update(q["section"]["index"] for q in get_quiz(client, post)["questions"])
+    assert seen == set(range(first["questions"][0]["section"]["total"]))
+    q = first["questions"][0]
+    assert client.post("/api/study/checks", json=answer_payload({"post": first["post"], **q})).status_code == 201
+    assert len(checks_in_db(app)) == 1
+    assert "고유내용" in chat.of("judge")[-1][2] and len(chat.of("judge")[-1][2]) < 3500
+
+
+def test_section_parser_heading_code_and_fallback():
+    from board.study import quiz_sections
+    body = "서론 끝.\n## A\n첫 부분.\n```md\n# 코드 헤딩 아님\n```\n### 빈 헤딩\n## B\n끝 문장입니다."
+    parts = quiz_sections(body)
+    assert "# 코드 헤딩 아님" in "".join(parts)
+    assert "끝 문장입니다." in parts[-1]
+    assert all(len(part) <= 2400 for part in parts)
+    fallback = quiz_sections("문장입니다. " * 1800 + "마지막 문장입니다.")
+    assert len(fallback) > 1 and "마지막 문장입니다." in fallback[-1]
+    assert all(len(part) <= 2400 for part in fallback)
+
+
+def test_quiz_sections_preserve_every_character_including_blank_heading_and_trailing_space():
+    from board.study import quiz_sections
+    body = " \n# 첫 장\n\n## 빈 장\n\n## 다음 장\n" + "내용. \n" * 800 + " \n"
+    parts = quiz_sections(body)
+    assert "".join(parts) == body
+    assert all(len(part) <= 2400 for part in parts)
+
+
+def test_quiz_sections_ignore_heading_inside_fence_with_shorter_and_invalid_closer():
+    from board.study import quiz_sections
+    body = "# 시작\n````md\n# 코드\n```\n## 여전히 코드\n````not-a-closer\n### 여전히 코드\n````\n## 진짜 장\n설명"
+    parts = quiz_sections(body)
+    assert "".join(parts) == body
+    assert len(parts) == 2
+    assert "여전히 코드" in parts[0]
+    assert parts[1].startswith("## 진짜 장")
+
+
+def test_quiz_sections_do_not_make_a_question_from_whitespace_only_preface():
+    from board.study import quiz_sections
+    body = "  \n\n# 첫 장\n실제 내용"
+    parts = quiz_sections(body)
+    assert "".join(parts) == body
+    assert len(parts) == 1
+    assert parts[0].strip().startswith("# 첫 장")
+
+
+def test_quiz_sections_do_not_make_a_question_from_empty_heading():
+    from board.study import quiz_sections
+    body = "# 빈 장\n\n## 다음 장\n내용 A\n# 마지막 장\n내용 B"
+    parts = quiz_sections(body)
+    assert "".join(parts) == body
+    assert len(parts) == 2
+    assert "내용 A" in parts[0] and "내용 B" in parts[1]
+    from board.study import section_title
+    assert section_title(parts[0]) == "다음 장"
+
+
+@needs_mongo
+def test_long_quiz_section_token_tamper_revision_goal_and_failure(guide):
+    app, client, chat, _ = guide
+    post = make_post(client, "긴 글", "# A\n" + "하나. " * 500 + "\n# B\n" + "둘. " * 500)
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz = get_quiz(client, post)
+    assert len(quiz["questions"]) > 1
+    q = quiz["questions"][1]
+    base = answer_payload({"post": quiz["post"], **q}, section_index=q["section"]["index"])
+    for payload in ({**base, "question": "바꾼 질문"}, {**base, "quiz_token": quiz["questions"][0]["quiz_token"]},
+                    {**base, "quiz_token": q["quiz_token"] + "x"}):
+        assert client.post("/api/study/checks", json=payload).status_code == 400
+    assert chat.of("judge") == [] and checks_in_db(app) == []
+    client.put("/api/study/profile", json={"goal": "exam"})
+    assert client.post("/api/study/checks", json=base).status_code == 400
+    client.put("/api/study/profile", json={"goal": "interview"})
+    client.put(f"/api/posts/{post['id']}", json={"title": "긴 글", "body": "# A\n수정\n# B\n둘", "tags": []})
+    assert client.post("/api/study/checks", json=base).status_code == 409
+    chat.replies["quiz"] = RuntimeError("생성 실패")
+    assert client.post("/api/study/quiz", json={"post_id": post["id"]}).status_code == 503
+    assert checks_in_db(app) == []
+
+
+@needs_mongo
+def test_section_zero_requires_explicit_index_and_judges_only_its_section(guide):
+    app, client, chat, _ = guide
+    post = make_post(client, "구간", "# 첫 구간\n첫 내용\n# 두 번째 구간\n둘째 내용")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    quiz = get_quiz(client, post)
+    first = quiz["questions"][0]
+    payload = answer_payload({"post": quiz["post"], **first})
+    assert first["section"]["index"] == 0
+    assert client.post("/api/study/checks", json={k: v for k, v in payload.items() if k != "section_index"}).status_code == 400
+    assert checks_in_db(app) == [] and chat.of("judge") == []
+    assert client.post("/api/study/checks", json={**payload, "section_index": 0}).status_code == 201
+    assert "둘째 내용" not in chat.of("judge")[-1][2]
+
+
+@needs_mongo
+def test_completed_quiz_check_retains_its_section_in_recent_evidence(guide):
+    app, client, chat, _ = guide
+    post = make_post(client, "범위", "# 앞부분\n상세 A\n# 뒷부분\n상세 B")
+    client.put("/api/study/profile", json={"goal": "interview"})
+    session = get_quiz(client, post)
+    q = session["questions"][1]
+    assert client.post("/api/study/checks", json=answer_payload({"post": session["post"], **q})).status_code == 201
+    record = client.get(f"/api/study/concepts/{post['id']}").get_json()["checks"][0]
+    assert record["section"] == q["section"]
+    assert checks_in_db(app)[0]["section_index"] == q["section"]["index"]
+

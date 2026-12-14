@@ -282,13 +282,118 @@ main[data-view="detail"] .notes .note-edit-actions button { margin: 16px 0 0; }
 .assistant-save-note { margin-top: 8px; border: 0; background: transparent; color: var(--color-node-left); font: 500 12px/1.5 var(--font-ui); cursor: pointer; }
 .assistant-save-note:hover, .assistant-save-note:focus-visible { color: var(--text); text-shadow: 0 0 10px var(--color-menu-hover-glow); }
 .assistant-save-note:disabled { color: var(--muted); cursor: default; }
-.assistant-save-targets { list-style: none; margin: 8px 0 0; padding: 0; }
 .assistant-save-action { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .assistant-save-action .meta { margin: 0; }
 .assistant-result h2 { margin: 28px 0 6px; padding-top: 24px; border-top: 1px solid var(--color-ash-border); font-size: 14px; }
 .assistant-sources { list-style: none; margin: 0; padding: 0; }
 .assistant-sources a { display: block; padding: 12px 18px; border-radius: var(--radius-md); color: var(--text); font: 500 14px/1.5 var(--font-ui); text-decoration: none; transition: background-color .25s ease; }
 .assistant-sources a:hover, .assistant-sources a:focus-visible { background: var(--surface-row-hover); }
+/* 학습 가이드(#/assistant): 상세와 같은 읽기 폭의 한 열, 섹션 사이 얇은 선 */
+main[data-view="assistant"] { max-width: 1440px; }
+main[data-view="concept"] { max-width: calc(var(--reading-width) + 56px); }
+.guide-section { padding: 24px 0; border-top: 1px solid var(--color-ash-border); }
+.guide-section > h2 { margin: 0 0 12px; font-size: 14px; }
+.guide-section .assistant-result { margin-top: 24px; }
+.guide-goals { display: flex; flex-wrap: wrap; gap: 8px; }
+.guide-goal { margin: 0; padding: 2px 14px; border: 1px solid var(--color-fog); background: transparent; color: var(--muted); font: 400 12px/1.8 var(--font-ui); }
+.guide-goal[aria-pressed="true"] { border-color: var(--color-node-left); background: var(--surface-dusk-violet-surface); color: var(--text); }
+.guide-goals + .meta { margin: 8px 0 0; }
+.guide-suggestion { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--color-ash-border); }
+.guide-suggestion .markdown > :first-child { margin-top: 0; }
+.guide-suggestion .markdown > :last-child { margin-bottom: 0; }
+main[data-view="settings"] { max-width: calc(var(--reading-width) + 56px); }
+.guide-goal-line { margin: 0 0 24px; }
+/* 이해도 그래프: 홈 그래프의 점·레이블 언어를 쓰고 상태는 점의 채움·테두리와 글자로 함께 구분한다(색만으로 구분하지 않음). */
+.understanding-legend ul { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font: 400 12px/1.5 var(--font-ui); color: var(--muted); }
+.understanding-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.understanding-legend .meta { margin: 6px 0 18px; }
+.legend-dot { display: inline-block; width: 10px; height: 10px; border: 1px solid var(--graph-dot); border-radius: 50%; }
+/* 3차 가이드: 왼쪽 열(글·방향·RAG)과 오른쪽 그래프 영역. 그래프는 자기 영역 안에서만 그린다(겹쳐 그린 안내·버튼 없음). */
+.guide-stage { display: grid; grid-template-columns: 360px minmax(0, 1fr); align-items: start; column-gap: 40px; }
+.guide-left { min-width: 0; }
+.guide-understanding { min-width: 0; }
+.guide-understanding > h2 { margin: 0 0 6px; font-size: 14px; }
+.guide-graph-summary { margin: 0 0 6px; }
+.guide-graph-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.guide-graph-tools .meta { margin: 0; }
+.guide-graph-controls { display: flex; gap: 4px; }
+.guide-graph-control { width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font: 400 18px/1 var(--font-ui); }
+.guide-graph-control:hover { border: 0; background: var(--surface-row-hover); }
+.guide-graph { position: relative; height: max(360px, calc(100dvh - var(--header-height) - 260px)); margin-top: 6px; overflow: hidden; overflow: clip; border-radius: var(--radius-xl); background: radial-gradient(ellipse at center, var(--color-cosmos-halo) 0%, transparent 70%); cursor: grab; touch-action: none; }
+/* clip: hidden은 스크립트로 스크롤되는 영역이라 Tab 포커스 때 브라우저가 영역을 스크롤해 확대·이동 좌표와 어긋난다(390px 실측). */
+.guide-graph .graph-links { position: absolute; inset: 0; }
+.guide-graph-empty { position: absolute; inset: 24px; transform: none; }
+.understanding-node { color: var(--graph-label); }
+.understanding-node .label { -webkit-line-clamp: 1; }
+.understanding-node .node-status { max-width: 100%; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+/* 배율 1 미만: 레이블 상자가 겹칠 수 있어 점만 보인다. 호버·키보드 포커스 노드는 레이블을 보인다. */
+.guide-graph.is-compact .understanding-node:not(:hover):not(.is-revealed) .label,
+.guide-graph.is-compact .understanding-node:not(:hover):not(.is-revealed) .node-status { visibility: hidden; }
+/* 숨긴 레이블 자리의 링크 상자가 이웃 점을 덮지 않게, 점만 누를 수 있게 한다(링크 안의 점이라 클릭은 그대로 이동). */
+.guide-graph .graph-area li { pointer-events: none; }
+.guide-graph .understanding-node { pointer-events: auto; }
+.guide-graph.is-compact .understanding-node:not(.is-revealed) { pointer-events: none; }
+.guide-graph.is-compact .understanding-node .dot { pointer-events: auto; }
+.understanding-node.is-revealed { position: relative; z-index: 1; }
+/* 개념 상세 */
+.concept-head { display: contents; } /* 다시 그리는 묶음일 뿐, 배치는 main의 직접 자식과 같게 */
+.concept-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.concept-action-row .editor-save { margin: 0; }
+.concept-checks { margin: 0; padding-left: 20px; }
+.concept-check { margin-top: 12px; }
+.concept-check p { margin: 2px 0; }
+.concept-check details > summary { color: var(--muted); font: 400 12px/1.5 var(--font-ui); cursor: pointer; }
+.concept-answer { white-space: pre-wrap; }
+.concept-related-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.concept-related-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.concept-related-list a { color: var(--text); font: 500 14px/1.5 var(--font-ui); }
+.concept-related-list .tag { margin: 0; }
+.concept-ai-result ul { padding-left: 20px; }
+/* 미확인: 비어 있는 점선 점(0점이 아니라 아직 모름), 다시 볼 것: 아래 절반이 찬 점, 최근 퀴즈 이해함: 밝게 찬 점 */
+.understanding-node.status-unchecked .dot, .legend-dot.status-unchecked { border-style: dashed; opacity: .7; }
+.understanding-node.status-review .dot, .legend-dot.status-review { border-color: var(--color-warning); background: linear-gradient(0deg, color-mix(in srgb, var(--color-warning) 70%, transparent) 50%, transparent 50%); }
+.understanding-node.status-checked .dot, .legend-dot.status-checked { border-color: var(--node-accent, var(--color-node-left)); background: radial-gradient(circle at center, var(--color-ghost-white) 0%, var(--color-ghost-white) 52%, var(--color-node-left) 100%); box-shadow: 0 0 7px 2px color-mix(in srgb, var(--color-node-left) 42%, transparent); }
+.understanding-node.is-edited .dot, .legend-dot.is-edited { outline: 1px dashed var(--color-fog); outline-offset: 3px; }
+.guide-direction-ai { padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); }
+/* 관심사 기준 전체 방향(3차 B): 관심사마다 얇은 구분선 묶음. 커버리지 줄과 확인 상태 줄은 다른 레이블을 단다. */
+.interest-group { padding: 14px 0; border-top: 1px solid var(--color-ash-border); }
+.interest-group:first-child { padding-top: 0; border-top: 0; }
+.interest-group > h3 { margin: 0 0 8px; font-size: 14px; }
+.interest-group p { margin: 0 0 8px; font: 400 12px/1.8 var(--font-ui); }
+.interest-group .assistant-label { display: block; margin: 0; }
+.interest-group .tag { margin: 0 4px 0 0; }
+.interest-group details > summary { color: var(--muted); font: 400 12px/1.8 var(--font-ui); cursor: pointer; }
+.interest-match { font-size: 11px; }
+.guide-direction-ai { margin-top: 14px; }
+.guide-direction-ai ul { margin: 0; padding-left: 18px; font: 400 13px/1.8 var(--font-ui); }
+/* 학습 설정의 관심사 편집 */
+.interest-rows { display: grid; gap: 16px; margin: 0 0 12px; padding: 0; list-style: none; }
+.interest-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; grid-template-rows: auto auto; column-gap: 12px; align-items: end; }
+.interest-row label { grid-row: 1; margin-bottom: 6px; color: var(--muted); font: 400 12px/1.5 var(--font-ui); }
+.interest-row input { grid-row: 2; }
+.interest-row > button { grid-row: 2; margin: 0; min-height: 44px; }
+.interest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.interest-actions .guide-quiz-open { margin: 0; min-height: 44px; }
+.interest-actions .editor-save { margin: 0; }
+.direction-basis { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font: 400 12px/1.8 var(--font-ui); }
+.direction-basis li { display: inline-flex; align-items: center; gap: 6px; }
+.direction-basis a { color: var(--text); }
+.guide-ask-details > summary { color: var(--muted); font: 500 13px/1.5 var(--font-ui); cursor: pointer; }
+.guide-ask-details[open] > summary { margin-bottom: 12px; }
+.guide-status { padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text); white-space: nowrap; }
+.assistant-sources li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.assistant-sources .guide-status { font: 400 12px/1.8 var(--font-ui); }
+.guide-quiz-open { margin-top: 10px; padding: 2px 0; border: 0; border-radius: 0; background: transparent; color: var(--color-node-left); font: 500 12px/1.5 var(--font-ui); }
+.guide-quiz-open:hover, .guide-quiz-open:focus-visible { background: transparent; color: var(--text); text-decoration: underline; }
+.guide-quiz-open:disabled { background: transparent; color: var(--muted); text-decoration: none; }
+.guide-quiz:not(:empty) { margin-top: 12px; }
+.guide-quiz-part { border-top: 1px solid var(--border); padding: 14px 0; }
+.guide-quiz-part .guide-answer { margin-top: 10px; }
+.guide-question { margin: 0 0 8px; }
+.guide-answer label { margin: 12px 0 8px; }
+.guide-answer .error:empty { display: none; }
+.guide-verdict { margin-top: 16px; }
+.guide-verdict .markdown > :first-child { margin-top: 0; }
 .graph { position: relative; min-height: 0; padding: 28px; }
 .graph-fit { width: 100%; height: 100%; }
 .graph-canvas { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; } /* 화면 전체에 그리고 가장자리에서만 잘린다 */
@@ -317,12 +422,21 @@ main[data-view="detail"] .notes .note-edit-actions button { margin: 16px 0 0; }
   main[data-view="new"] > .editor-form { grid-row: 3; }
   .home-stage { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .home-left { padding: 40px 24px 12px; }
+  .guide-stage { grid-template-columns: minmax(0, 1fr); }
+  .guide-understanding { grid-row: 1; margin-bottom: 24px; }
+  .guide-graph { height: 60dvh; }
+  /* 개념 상세의 단독 링크·버튼은 터치 대상 44px(390px 실측 22px였음). */
+  .concept-related-list a, .concept-ai button, .concept-action-row a { display: inline-flex; align-items: center; min-height: 44px; }
+  .guide-direction a, .interest-group details > summary { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 720px) {
   :root { --card-pad: 18px; --header-height: 102px; }
   header { padding: 12px 16px; }
   header nav { width: 100%; justify-content: space-between; }
   input, textarea { font-size: 16px; }
+  .interest-row { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .interest-row label, .interest-row input, .interest-row > button { grid-row: auto; }
+  .interest-row > button { justify-self: start; }
   main { margin: 28px auto; padding: 0 16px; }
   main[data-view="graph"] { margin: 0; padding: 0 16px; }
   .home-left { padding: 28px 16px 8px; }

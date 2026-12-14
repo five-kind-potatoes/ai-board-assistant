@@ -15,6 +15,9 @@ from .posts_store import PostStore
 from .rag_answer import GeminiChat, RagAnswerer
 from .rag_api import bp as rag_bp
 from .rag_index import GeminiEmbedder, RagSync, open_index
+from .study import StudyGuide
+from .study_api import bp as study_bp
+from .study_store import StudyStore
 from .uploads_api import bp as uploads_bp
 
 
@@ -44,6 +47,7 @@ def create_app(config=None):
     app.extensions["mongo_client"] = client
     app.extensions["post_store"] = PostStore(client[app.config["MONGO_DB_NAME"]]["posts"])
     app.extensions["image_store"] = ImageStore(app.config["UPLOAD_DIR"])
+    app.extensions["study_store"] = StudyStore(client[app.config["MONGO_DB_NAME"]])
 
     # RAG 색인: 테스트가 embedder를 넣었거나, 테스트가 아니고 GEMINI_API_KEY가 있을 때만 켠다.
     embed, chat = app.config["RAG_EMBED"], app.config["RAG_CHAT"]
@@ -58,6 +62,7 @@ def create_app(config=None):
             app.extensions["rag_answerer"] = RagAnswerer(rag_index, chat, app.config["RAG_MIN_SCORE"])
     if chat is not None:
         app.extensions["editor_suggester"] = EditorSuggester(chat)
+        app.extensions["study_guide"] = StudyGuide(chat)
 
     @app.cli.command("rag-reindex")
     def rag_reindex():
@@ -80,6 +85,7 @@ def create_app(config=None):
     app.register_blueprint(rag_bp)
     app.register_blueprint(editor_ai_bp)
     app.register_blueprint(graph_bp)
+    app.register_blueprint(study_bp)
 
     @app.get("/")
     def index():

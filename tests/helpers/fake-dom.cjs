@@ -26,6 +26,7 @@ class Element {
     }
   }
   replaceChildren(...c) { this.children = []; this.append(...c); }
+  remove() { const p = this.parentElement; if (p) p.children.splice(p.children.indexOf(this), 1); this.parentElement = null; }
   replaceWith(n) {
     const p = this.parentElement;
     p.children[p.children.indexOf(this)] = n;
@@ -38,6 +39,8 @@ class Element {
   focus() { this.focused = true; }
   setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
   scrollIntoView() { this.scrolledIntoView = true; }
+  // 그래프 영역 크기 등 화면 측정값. 테스트가 rect를 바꿔 쓸 수 있다.
+  getBoundingClientRect() { return this.rect ?? { left: 0, top: 0, width: 600, height: 400 }; }
   set innerHTML(html) {
     // 서버가 렌더링한 Markdown 결과의 mermaid 코드블록 모양만 흉내 낸다.
     this.children = [];
@@ -90,7 +93,7 @@ const CSS_VARS = {
   "--bg": "#000000", "--surface": "#000000", "--text": "#ffffff", "--muted": "#c6c6c6",
 };
 
-async function setup(hash, { mermaid, katex, confirm = () => true } = {}) {
+async function setup(hash, { mermaid, katex, confirm = () => true, ResizeObserver } = {}) {
   const root = new Element("main");
   const pending = [];
   const head = new Element("head");
@@ -99,11 +102,12 @@ async function setup(hash, { mermaid, katex, confirm = () => true } = {}) {
     document: {
       getElementById: () => root,
       createElement: (t) => new Element(t),
+      createElementNS: (ns, t) => Object.assign(new Element(t), { ns }),
       querySelectorAll: () => [],
       head,
     },
     location: { hash },
-    window: { addEventListener() {} },
+    window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 },
     requestAnimationFrame: (callback) => callback(),
     fetch: (url, opts = {}) => new Promise((resolve) => pending.push({ url, opts, resolve })),
     FormData: FakeFormData,
@@ -115,6 +119,7 @@ async function setup(hash, { mermaid, katex, confirm = () => true } = {}) {
   };
   if (mermaid) globals.mermaid = mermaid;
   if (katex) globals.katex = katex;
+  if (ResizeObserver) globals.ResizeObserver = ResizeObserver; // 그래프 영역 크기 변경을 테스트가 직접 일으킨다
   const { module } = await loadApp(globals);
   return { root, pending, head, confirms, location: globals.location, window: globals.window, module, globals };
 }

@@ -3,7 +3,7 @@
 # 로그인 연결 전 작성자 기본값. 로그인을 붙이면 이 값 대신 세션 사용자 이름을 넣는 자리다.
 DEFAULT_AUTHOR = "unknown"
 
-LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 3, "comment": 5000, "question": 1000}
+LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 3, "comment": 5000, "question": 1000, "answer": 5000}
 
 POST_FIELDS = {"title", "body", "author", "tags"}
 COMMENT_FIELDS = {"author", "body"}
@@ -101,3 +101,61 @@ def validate_question(data):
     """AI 도우미 질문(/api/rag/ask). 앞뒤 공백을 뺀 문자열을 돌려준다."""
     data = _object(data, QUESTION_FIELDS)
     return _text(data, "question", LIMITS["question"], "질문").strip()
+
+
+def validate_goal(data):
+    """학습 목적(PUT /api/study/profile). 허용 값만 받는다(GOALS)."""
+    from .study import GOALS
+    data = _object(data, {"goal"})
+    if data.get("goal") not in GOALS:
+        raise ValidationError(f"학습 목적은 {', '.join(GOALS)} 중 하나여야 합니다.")
+    return data["goal"]
+
+
+def validate_interests(data):
+    """관심사(PUT /api/study/interests): [{name, keywords}]. 이름은 필수·정규화 후 중복 금지, 키워드는 0개 이상.
+    공백을 정리하고 빈 키워드·같은 관심사 안 중복 키워드는 지운다. 상한은 study.INTEREST_LIMITS."""
+    from .study import INTEREST_LIMITS as L, normalize_term
+    items = _object(data, {"interests"}).get("interests")
+    if not isinstance(items, list) or len(items) > L["interests"]:
+        raise ValidationError(f"관심사는 {L['interests']}개 이하 목록이어야 합니다.")
+    cleaned, names = [], set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) - {"name", "keywords"} or not isinstance(item.get("name"), str):
+            raise ValidationError("관심사는 이름(name)과 키워드 목록(keywords)만 가질 수 있습니다.")
+        name = " ".join(item["name"].split())
+        if not name or len(name) > L["name"]:
+            raise ValidationError(f"관심사 이름은 1~{L['name']}자여야 합니다.")
+        if normalize_term(name) in names:
+            raise ValidationError(f"관심사 이름이 겹칩니다: {name}")
+        names.add(normalize_term(name))
+        raw = item.get("keywords", [])
+        if not isinstance(raw, list) or any(not isinstance(k, str) for k in raw):
+            raise ValidationError("키워드는 문자열 목록이어야 합니다.")
+        keywords, seen = [], set()
+        for k in (" ".join(k.split()) for k in raw):
+            if k and normalize_term(k) not in seen:
+                seen.add(normalize_term(k))
+                keywords.append(k)
+        if len(keywords) > L["keywords"] or any(len(k) > L["keyword"] for k in keywords):
+            raise ValidationError(f"키워드는 관심사마다 {L['keywords']}개, 각 {L['keyword']}자 이하여야 합니다.")
+        cleaned.append({"name": name, "keywords": keywords})
+    return cleaned
+
+
+def validate_quiz_request(data):
+    """퀴즈 요청(POST /api/study/quiz): 노트 ID 문자열 하나."""
+    data = _object(data, {"post_id"})
+    return _text(data, "post_id", 100, "노트 ID")
+
+
+def validate_check(data):
+    """퀴즈 답변(POST /api/study/checks). verdict 등 판단 필드는 받지 않는다(서버 판단만 저장)."""
+    data = _object(data, {"post_id", "question", "answer", "quiz_token", "section_index"})
+    section_index = data.get("section_index")
+    if section_index is not None and (type(section_index) is not int or section_index < 0):
+        raise ValidationError("퀴즈 구간 번호가 올바르지 않습니다.")
+    return {"post_id": _text(data, "post_id", 100, "노트 ID"),
+            "question": _text(data, "question", LIMITS["question"], "퀴즈 질문"),
+            "answer": _text(data, "answer", LIMITS["answer"], "답").strip(),
+            "quiz_token": _text(data, "quiz_token", 4000, "퀴즈 확인값"), "section_index": section_index}

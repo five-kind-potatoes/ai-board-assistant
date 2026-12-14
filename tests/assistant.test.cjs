@@ -1,4 +1,5 @@
-// AI 도우미 화면(#/assistant): 질문 → 답변·참고 글, 근거 부족·오류 구분 표시 (RAG_TESTS T29·T30).
+// 노트 상세의 AI 질문 패널: 질문 → 답변·참고 글, 근거 부족·오류 구분 표시 (RAG_TESTS T29·T30).
+// 상단 #/assistant는 학습 가이드로 바뀌었다(tests/guide.test.cjs).
 // 실행: node --experimental-vm-modules --test tests/assistant.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -7,12 +8,18 @@ const { all, byName, byClass, tick, ok, setup } = require("./helpers/fake-dom.cj
 const ID = "b".repeat(24);
 const submitEvent = { preventDefault() {} };
 const texts = (root) => all(root, () => true).map((n) => n._text).join("\n");
-const form = (root) => all(root, (n) => n.tag === "form")[0];
-const submitButton = (root) => all(root, (n) => n.tag === "button" && n.type === "submit")[0];
+const form = (root) => all(root, (n) => n.tag === "form" && n.className.includes("assistant-form"))[0];
+const submitButton = (root) => all(form(root), (n) => n.tag === "button" && n.type === "submit")[0];
+const panel = (root) => byClass(root, "assistant-widget")[0]; // 상세의 다른 오류 표시와 구분한다
+const detailPost = { id: ID, title: "TCP", author: "unknown", tags: [], created_at: "2026-12-11T00:00:00.000Z",
+  updated_at: null, body: "본문", body_html: "<p>본문</p>", comments: [] };
 
+// 상세 화면을 그린 뒤 글 조회 요청을 지워, 패널의 요청부터 0번으로 센다.
 async function assistant() {
-  const env = await setup("#/assistant");
-  assert.equal(env.pending.length, 0); // 화면을 여는 것만으로 요청하지 않는다
+  const env = await setup(`#/posts/${ID}`);
+  env.pending[0].resolve(ok(detailPost));
+  await tick(); await tick();
+  env.pending.splice(0);
   return env;
 }
 
@@ -50,7 +57,7 @@ test("T29 질문을 보내면 답변과 참고 글이 보이고, 참고 글을 �
   const [link] = all(byClass(env.root, "assistant-sources")[0], (n) => n.tag === "a");
   assert.equal(link.textContent, "TCP");
   assert.equal(link.href, `#/posts/${ID}`);
-  assert.equal(byClass(env.root, "error").length, 0);
+  assert.equal(byClass(panel(env.root), "error").length, 0);
   assert.equal(markdownHtml(byClass(env.root, "assistant-general")[0])[0], grounded.general_answer_html);
   assert.equal(byClass(env.root, "assistant-general")[0].textContent.includes("노트 근거와 별개"), true);
 
@@ -80,7 +87,7 @@ test("T30 근거 부족은 답변·참고 글과 다른 표시로 보인다", as
   assert.equal(byClass(env.root, "assistant-answer").length, 0);
   assert.equal(byClass(env.root, "assistant-sources").length, 0);
   assert.equal(markdownHtml(byClass(env.root, "assistant-general")[0])[0], ungrounded.general_answer_html);
-  assert.equal(byClass(env.root, "error").length, 0);
+  assert.equal(byClass(panel(env.root), "error").length, 0);
 });
 
 test("T30 오류는 경고로 보이고 앞선 답변을 지운다, 다시 물으면 회복한다", async () => {
@@ -92,7 +99,7 @@ test("T30 오류는 경고로 보이고 앞선 답변을 지운다, 다시 물�
   ({ done } = await ask(env, "TCP 다시?"));
   env.pending[1].resolve(ok({ error: { message: "AI 답변을 지금 만들 수 없습니다. 잠시 후 다시 시도해 주세요." } }, 503));
   await done;
-  const [error] = byClass(env.root, "error");
+  const [error] = byClass(panel(env.root), "error");
   assert.equal(error.role, "alert");
   assert.match(error.textContent, /잠시 후 다시/);
   assert.equal(byClass(env.root, "assistant-answer").length, 0); // 이전 답변이 남지 않는다
@@ -102,7 +109,7 @@ test("T30 오류는 경고로 보이고 앞선 답변을 지운다, 다시 물�
   ({ done } = await ask(env, "TCP 세 번째?"));
   env.pending[2].resolve(ok(grounded));
   await done;
-  assert.equal(byClass(env.root, "error").length, 0);
+  assert.equal(byClass(panel(env.root), "error").length, 0);
   assert.equal(byClass(env.root, "assistant-answer").length, 1);
 });
 
@@ -144,24 +151,6 @@ test("글 상세에서 일반 설명을 확인한 뒤 AI 작성자 note로 저�
   assert.match(env.root.textContent, /AI[\s\S]*A : 일반 설명/);
 });
 
-test("AI 도우미 화면에서는 참고 글을 골라 AI 설명을 note로 저장한다", async () => {
-  const env = await assistant();
-  const { done } = await ask(env, "  TCP란?  ");
-  env.pending[0].resolve(ok(grounded));
-  await done;
-  byName(env.root, "question").value = "다른 질문";
-  const general = byClass(env.root, "assistant-general")[0];
-  const save = all(general, n => n.tag === "button" && n.textContent === "TCP에 저장")[0];
-  assert.ok(save);
-  assert.equal(env.pending.length, 1);
-  const saving = save.listeners.click();
-  assert.equal(env.pending[1].url, `/api/posts/${ID}/comments`);
-  assert.deepEqual(JSON.parse(env.pending[1].opts.body), { author: "AI", body: "Q: TCP란?\n\nA : 일반 설명" });
-  env.pending[1].resolve(ok({ author: "AI", body: "일반 설명" }, 201));
-  await saving;
-  assert.match(general.textContent, /저장했습니다/);
-});
-
 test("note 길이 제한은 Q/A 형식으로 만든 전체 글자 수에 적용한다", async () => {
   const question = "TCP란?";
   const fits = "가".repeat(5000 - "Q: TCP란?\n\nA : ".length);
@@ -170,7 +159,7 @@ test("note 길이 제한은 Q/A 형식으로 만든 전체 글자 수에 적용�
     const { done } = await ask(env, question);
     env.pending[0].resolve(ok({ ...grounded, general_answer: answer }));
     await done;
-    const save = all(env.root, n => n.tag === "button" && n.textContent === "TCP에 저장")[0];
+    const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
     assert.equal(answer.length <= 5000, true); // 설명만으로는 제한 안이다
     assert.equal(Boolean(save.disabled), !enabled);
     assert.equal(/5000자/.test(byClass(env.root, "assistant-general")[0].textContent), !enabled);

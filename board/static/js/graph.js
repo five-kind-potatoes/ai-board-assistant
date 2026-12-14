@@ -16,7 +16,7 @@ function svgEl(tag, attrs, ...children) {
 
 const px = (v) => `${v.toFixed(1)}px`;
 
-function validLinks(data) {
+export function validLinks(data) {
   if (!Array.isArray(data?.links) || typeof data.min_score !== "number") throw new Error("invalid links");
   return data;
 }

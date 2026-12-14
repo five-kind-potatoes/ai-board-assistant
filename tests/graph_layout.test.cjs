@@ -148,3 +148,24 @@ test("목록에 없는 글을 가리키는 연결은 무시한다", async () => 
   const m = await layoutModule();
   assert.ok(same(m.layoutGraph(ids(3), [link("p0", "ghost", 0.95)], 0.8).positions, m.layoutGraph(ids(3), [], 0.8).positions));
 });
+
+// 3차 가이드 그래프(G28): 포커스 노드 상자가 영역 밖이면 상자 전체가 보이게 하는 최소 이동량.
+test("revealOffset은 영역 안 상자는 그대로 두고, 밖의 상자는 여백까지 들어오게 하는 최소 이동을 준다", async () => {
+  const m = await layoutModule();
+  const area = { width: 600, height: 400 };
+  const box = (l, t) => ({ left: l, top: t, right: l + 112, bottom: t + 66 });
+  assert.deepEqual({ ...m.revealOffset(box(100, 100), area) }, { dx: 0, dy: 0 });
+  assert.deepEqual({ ...m.revealOffset(box(-50, 100), area) }, { dx: 58, dy: 0 });  // 왼쪽 밖 → 오른쪽으로(여백 8)
+  assert.deepEqual({ ...m.revealOffset(box(550, 380), area) }, { dx: -70, dy: -54 }); // 오른쪽·아래 밖
+  assert.deepEqual({ ...m.revealOffset(box(100, -20), area) }, { dx: 0, dy: 28 });
+});
+
+test("50개 배치는 결정적이고 200ms 안에 끝난다(V30-7의 자동 하한)", async () => {
+  const m = await layoutModule();
+  const links = ids(50).slice(1).map((id, i) => link(`p${i}`, id, 0.85));
+  const start = performance.now();
+  const a = m.layoutGraph(ids(50), links, 0.8).positions;
+  const ms = performance.now() - start;
+  assert.ok(same(a, m.layoutGraph(ids(50), links, 0.8).positions));
+  assert.ok(ms < 200, `${ms.toFixed(1)}ms`);
+});

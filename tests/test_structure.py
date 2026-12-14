@@ -7,9 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BOARD = ROOT / "board"
 JS = BOARD / "static" / "js"
 
-API_MODULES = ["posts_api.py", "uploads_api.py", "rag_api.py", "graph_api.py"]
+API_MODULES = ["posts_api.py", "uploads_api.py", "rag_api.py", "graph_api.py", "study_api.py"]
 LOWER_MODULES = ["posts_store.py", "posts_validation.py", "rendering.py", "image_store.py",
-                 "rag_documents.py", "rag_index.py", "rag_answer.py", "graph_links.py"]
+                 "rag_documents.py", "rag_index.py", "rag_answer.py", "graph_links.py",
+                 "study.py", "study_store.py"]
 
 
 def imported_modules(path):
@@ -58,7 +59,7 @@ def test_rendering_and_validation_do_not_touch_storage():
 # --- 프런트엔드 ---
 
 JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js", "math.js",
-              "assistant.js", "graph_layout.js"]
+              "assistant.js", "graph_layout.js", "guide.js", "settings.js", "concept.js"]
 
 
 def js_imports(name):
@@ -100,3 +101,9 @@ def test_frontend_modules_have_no_import_cycles():
     # 하위 공용 모듈은 화면 모듈을 가져오지 않는다.
     for low in ("dom.js", "api.js", "view.js"):
         assert graph[low] <= {"dom.js"}, (low, graph[low])
+
+
+def test_header_menu_has_guide_and_separate_settings_link():
+    html = (BOARD / "static" / "index.html").read_text()
+    assert re.search(r'<a href="#/assistant" aria-label="학습 가이드">', html)
+    assert re.search(r'<a href="#/settings" aria-label="학습 설정">', html)

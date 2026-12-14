@@ -135,3 +135,10 @@ function resolveOverlaps(pos, clamp) {
     if (!moved) return;
   }
 }
+
+// 영역(0,0 ~ width×height) 안에 상자(left/top/right/bottom) 전체가 보이게 하는 최소 이동량. 이미 보이면 0.
+// 상자가 영역보다 크면 왼쪽·위를 우선 맞춘다. 키보드 포커스가 간 노드를 가리지 않게 쓸 때 margin만큼 띄운다.
+export function revealOffset(box, area, margin = 8) {
+  const axis = (lo, hi, size) => (lo < margin ? margin - lo : hi > size - margin ? Math.max(size - margin - hi, margin - lo) : 0);
+  return { dx: axis(box.left, box.right, area.width), dy: axis(box.top, box.bottom, area.height) };
+}

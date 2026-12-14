@@ -69,8 +69,8 @@ cp .env.example .env
 .venv/bin/flask --app board rag-reindex
 # 실행 중인 서버와 별도 재색인 명령에서 같은 Chroma 폴더를 동시에 열지 말 것
 
-# 색인 완료 후 서버 실행 → http://127.0.0.1:5001 (macOS는 5000번을 AirPlay가 쓰는 경우가 많음)
-.venv/bin/flask --app board run --port 5001
+# 색인 완료 후 서버 실행 → http://127.0.0.1:5001 (로컬 .env 설정 사용)
+.venv/bin/python run.py
 
 # 테스트: MongoDB 없이 실행되는 테스트만 돌고 나머지는 skip
 .venv/bin/python -m pytest
@@ -90,7 +90,7 @@ node --experimental-vm-modules --test tests/*.test.cjs
 | `MONGO_DB_NAME` | DB 이름. 기본값 `ai_board` |
 | `UPLOAD_DIR` | 업로드 이미지 저장 폴더. 기본값 `instance/uploads` (Git 제외, 서버를 다시 켜도 유지) |
 | `TEST_MONGO_URI` | 테스트 전용. 설정하면 DB 테스트를 실행 |
-| `GEMINI_API_KEY` | RAG embedding·답변용 API 키. 없으면 AI 도우미는 503으로 안내 |
+| `GEMINI_API_KEY` | RAG embedding·답변용 API 키. 없으면 AI 질문·학습 가이드 질문·퀴즈는 503으로 안내 |
 | `RAG_CHROMA_DIR` | Chroma 저장 폴더. 기본값 `instance/chroma` (Git 제외) |
 | `RAG_MIN_SCORE` | 조각별 근거 기준. 기본값 `0.64` (글 4개로 정한 임시값) |
 
@@ -128,8 +128,23 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 
 작성·수정 중 본문을 입력하고 **AI 제안 받기**를 누르면 기존 게시글의 태그 목록을 참고한 태그 최대 3개(기존/새 태그 구분), 명사 위주의 8자 이내 제목, 본문 오류 가능성과 수정 제안을 보여 준다. 수정 추천은 해당 글의 최근 note 최대 10개도 참고한다. 제목은 적용 버튼을 눌러야 바뀌고 태그는 선택한 것만 저장할 때 추가된다. 내용 점검은 원문을 바꾸지 않으며 작성자가 직접 수정한다. AI의 지적과 note의 내용은 사실 확정이 아니다. `GEMINI_API_KEY`가 없으면 제안 API는 503을 반환한다.
 
-### AI 도우미
-`#/assistant`에서 질문하면 게시판 글에 근거한 답변과 참고 글 링크를 표시한다. 검색할 근거가 없으면 그 사실을 알린다. 이어서 AI의 일반 설명을 **노트 근거와 별도로** 표시한다. 일반 설명을 확인한 뒤 참고 글 하나를 골라 `AI` 작성자 note로 저장할 수 있다. 글 상세에서 질문했다면 현재 글에 저장할 수 있다. 저장 원문은 `Q: {질문}`, 빈 줄, `A : {일반 설명}`의 두 문단 형식이며(이미 저장된 note는 바꾸지 않는다), 질문은 그 답변을 만든 질문이다. 5000자 제한은 이 전체 글자 수에 적용한다. AI note는 이후 수정 추천의 참고 자료로 쓰지만 RAG 검색 근거에서는 제외한다. 외부 API 실패는 별도 오류로 표시한다. 답변 Markdown은 게시글과 같은 서버 변환기로 표시한다.
+### 학습 가이드
+상단 반짝임 아이콘(`#/assistant`, 접근성 이름 `학습 가이드`)에서 연다. 일반 개념 설명은 노트 상세의 AI 질문 패널에서 한다.
+
+- **학습 목적:** 상단 마지막 아이콘 `학습 설정`(`#/settings`)에서 기술 면접·시험·지식 확장 중 고르는 서비스 전역 설정이다. 가이드에는 현재 목적과 설정 링크만 보인다.
+- **관심사:** 같은 `학습 설정`에서 관심사마다 이름과 선택 키워드(쉼표 구분, 0개 이상)를 직접 쓰고 `관심사 저장`으로 목적과 따로 저장한다. 노트 태그로 자동으로 채우지 않는다. 상한(관심사 12개, 키워드 10개, 이름 40자·키워드 30자)은 구현 기본값이다.
+- **이해도 그래프:** 홈과 같은 AI 추천 연결(`/api/graph/links`)·힘 배치로 노트를 보인다(연결을 못 받으면 선 없이 배치). 점 모양(점선 빈 점·절반 채움·밝은 점·점선 고리)과 점 아래 글자·범례로 상태를 함께 구분하고, 점수·백분율은 만들지 않는다. Tab 순서는 복습 추천 순이다. `확대`·`축소`·`맞춤` 버튼, 휠(트랙패드 핀치 포함)로 0.5~3배, 배경을 끌어 이동한다. 배율이 1 미만이면 점만 보이고 포커스·호버한 노드만 레이블을 보인다. 키보드 포커스가 영역 밖 노드로 가면 그 노드가 보이게 그래프를 옮긴다.
+- **개념 상세(`#/assistant/concepts/{id}`):** 점을 고르면 별도 화면으로 간다(노트 하나 = 개념 하나, 잠정 가정). 현재 목적의 확인 기록 최근 5개(한 문제 AI 판단이며 숙달·점수가 아님, `당시 노트와 다름`/`알 수 없음`), `퀴즈 받기`·`노트 보기`, 같은 태그·내용 유사도 연결로 계산한 관련 노트(다시 볼 것 → 미확인 순, 근거 칩), 버튼으로 요청하는 AI 일반 개념 추천(`AI 추론 · 노트 내용 아님`, 링크 없는 평문; 버튼 요청은 잠정 기본값)을 보인다. `학습 가이드로`나 뒤로 가기로 돌아오면 같은 탭 안에서 직전 배율·이동과 마지막 노드 포커스를 복원한다.
+- **관심사별 전체 방향:** 노트는 태그가 관심사 이름·키워드와 같거나(정규화 후) 제목에 그 말이 들어 있을 때만 그 관심사에 넣는다(의미 유사도로 확정 연결하지 않음). 관심사마다 `노트 커버리지`(노트 수, 노트 없는 용어)와 `확인 상태`(다시 볼 것·미확인·최근 퀴즈 이해함 개수)를 다른 줄로, `복습 추천`(다시 볼 것 → 미확인 앞 3개, 개념 상세 링크와 매칭 이유)을 보인다. ‘노트 없음’은 이 기준으로 찾지 못했다는 뜻이다. 아래 별도 상자에 ‘AI 추론 · 노트 내용 아님’ 새 주제(관심사당 0~2개, 링크 없는 평문)를 둔다. AI가 실패해도 관심사별 분석과 그래프는 그대로다. 점수·백분율·충분 판정은 만들지 않는다.
+- **노트에 직접 질문하기(RAG, 보조):** 접힌 영역에서 물으면 게시글에 근거한 답변과 참고 글 링크(학습 상태 포함), 근거 부족, 별도 ‘AI 제안 기준 · 노트 내용 아님’을 보인다.
+- **상태 의미:** `미확인`·`최근 퀴즈 이해함`·`다시 볼 것`. 노트 작성만으로 이해했다고 판정하지 않으며, ‘최근 퀴즈 이해함’도 질문 하나에 대한 AI 판단이지 노트 전체 숙달은 아니다. 확인 뒤 제목·본문을 고치면 `확인 후 수정됨`을 붙인다.
+- **퀴즈와 기록:** 개념 상세에서 Markdown 제목 구간(코드 펜스 내부 제외)별 질문을 한 세션에 최대 3개 보여 준다. 제목이 없거나 구간이 길면 본문을 빠뜨리지 않고 최대 2,400자씩 나눈다. 여러 구간은 세션마다 고르게 고르고 시작 위치를 순환하므로 8,000자를 넘는 노트도 퀴즈를 받을 수 있다. 답변별 판단은 해당 구간과 질문에만 적용하며 세션에서 답하지 않은 구간을 숙달했다고 보지 않는다. 기록(`study_checks`)은 RAG 색인·note와 분리한다.
+- **변경 중 보호:** 퀴즈 질문·노트 버전·목적은 서버 서명값으로 묶는다. 판단 중 노트·목적이 바뀌면 기록 없이 거부한다. 서버를 다시 켜면 열린 퀴즈를 다시 받아야 한다.
+
+상태 규칙·API는 [아키텍처 7절](docs/ARCHITECTURE.md#7-학습-가이드-1차-설계)의 1차 기본값을 따른다(사용자 승인 전). 3차 그래프(A)·관심사 기준 전체 방향(B)·개념 상세(C)를 구현했다(사용자 시각 검토 전).
+
+### 글 상세 AI 질문 패널
+글 상세에서 질문하면 게시판 글에 근거한 답변과 참고 글 링크를 표시한다. 검색할 근거가 없으면 그 사실을 알린다. 이어서 AI의 일반 설명을 **노트 근거와 별도로** 표시하고, 확인한 뒤 현재 글에 `AI` 작성자 note로 저장할 수 있다. 저장 원문은 `Q: {질문}`, 빈 줄, `A : {일반 설명}`의 두 문단 형식이며(이미 저장된 note는 바꾸지 않는다), 질문은 그 답변을 만든 질문이다. 5000자 제한은 이 전체 글자 수에 적용한다. AI note는 이후 수정 추천의 참고 자료로 쓰지만 RAG 검색 근거에서는 제외한다. 외부 API 실패는 별도 오류로 표시한다. 답변 Markdown은 게시글과 같은 서버 변환기로 표시한다.
 
 ## 5. API 목록
 
@@ -144,6 +159,15 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | PUT | `/api/posts/<id>/comments/<note_id>` | note 수정 — `{"body"}`만 받는다(작성과 같은 5000자 검증, `author` 등 다른 필드는 400). 작성자·작성 시각 유지, `updated_at` 기록, 수정한 note 반환. 글이나 note가 없으면 404 (구현) |
 | DELETE | `/api/posts/<id>/comments/<note_id>` | note 삭제 — 성공 시 204, 글이나 note가 없으면 404 (구현) |
 | POST | `/api/rag/ask` | `{"question":"..."}` → 근거 답변 `answer`, `answer_html`, `grounded`, `sources`(글 ID·제목)와 별도 일반 설명 `general_answer`, `general_answer_html`. 근거 부족이면 참고 글 없음 (구현) |
+| GET·PUT | `/api/study/profile` | 학습 목적 조회(`{"goal", "interests"}`)·저장(`{"goal"}`). 값은 `interview`·`exam`·`expand`, 미설정이면 `null`. 허용 밖 값 400 (구현) |
+| GET | `/api/study/status` | `{"goal", "notes": [{"id", "title", "status", "last_checked_at", "updated_after_check"}]}` 복습 추천 순. `status`는 `unchecked`·`checked`·`review` (구현) |
+| GET | `/api/study/direction` | 관심사 기준 전체 방향 → `{"goal", "interests": [{"name", "terms", "notes", "status_counts", "uncovered_terms", "review"}], "unmatched_count", "new_topics": [{"interest", "topic", "reason"}]}`. 매칭은 정규화 태그 일치·제목 포함만. LLM 입력은 목적·관심사 용어·상태 개수·매칭 노트 제목뿐(본문·답·피드백 없음). 관심사 없으면 LLM 미호출. LLM 꺼짐·실패·형식 오류면 200 `topics_error`(분석 유지) (구현; Gemini 실호출 미확인) |
+| PUT | `/api/study/interests` | `{"interests": [{"name", "keywords"}]}` → 정리된 `{"interests"}`. 목적을 바꾸지 않음. 빈·중복 이름, 형식 오류, 상한 초과 400·저장 불변 (구현) |
+| POST | `/api/study/ask` | `{"question"}` → `/api/rag/ask`와 같은 근거 답변(`answer`, `answer_html`, `grounded`, `sources`) + 각 참고 글 `status` + `goal_suggestion`(`_html`) 또는 `suggestion_error`. 일반 설명 없음 (구현; Gemini 실호출 미확인) |
+| GET | `/api/study/concepts/<id>` | 개념 상세 → `{"goal", "concept", "checks", "related", "links_available"}`. `checks`는 현재 목적 최근 5개(`same_version`, 지문 없는 기록은 `null`), `related`는 같은 태그·내용 유사도 연결 노트 최대 5개(`shared_tags`, `linked`). 연결 계산 불가면 태그만 + `links_available: false`. 없는 글 404 (구현) |
+| POST | `/api/study/concepts/<id>/related-topics` | AI 일반 개념 추천 → `{"items": [{"topic", "reason"}]}` 1~3개. 입력은 목적·제목·태그(본문 없음), 저장 없음. LLM 실패·형식 오류 503, 없는 글 404 (구현; Gemini 실호출 미확인) |
+| POST | `/api/study/quiz` | `{"post_id"}` → `{"post", "questions": [{"question", "quiz_token", "section": {"index", "total", "title"}}]}` (기존 첫 질문 `question`·`quiz_token`도 제공). 목적 미설정 400, 없는 글 404, LLM 실패 503 (가짜 LLM 검증; Gemini 실호출 미확인) |
+| POST | `/api/study/checks` | `{"post_id", "question", "answer", "quiz_token", "section_index"}` → 201 `{"post", "verdict", "feedback", "feedback_html", "created_at"}`. 서명과 구간 불일치 400, 노트·목적 변경 409, LLM 실패·판단 형식 오류 503(기록 안 함) (가짜 LLM 검증; Gemini 실호출 미확인) |
 | GET | `/api/graph/links` | 홈 그래프 AI 추천 연결(시험 적용) → `{"links": [{"source", "target", "score"}], "min_score": 0.7}`. 현재 글 목록과 저장된 본문 벡터로 요청마다 계산, Gemini 호출·저장 없음. RAG가 꺼져 있으면 503 (구현) |
 | POST | `/api/editor/suggest` | `{"title":"...","body":"..."}` → `title`(8자 이내), `tags`, `existing_tags`, `issues`(원문 발췌·이유·수정 제안). 글 저장/수정 없음 (구현; Gemini 실호출 미확인) |
 | POST | `/api/agent/run` | 자연어 요청 기반 Agent 실행 (미구현) |
@@ -183,8 +207,9 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | `board/rag_documents.py` | 게시글 → RAG 문서·chunk 변환, 지문 |
 | `board/rag_index.py` | Gemini embedding, Chroma 색인·검색, 재색인, 저장 시 색인 갱신(`RagSync`) |
 | `board/rag_answer.py`, `board/rag_api.py` | 근거 기준 적용·LLM 답변 생성 / `/api/rag/ask` HTTP 처리 |
+| `board/study.py`, `board/study_store.py`, `board/study_api.py` | 학습 상태 계산·퀴즈·판단·AI 제안 LLM 호출 / 목적·확인 기록 저장(`study_profile`·`study_checks`) / `/api/study/*` HTTP 처리 |
 | `board/graph_links.py`, `board/graph_api.py` | 홈 그래프 AI 추천 연결(시험 적용) 계산 / `/api/graph/links` HTTP 처리 |
-| `board/static/js/*.js` | `main`(라우팅), `api`, `dom`, `view`(화면 전환 번호), `graph`, `posts`(목록·상세·삭제), `editor`(작성·수정·이미지 첨부), `mermaid`, `assistant`(AI 도우미 화면) |
+| `board/static/js/*.js` | `main`(라우팅), `api`, `dom`, `view`(화면 전환 번호), `graph`, `posts`(목록·상세·삭제), `editor`(작성·수정·이미지 첨부), `mermaid`, `assistant`(상세 AI 질문 패널), `guide`(학습 가이드 화면·이해도 그래프), `concept`(개념 상세), `settings`(학습 설정) |
 
 `tests/test_structure.py`가 API 파일의 MongoDB 직접 사용, 하위 모듈의 Flask 의존, 프런트엔드 책임 섞임을 검사한다.
 

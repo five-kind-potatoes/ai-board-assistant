@@ -4,7 +4,11 @@ export async function api(path, options = {}) {
   const headers = options.body instanceof FormData ? {} : { "Content-Type": "application/json" };
   const res = await fetch(path, { ...options, headers });
   const data = await res.json().catch(() => null); // 204(삭제)는 본문이 없다
-  if (!res.ok) throw new Error(data?.error?.message || `요청 실패 (${res.status})`);
+  if (!res.ok) {
+    const error = new Error(data?.error?.message || `요청 실패 (${res.status})`);
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 

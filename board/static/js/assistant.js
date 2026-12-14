@@ -1,6 +1,7 @@
-// AI 도우미: 게시판 글을 근거로 질문에 답한다(/api/rag/ask). 답변은 서버가 렌더링한 answer_html을 게시글과 같은 방식으로 보인다.
+// 노트 상세의 AI 질문 패널: 게시판 글 근거 답변과 일반 설명을 나눠 보인다(/api/rag/ask). 답변은 서버가 렌더링한 answer_html을 게시글과 같은 방식으로 보인다.
+// 상단 탭의 학습 가이드는 guide.js가 맡는다.
 import { api, postUrl } from "./api.js";
-import { app, el, formValues } from "./dom.js";
+import { el, formValues } from "./dom.js";
 import { markdownBlock } from "./posts.js";
 import { renderMath } from "./math.js";
 
@@ -33,13 +34,6 @@ export function assistantWidget({ postId = null, onSaved = null } = {}) {
     }
   });
   return el("div", { className: "assistant-widget" }, form, result);
-}
-
-export function renderAssistant() {
-  app.replaceChildren(
-    el("h1", { textContent: "AI 도우미" }),
-    el("p", { className: "meta assistant-intro", textContent: "노트에 근거한 답변과 AI의 일반 설명을 따로 보여 줍니다. 노트 근거가 없으면 알려 줍니다." }),
-    assistantWidget());
 }
 
 function saveNoteAction(postId, note, label, onSaved) {
@@ -77,10 +71,6 @@ function generalView(data, { postId, onSaved, question }) {
   if (postId) {
     general.append(el("p", { className: "meta", textContent: "내용을 확인한 뒤 저장하면 작성자는 AI로 표시됩니다." }),
       saveNoteAction(postId, note, "AI 설명을 note로 저장", onSaved));
-  } else if (data.sources?.length) {
-    general.append(el("p", { className: "meta", textContent: "내용을 확인한 뒤 저장할 참고 글을 선택하세요. 작성자는 AI로 표시됩니다." }),
-      el("ul", { className: "assistant-save-targets" }, ...data.sources.map((s) =>
-        el("li", {}, saveNoteAction(s.id, note, `${s.title}에 저장`)))));
   }
   return [general];
 }
