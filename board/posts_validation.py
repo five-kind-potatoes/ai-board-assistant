@@ -103,6 +103,15 @@ def validate_question(data):
     return _text(data, "question", LIMITS["question"], "질문").strip()
 
 
+def validate_explain(data):
+    """상세 질문(/api/explain): (질문, 현재 글 ID 또는 None). 제목·태그는 받지 않고 서버가 ID로 읽는다."""
+    data = _object(data, QUESTION_FIELDS | {"post_id"})
+    post_id = data.get("post_id")
+    if post_id is not None and (not isinstance(post_id, str) or not post_id):
+        raise ValidationError("글 ID가 올바르지 않습니다.")
+    return _text(data, "question", LIMITS["question"], "질문").strip(), post_id
+
+
 def validate_goal(data):
     """학습 목적(PUT /api/study/profile). 허용 값만 받는다(GOALS)."""
     from .study import GOALS

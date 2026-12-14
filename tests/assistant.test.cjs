@@ -1,4 +1,4 @@
-// 노트 상세의 AI 질문 패널: 질문 → 답변·참고 글, 근거 부족·오류 구분 표시 (RAG_TESTS T29·T30).
+// 노트 상세의 AI 질문 패널: 질문 → AI 일반 설명(검색 없음), 오류 표시, 확인 후 AI note 저장.
 // 상단 #/assistant는 학습 가이드로 바뀌었다(tests/guide.test.cjs).
 // 실행: node --experimental-vm-modules --test tests/assistant.test.cjs
 const test = require("node:test");
@@ -31,69 +31,50 @@ async function ask(env, question) {
   return { done };
 }
 
-const grounded = { answer: "`SYN` → **SYN-ACK** → ACK", answer_html: "<p><code>SYN</code> → <strong>SYN-ACK</strong> → ACK</p>\n",
-  grounded: true, sources: [{ id: ID, title: "TCP" }], general_answer: "일반 설명", general_answer_html: "<p>일반 설명</p>\n" };
-const ungrounded = { answer: "게시판 글에서 이 질문에 답할 근거를 찾지 못했습니다.",
-  answer_html: "<p>게시판 글에서 이 질문에 답할 근거를 찾지 못했습니다.</p>\n", grounded: false, sources: [],
-  general_answer: "일반 설명", general_answer_html: "<p>일반 설명</p>\n" };
+// 상세 패널은 RAG 검색 없이 일반 설명만 받는다(/api/explain). 근거 답변·참고 글·근거 부족 표시는 학습 가이드가 맡는다(guide.test.cjs).
+const general = { answer: "`SYN` → **SYN-ACK** → ACK", answer_html: "<p><code>SYN</code> → <strong>SYN-ACK</strong> → ACK</p>\n" };
 // 서버가 render_markdown으로 만든 HTML이 markdown 블록에 그대로 들어갔는가(가짜 DOM은 innerHTML 문자열을 보관한다).
 const markdownHtml = (box) => byClass(box, "markdown").map((n) => n._text);
 
-test("T29 질문을 보내면 답변과 참고 글이 보이고, 참고 글을 누르면 그 글 상세로 간다", async () => {
+test("상세 질문은 현재 글 ID와 함께 /api/explain으로 보내고 AI 설명만 보이며, 근거 답변·참고 글·근거 부족 표시는 없다", async () => {
   const env = await assistant();
   assert.ok(all(env.root, (n) => n.tag === "label" && n.htmlFor === byName(env.root, "question").id)[0]);
   const { done } = await ask(env, "TCP 3-way handshake?");
-  assert.equal(env.pending[0].url, "/api/rag/ask");
+  assert.equal(env.pending.length, 1);
+  assert.equal(env.pending[0].url, "/api/explain");
   assert.equal(env.pending[0].opts.method, "POST");
-  assert.deepEqual(JSON.parse(env.pending[0].opts.body), { question: "TCP 3-way handshake?" });
+  assert.deepEqual(JSON.parse(env.pending[0].opts.body), { question: "TCP 3-way handshake?", post_id: ID }); // 제목·태그는 서버가 ID로 읽는다
   assert.equal(submitButton(env.root).disabled, true);
-  assert.match(texts(env.root), /근거를 찾는 중/);
+  assert.match(texts(panel(env.root)), /AI 설명을 만드는 중/);
+  assert.doesNotMatch(texts(panel(env.root)), /근거를 찾는/);
 
-  env.pending[0].resolve(ok(grounded));
+  env.pending[0].resolve(ok(general));
   await done;
   assert.equal(submitButton(env.root).disabled, false);
-  const [answer] = byClass(env.root, "assistant-answer");
-  assert.deepEqual(markdownHtml(answer), [grounded.answer_html]); // T31: 원문이 아니라 서버 HTML을 보인다
-  const [link] = all(byClass(env.root, "assistant-sources")[0], (n) => n.tag === "a");
-  assert.equal(link.textContent, "TCP");
-  assert.equal(link.href, `#/posts/${ID}`);
+  const [box] = byClass(env.root, "assistant-general");
+  assert.deepEqual(markdownHtml(box), [general.answer_html]);
+  assert.equal(byClass(box, "assistant-label")[0].textContent, "AI 설명");
+  assert.doesNotMatch(texts(env.root), /노트 근거/); // 상세 화면 어디에도 쓸모없는 구분 문구가 없다
+  for (const cls of ["assistant-answer", "assistant-sources", "assistant-ungrounded"]) {
+    assert.equal(byClass(panel(env.root), cls).length, 0, cls);
+  }
+  assert.doesNotMatch(texts(panel(env.root)), /참고 글|근거 부족/);
   assert.equal(byClass(panel(env.root), "error").length, 0);
-  assert.equal(markdownHtml(byClass(env.root, "assistant-general")[0])[0], grounded.general_answer_html);
-  assert.equal(byClass(env.root, "assistant-general")[0].textContent.includes("노트 근거와 별개"), true);
-
-  env.location.hash = link.href;
-  env.module("main.js").route(); // 상세 응답을 주지 않으므로 기다리지 않고 요청만 확인한다
-  await tick();
-  assert.equal(env.pending[1].url, `/api/posts/${ID}`);
 });
 
-test("T29 답변을 기다리는 동안 다시 제출해도 요청은 하나다", async () => {
+test("답변을 기다리는 동안 다시 제출해도 요청은 하나다", async () => {
   const env = await assistant();
   const { done } = await ask(env, "첫 질문");
   await form(env.root).listeners.submit(submitEvent); // 비활성 버튼을 거치지 않고 핸들러를 직접 불러도
   assert.equal(env.pending.length, 1);
-  env.pending[0].resolve(ok(grounded));
+  env.pending[0].resolve(ok(general));
   await done;
 });
 
-test("T30 근거 부족은 답변·참고 글과 다른 표시로 보인다", async () => {
-  const env = await assistant();
-  const { done } = await ask(env, "김치찌개 끓이는 법");
-  env.pending[0].resolve(ok(ungrounded));
-  await done;
-  const [box] = byClass(env.root, "assistant-ungrounded");
-  assert.match(texts(box), /근거 부족/);
-  assert.deepEqual(markdownHtml(box), [ungrounded.answer_html]);
-  assert.equal(byClass(env.root, "assistant-answer").length, 0);
-  assert.equal(byClass(env.root, "assistant-sources").length, 0);
-  assert.equal(markdownHtml(byClass(env.root, "assistant-general")[0])[0], ungrounded.general_answer_html);
-  assert.equal(byClass(panel(env.root), "error").length, 0);
-});
-
-test("T30 오류는 경고로 보이고 앞선 답변을 지운다, 다시 물으면 회복한다", async () => {
+test("오류는 경고로 보이고 앞선 답변을 지운다, 다시 물으면 회복한다", async () => {
   const env = await assistant();
   let { done } = await ask(env, "TCP?");
-  env.pending[0].resolve(ok(grounded));
+  env.pending[0].resolve(ok(general));
   await done;
 
   ({ done } = await ask(env, "TCP 다시?"));
@@ -102,15 +83,14 @@ test("T30 오류는 경고로 보이고 앞선 답변을 지운다, 다시 물�
   const [error] = byClass(panel(env.root), "error");
   assert.equal(error.role, "alert");
   assert.match(error.textContent, /잠시 후 다시/);
-  assert.equal(byClass(env.root, "assistant-answer").length, 0); // 이전 답변이 남지 않는다
-  assert.equal(byClass(env.root, "assistant-sources").length, 0);
+  assert.equal(byClass(env.root, "assistant-general").length, 0); // 이전 설명이 남지 않는다
   assert.equal(submitButton(env.root).disabled, false);
 
   ({ done } = await ask(env, "TCP 세 번째?"));
-  env.pending[2].resolve(ok(grounded));
+  env.pending[2].resolve(ok(general));
   await done;
   assert.equal(byClass(panel(env.root), "error").length, 0);
-  assert.equal(byClass(env.root, "assistant-answer").length, 1);
+  assert.equal(byClass(env.root, "assistant-general").length, 1);
 });
 
 test("답변이 오기 전에 다른 화면으로 가면 그 화면을 바꾸지 않는다", async () => {
@@ -119,7 +99,7 @@ test("답변이 오기 전에 다른 화면으로 가면 그 화면을 바꾸지
   env.location.hash = "#/new";
   await env.module("main.js").route();
   const before = texts(env.root);
-  env.pending[0].resolve(ok(grounded));
+  env.pending[0].resolve(ok(general));
   await done;
   assert.equal(texts(env.root), before);
 });
@@ -134,7 +114,7 @@ test("글 상세에서 일반 설명을 확인한 뒤 AI 작성자 note로 저�
   byName(form, "question").value = "TCP란?";
   const asked = form.listeners.submit(submitEvent);
   assert.equal(env.pending.length, 2);
-  env.pending[1].resolve(ok(grounded));
+  env.pending[1].resolve(ok(general));
   await asked;
   assert.equal(env.pending.length, 2);
   byName(form, "question").value = "아직 보내지 않은 다른 질문"; // 답변을 만든 질문을 써야 한다
@@ -142,8 +122,8 @@ test("글 상세에서 일반 설명을 확인한 뒤 AI 작성자 note로 저�
   assert.ok(save);
   const saved = save.listeners.click();
   assert.equal(env.pending[2].url, `/api/posts/${ID}/comments`);
-  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: "Q: TCP란?\n\nA : 일반 설명" });
-  env.pending[2].resolve(ok({ author: "AI", body: "일반 설명" }, 201));
+  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: `Q: TCP란?\n\nA : ${general.answer}` });
+  env.pending[2].resolve(ok({ author: "AI", body: "x" }, 201));
   await tick();
   env.pending[3].resolve(ok({ ...post, comments: [{ id: "c".repeat(24), author: "AI", body: "Q: TCP란?\n\nA : 일반 설명",
     body_html: "<p>Q: TCP란?</p>\n<p>A : 일반 설명</p>\n", created_at: post.created_at, updated_at: null }] }));
@@ -157,11 +137,31 @@ test("note 길이 제한은 Q/A 형식으로 만든 전체 글자 수에 적용�
   for (const [answer, enabled] of [[fits, true], [fits + "가", false]]) {
     const env = await assistant();
     const { done } = await ask(env, question);
-    env.pending[0].resolve(ok({ ...grounded, general_answer: answer }));
+    env.pending[0].resolve(ok({ ...general, answer }));
     await done;
     const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
     assert.equal(answer.length <= 5000, true); // 설명만으로는 제한 안이다
     assert.equal(Boolean(save.disabled), !enabled);
     assert.equal(/5000자/.test(byClass(env.root, "assistant-general")[0].textContent), !enabled);
   }
+});
+
+test("note 저장이 실패하면 설명과 Q/A 원문을 그대로 두고 다시 저장할 수 있다", async () => {
+  const env = await assistant();
+  const { done } = await ask(env, "TCP란?");
+  env.pending[0].resolve(ok(general));
+  await done;
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  let saved = save.listeners.click();
+  env.pending[1].resolve(ok({ error: { message: "데이터베이스에 연결할 수 없습니다." } }, 503));
+  await saved;
+  assert.equal(save.disabled, false);
+  assert.match(byClass(panel(env.root), "error")[0].textContent, /데이터베이스/);
+  assert.deepEqual(markdownHtml(byClass(env.root, "assistant-general")[0]), [general.answer_html]);
+  saved = save.listeners.click();
+  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: `Q: TCP란?\n\nA : ${general.answer}` });
+  env.pending[2].resolve(ok({}, 201));
+  await tick();
+  env.pending[3]?.resolve(ok(detailPost));
+  await saved;
 });

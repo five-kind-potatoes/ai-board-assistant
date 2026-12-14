@@ -144,7 +144,7 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 상태 규칙·API는 [아키텍처 7절](docs/ARCHITECTURE.md#7-학습-가이드-1차-설계)의 1차 기본값을 따른다(사용자 승인 전). 3차 그래프(A)·관심사 기준 전체 방향(B)·개념 상세(C)를 구현했다(사용자 시각 검토 전).
 
 ### 글 상세 AI 질문 패널
-글 상세에서 질문하면 게시판 글에 근거한 답변과 참고 글 링크를 표시한다. 검색할 근거가 없으면 그 사실을 알린다. 이어서 AI의 일반 설명을 **노트 근거와 별도로** 표시하고, 확인한 뒤 현재 글에 `AI` 작성자 note로 저장할 수 있다. 저장 원문은 `Q: {질문}`, 빈 줄, `A : {일반 설명}`의 두 문단 형식이며(이미 저장된 note는 바꾸지 않는다), 질문은 그 답변을 만든 질문이다. 5000자 제한은 이 전체 글자 수에 적용한다. AI note는 이후 수정 추천의 참고 자료로 쓰지만 RAG 검색 근거에서는 제외한다. 외부 API 실패는 별도 오류로 표시한다. 답변 Markdown은 게시글과 같은 서버 변환기로 표시한다.
+글 상세에서 질문하면 RAG 검색·embedding 없이 AI의 일반 기술 설명만 `AI 설명`으로 표시한다(`/api/explain`). 서버는 글 ID로 현재 글의 **제목·태그만** 읽어, 질문 속 모호한 용어를 해석하는 힌트로 LLM에 넘긴다(정답 근거가 아니며, 질문이 명확하면 질문을 우선한다). 본문·note는 읽지 않는다. 노트 근거 답변·참고 글·근거 부족 표시는 학습 가이드 탭(`/api/study/ask`)이 맡는다. 설명을 확인한 뒤 현재 글에 `AI` 작성자 note로 저장할 수 있다. 저장 원문은 `Q: {질문}`, 빈 줄, `A : {일반 설명}`의 두 문단 형식이며(이미 저장된 note는 바꾸지 않는다), 질문은 그 답변을 만든 질문이다. 5000자 제한은 이 전체 글자 수에 적용한다. AI note는 이후 수정 추천의 참고 자료로 쓰지만 RAG 검색 근거에서는 제외한다. 외부 API 실패는 오류로 표시하고 앞선 설명을 지운다. note 저장이 실패하면 설명과 저장 버튼을 그대로 두어 다시 저장할 수 있다. 설명 Markdown은 게시글과 같은 서버 변환기로 표시한다.
 
 ## 5. API 목록
 
@@ -158,7 +158,8 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | POST | `/api/posts/<id>/comments` | note 작성 — 경로·필드 이름은 호환을 위해 `comments` 유지. 응답·상세의 각 note는 `id`, `author`, 원문 `body`, 글 본문과 같은 변환기로 만든 `body_html`, `created_at`, `updated_at`(수정 전 `null`). ID 없는 기존 note는 `flask note-ids` 전까지 `id`가 `null` (구현) |
 | PUT | `/api/posts/<id>/comments/<note_id>` | note 수정 — `{"body"}`만 받는다(작성과 같은 5000자 검증, `author` 등 다른 필드는 400). 작성자·작성 시각 유지, `updated_at` 기록, 수정한 note 반환. 글이나 note가 없으면 404 (구현) |
 | DELETE | `/api/posts/<id>/comments/<note_id>` | note 삭제 — 성공 시 204, 글이나 note가 없으면 404 (구현) |
-| POST | `/api/rag/ask` | `{"question":"..."}` → 근거 답변 `answer`, `answer_html`, `grounded`, `sources`(글 ID·제목)와 별도 일반 설명 `general_answer`, `general_answer_html`. 근거 부족이면 참고 글 없음 (구현) |
+| POST | `/api/rag/ask` | `{"question":"..."}` → 근거 답변 `answer`, `answer_html`, `grounded`, `sources`(글 ID·제목)와 별도 일반 설명 `general_answer`, `general_answer_html`. 근거 부족이면 참고 글 없음 (구현; 호환용으로 유지, 현재 화면은 사용하지 않음) |
+| POST | `/api/explain` | `{"question":"...", "post_id"?}` → AI 일반 설명 `answer`, `answer_html`만. 검색·embedding을 실행하지 않고 LLM만 호출(노트 상세 패널). `post_id`가 있으면 서버가 그 글의 제목·태그만 읽어 해석 힌트로 넣는다(제목·태그를 요청으로 받지 않음). 입력 오류·문자열이 아니거나 빈 `post_id`는 400, 조회할 수 없는 글 ID는 404, LLM 꺼짐·실패·빈 답변·DB 장애는 503 (구현; Gemini 실호출 미확인) |
 | GET·PUT | `/api/study/profile` | 학습 목적 조회(`{"goal", "interests"}`)·저장(`{"goal"}`). 값은 `interview`·`exam`·`expand`, 미설정이면 `null`. 허용 밖 값 400 (구현) |
 | GET | `/api/study/status` | `{"goal", "notes": [{"id", "title", "status", "last_checked_at", "updated_after_check"}]}` 복습 추천 순. `status`는 `unchecked`·`checked`·`review` (구현) |
 | GET | `/api/study/direction` | 관심사 기준 전체 방향 → `{"goal", "interests": [{"name", "terms", "notes", "status_counts", "uncovered_terms", "review"}], "unmatched_count", "new_topics": [{"interest", "topic", "reason"}]}`. 매칭은 정규화 태그 일치·제목 포함만. LLM 입력은 목적·관심사 용어·상태 개수·매칭 노트 제목뿐(본문·답·피드백 없음). 관심사 없으면 LLM 미호출. LLM 꺼짐·실패·형식 오류면 200 `topics_error`(분석 유지) (구현; Gemini 실호출 미확인) |
@@ -206,7 +207,7 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | `board/image_store.py` | 업로드 이미지 형식·크기 검증과 저장 |
 | `board/rag_documents.py` | 게시글 → RAG 문서·chunk 변환, 지문 |
 | `board/rag_index.py` | Gemini embedding, Chroma 색인·검색, 재색인, 저장 시 색인 갱신(`RagSync`) |
-| `board/rag_answer.py`, `board/rag_api.py` | 근거 기준 적용·LLM 답변 생성 / `/api/rag/ask` HTTP 처리 |
+| `board/rag_answer.py`, `board/rag_api.py` | 근거 기준 적용·LLM 답변 생성, 검색 없는 일반 설명(`GeneralExplainer`) / `/api/rag/ask`·`/api/explain` HTTP 처리 |
 | `board/study.py`, `board/study_store.py`, `board/study_api.py` | 학습 상태 계산·퀴즈·판단·AI 제안 LLM 호출 / 목적·확인 기록 저장(`study_profile`·`study_checks`) / `/api/study/*` HTTP 처리 |
 | `board/graph_links.py`, `board/graph_api.py` | 홈 그래프 AI 추천 연결(시험 적용) 계산 / `/api/graph/links` HTTP 처리 |
 | `board/static/js/*.js` | `main`(라우팅), `api`, `dom`, `view`(화면 전환 번호), `graph`, `posts`(목록·상세·삭제), `editor`(작성·수정·이미지 첨부), `mermaid`, `assistant`(상세 AI 질문 패널), `guide`(학습 가이드 화면·이해도 그래프), `concept`(개념 상세), `settings`(학습 설정) |

@@ -20,6 +20,11 @@ GENERAL_INSTRUCTION = (
     "답변은 4000자 이하로 작성하라."
 )
 
+TOPIC_HINT = (
+    "참고 힌트 — 사용자가 지금 보고 있는 노트(정답 근거가 아니다. 질문 속 모호한 용어를 해석할 때만 쓴다. "
+    "질문이 명확하면 질문을 우선하고 이 노트 주제로 억지로 연결하지 마라):\n제목: {title}\n태그: {tags}\n\n"
+)
+
 
 class RagUnavailable(Exception):
     """embedding·검색·LLM 호출이 실패했다. API는 503으로 알린다."""
@@ -35,6 +40,27 @@ class GeminiChat:
             model=self._model, contents=prompt,
             config=types.GenerateContentConfig(system_instruction=instruction))
         return res.text or ""
+
+
+class GeneralExplainer:
+    """노트 상세 패널용: 검색·embedding 없이 질문만 LLM에 보내 일반 설명을 만든다."""
+
+    def __init__(self, chat):
+        self._chat = chat
+
+    def explain(self, question, topic=None):
+        """{"answer", "answer_html"}. topic({"title", "tags"})은 모호한 용어 해석 힌트로만 넣는다.
+        LLM 실패·빈 답변은 RagUnavailable."""
+        prompt = f"질문: {question}"
+        if topic:
+            prompt = (TOPIC_HINT.format(title=topic["title"], tags=", ".join(topic["tags"]) or "없음") + prompt)
+        try:
+            answer = self._chat.generate(GENERAL_INSTRUCTION, prompt).strip()
+        except Exception as e:
+            raise RagUnavailable("일반 설명 LLM 호출 실패") from e
+        if not answer:
+            raise RagUnavailable("LLM이 빈 일반 설명을 돌려줬다")
+        return {"answer": answer, "answer_html": render_markdown(answer)}
 
 
 class RagAnswerer:
@@ -73,13 +99,11 @@ class RagAnswerer:
         """근거 답변과 일반 설명을 별도 필드로 보낸다. 일반 설명은 검색 근거로 취급하지 않는다."""
         result = self.ask(question)
         try:
-            general = self._chat.generate(GENERAL_INSTRUCTION, f"질문: {question}").strip()
-        except Exception:
+            general = GeneralExplainer(self._chat).explain(question)
+        except RagUnavailable:
             # 일반 설명의 장애가 이미 생성한 RAG 답변을 가리지 않게 한다.
             return {**result, "general_answer": "", "general_answer_html": "", "general_error": "일반 설명을 만들지 못했습니다."}
-        if not general:
-            return {**result, "general_answer": "", "general_answer_html": "", "general_error": "일반 설명을 만들지 못했습니다."}
-        return {**result, "general_answer": general, "general_answer_html": render_markdown(general)}
+        return {**result, "general_answer": general["answer"], "general_answer_html": general["answer_html"]}
 
 
 def _result(answer, grounded, sources):

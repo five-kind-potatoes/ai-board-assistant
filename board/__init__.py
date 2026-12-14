@@ -12,8 +12,8 @@ from .editor_ai_api import bp as editor_ai_bp
 from .graph_api import bp as graph_bp
 from .posts_api import bp as posts_bp
 from .posts_store import PostStore
-from .rag_answer import GeminiChat, RagAnswerer
-from .rag_api import bp as rag_bp
+from .rag_answer import GeminiChat, GeneralExplainer, RagAnswerer
+from .rag_api import bp as rag_bp, explain_bp
 from .rag_index import GeminiEmbedder, RagSync, open_index
 from .study import StudyGuide
 from .study_api import bp as study_bp
@@ -62,6 +62,7 @@ def create_app(config=None):
             app.extensions["rag_answerer"] = RagAnswerer(rag_index, chat, app.config["RAG_MIN_SCORE"])
     if chat is not None:
         app.extensions["editor_suggester"] = EditorSuggester(chat)
+        app.extensions["general_explainer"] = GeneralExplainer(chat)
         app.extensions["study_guide"] = StudyGuide(chat)
 
     @app.cli.command("rag-reindex")
@@ -83,6 +84,7 @@ def create_app(config=None):
     app.register_blueprint(posts_bp)
     app.register_blueprint(uploads_bp)
     app.register_blueprint(rag_bp)
+    app.register_blueprint(explain_bp)
     app.register_blueprint(editor_ai_bp)
     app.register_blueprint(graph_bp)
     app.register_blueprint(study_bp)

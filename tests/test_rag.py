@@ -638,3 +638,142 @@ def test_t31_ungrounded_answer_also_has_html_and_prompt_allows_markdown():
     assert result["answer_html"] == render_markdown(result["answer"])
     RagAnswerer(FakeSearch([hit("p1", "t", 0.9)]), chat, min_score=0.64).ask("q")
     assert "Markdown 기호" not in chat.calls[0][0]
+
+
+# --- 노트 상세 일반 설명: /api/explain (검색·embedding 없이 LLM만) ---
+
+def test_explain_returns_general_answer_without_search_or_embedding(tmp_path, embed):
+    chat = FakeChat("**TCP**는 연결 지향 프로토콜이다.")
+    app, _ = ask_app(tmp_path, embed, chat)
+    embed.fail_query = True  # 질문 embedding이 실행되면 503이 된다
+    res = app.test_client().post("/api/explain", json={"question": "  TCP란?  "})
+    assert res.status_code == 200
+    assert res.get_json() == {"answer": "**TCP**는 연결 지향 프로토콜이다.",
+                              "answer_html": render_markdown("**TCP**는 연결 지향 프로토콜이다.")}
+    assert embed.queries == []
+    [(instruction, prompt)] = chat.calls
+    assert "검증된 근거가 아니며" in instruction and "context:" not in prompt and prompt == "질문: TCP란?"
+
+
+def test_explain_works_when_rag_index_is_off():
+    chat = FakeChat("일반 설명")
+    app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True, "RAG_CHAT": chat})
+    assert "rag_answerer" not in app.extensions  # 검색 경로가 아예 없다
+    res = app.test_client().post("/api/explain", json={"question": "TCP란?"})
+    assert res.status_code == 200 and res.get_json()["answer"] == "일반 설명"
+
+
+@pytest.mark.parametrize("payload", [{}, {"question": "   "}, {"question": "x" * 1001}, {"question": "q", "x": 1}])
+def test_explain_invalid_question_is_400(payload):
+    chat = FakeChat()
+    app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True, "RAG_CHAT": chat})
+    res = app.test_client().post("/api/explain", json=payload)
+    assert res.status_code == 400 and res.get_json()["error"]["message"]
+    assert chat.calls == []
+
+
+@pytest.mark.parametrize("chat", [FakeChat(fail=True), FakeChat("   ")])
+def test_explain_llm_failure_or_empty_is_503_and_logged(chat, caplog):
+    app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True, "RAG_CHAT": chat})
+    with caplog.at_level(logging.ERROR):
+        res = app.test_client().post("/api/explain", json={"question": "TCP란?"})
+    assert res.status_code == 503 and "잠시 후 다시" in res.get_json()["error"]["message"]
+    assert any(r.levelno >= logging.ERROR for r in caplog.records)
+
+
+def test_explain_off_without_gemini_key_is_503_with_setup_guidance(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True})
+    res = app.test_client().post("/api/explain", json={"question": "TCP란?"})
+    assert res.status_code == 503 and "GEMINI_API_KEY" in res.get_json()["error"]["message"]
+
+
+# --- 노트 상세 질문 맥락: 서버가 post_id로 현재 글의 제목·태그만 읽어 모호성 해소 힌트로 넣는다 ---
+
+class FakeTopicStore:
+    """get_topic만 있다: 본문·note를 읽는 get을 부르면 AttributeError(500)로 드러난다."""
+
+    def __init__(self, topic=None, fail=False):
+        self.topic, self.fail, self.calls = topic, fail, []
+
+    def get_topic(self, post_id):
+        self.calls.append(post_id)
+        if self.fail:
+            from pymongo.errors import PyMongoError
+            raise PyMongoError("가짜 DB 장애")
+        return self.topic
+
+
+def explain_app(chat, store, embed=None, tmp_path=None):
+    config = {"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True, "RAG_CHAT": chat}
+    if embed is not None:
+        config.update(RAG_EMBED=embed, RAG_CHROMA_DIR=str(tmp_path / "chroma"))
+    app = create_app(config)
+    app.extensions["post_store"] = store
+    return app
+
+
+def test_explain_with_post_id_adds_server_read_title_and_tags_as_hint_only(tmp_path, embed):
+    chat, store = FakeChat("설명"), FakeTopicStore({"title": "TCP 흐름 제어", "tags": ["network", "tcp"]})
+    app = explain_app(chat, store, embed, tmp_path)
+    res = app.test_client().post("/api/explain", json={"question": "윈도우가 뭐야?", "post_id": "p" * 24})
+    assert res.status_code == 200 and res.get_json() == {"answer": "설명", "answer_html": render_markdown("설명")}
+    assert store.calls == ["p" * 24] and embed.queries == []
+    [(instruction, prompt)] = chat.calls
+    assert "TCP 흐름 제어" in prompt and "network, tcp" in prompt and "질문: 윈도우가 뭐야?" in prompt
+    assert "힌트" in prompt and "정답 근거가 아니" in prompt and "질문이 명확하면" in prompt
+    assert prompt.index("TCP 흐름 제어") < prompt.index("질문: 윈도우가 뭐야?")
+    assert "검증된 근거가 아니며" in instruction and "context:" not in prompt
+
+
+def test_explain_title_and_tags_come_from_server_not_client():
+    chat, store = FakeChat("설명"), FakeTopicStore({"title": "서버 제목", "tags": []})
+    app = explain_app(chat, store)
+    res = app.test_client().post("/api/explain", json={"question": "q", "post_id": "a" * 24, "title": "가짜"})
+    assert res.status_code == 400 and chat.calls == [] and store.calls == []  # 클라이언트 제목은 받지 않는다
+    assert app.test_client().post("/api/explain", json={"question": "q", "post_id": "a" * 24}).status_code == 200
+    assert "서버 제목" in chat.calls[0][1] and "태그: 없음" in chat.calls[0][1]
+
+
+@pytest.mark.parametrize("post_id", ["없는글", "f" * 24])
+def test_explain_unknown_or_malformed_post_id_is_404_without_llm(post_id):
+    chat, store = FakeChat(), FakeTopicStore(None)
+    res = explain_app(chat, store).test_client().post("/api/explain", json={"question": "q", "post_id": post_id})
+    assert res.status_code == 404 and res.get_json()["error"]["message"]
+    assert store.calls == [post_id] and chat.calls == []
+
+
+@pytest.mark.parametrize("post_id", [3, "", [], {}])
+def test_explain_post_id_wrong_type_is_400_without_db_or_llm(post_id):
+    chat, store = FakeChat(), FakeTopicStore({"title": "t", "tags": []})
+    res = explain_app(chat, store).test_client().post("/api/explain", json={"question": "q", "post_id": post_id})
+    assert res.status_code == 400 and store.calls == [] and chat.calls == []
+
+
+def test_explain_db_failure_is_503_without_llm():
+    chat, store = FakeChat(), FakeTopicStore(fail=True)
+    res = explain_app(chat, store).test_client().post("/api/explain", json={"question": "q", "post_id": "a" * 24})
+    assert res.status_code == 503 and chat.calls == []
+
+
+def test_explain_off_does_not_read_post():
+    store = FakeTopicStore({"title": "t", "tags": []})
+    app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True})
+    app.extensions["post_store"] = store  # TESTING이면 실제 키가 있어도 LLM을 켜지 않는다
+    res = app.test_client().post("/api/explain", json={"question": "q", "post_id": "a" * 24})
+    assert res.status_code == 503 and store.calls == []
+
+
+def test_post_store_get_topic_reads_only_title_and_tags():
+    from unittest.mock import Mock
+    from bson import ObjectId
+    from board.posts_store import PostStore
+    oid = ObjectId()
+    collection = Mock(find_one=Mock(return_value={"_id": oid, "title": "TCP"}))
+    store = PostStore(collection)
+    assert store.get_topic(str(oid)) == {"title": "TCP", "tags": []}
+    collection.find_one.assert_called_once_with({"_id": oid}, {"_id": 0, "title": 1, "tags": 1})
+    collection.find_one.return_value = None
+    assert store.get_topic(str(oid)) is None
+    collection.find_one.reset_mock()
+    assert store.get_topic("없는글") is None and collection.find_one.call_count == 0

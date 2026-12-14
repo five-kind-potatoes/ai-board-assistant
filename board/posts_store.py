@@ -80,6 +80,12 @@ class PostStore:
                  "created_at": _iso(d["created_at"]),
                  "updated_at": _iso(d["updated_at"]) if d.get("updated_at") else None} for d in docs]
 
+    def get_topic(self, post_id):
+        """상세 질문의 모호성 해소 힌트: 제목·태그만 읽는다(본문·note는 읽지 않는다). 없거나 잘못된 ID면 None."""
+        oid = _object_id(post_id)
+        doc = oid and self._collection.find_one({"_id": oid}, {"_id": 0, "title": 1, "tags": 1})
+        return {"title": doc["title"], "tags": doc.get("tags") or []} if doc else None
+
     def get(self, post_id):
         oid = _object_id(post_id)
         doc = oid and self._collection.find_one({"_id": oid})

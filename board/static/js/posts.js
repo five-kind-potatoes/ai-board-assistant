@@ -162,7 +162,6 @@ export async function renderDetail(id, token, assistantWidget) {
       el("div", { className: "side-rail-scroll" },
         railEdit,
         el("h2", { textContent: "AI에게 질문하기" }),
-        el("p", { className: "meta", textContent: "노트 근거와 AI 일반 설명을 구분해 보여 줍니다." }),
         assistantWidget({ postId: id, onSaved: () => isCurrent(token) ? renderDetail(id, token, assistantWidget) : null }))),
   );
   for (const root of [body, notes]) { // Mermaid ID는 모듈 전역 순번이라 본문과 note가 겹치지 않는다

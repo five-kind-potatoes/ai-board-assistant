@@ -1,5 +1,5 @@
-// 노트 상세의 AI 질문 패널: 게시판 글 근거 답변과 일반 설명을 나눠 보인다(/api/rag/ask). 답변은 서버가 렌더링한 answer_html을 게시글과 같은 방식으로 보인다.
-// 상단 탭의 학습 가이드는 guide.js가 맡는다.
+// 노트 상세의 AI 질문 패널: RAG 검색 없이 AI 일반 설명만 보인다(/api/explain, 현재 글 제목·태그는 서버가 해석 힌트로 넣는다). 설명은 서버가 렌더링한 answer_html을 게시글과 같은 방식으로 보인다.
+// 노트 근거 답변·참고 글·근거 부족 표시는 상단 탭의 학습 가이드(guide.js, /api/study/ask)가 맡는다.
 import { api, postUrl } from "./api.js";
 import { el, formValues } from "./dom.js";
 import { markdownBlock } from "./posts.js";
@@ -19,12 +19,13 @@ export function assistantWidget({ postId = null, onSaved = null } = {}) {
     if (busy) return;
     busy = true;
     submit.disabled = true;
-    result.replaceChildren(el("p", { className: "meta", textContent: "게시판 글에서 근거를 찾는 중입니다…" }));
+    result.replaceChildren(el("p", { className: "meta", textContent: "AI 설명을 만드는 중입니다…" }));
     const values = formValues(form);
     const question = values.question.trim(); // 저장할 Q는 입력란의 이후 값이 아니라 이 답변을 만든 질문(서버도 trim한다)
     try {
-      const data = await api("/api/rag/ask", { method: "POST", body: JSON.stringify(values) });
-      result.replaceChildren(...answerView(data, { postId, onSaved, question }));
+      // 제목·태그는 서버가 글 ID로 직접 읽는다(클라이언트 값은 믿지 않는다).
+      const data = await api("/api/explain", { method: "POST", body: JSON.stringify(postId ? { ...values, post_id: postId } : values) });
+      result.replaceChildren(generalView(data, { postId, onSaved, question }));
       await renderMath(result);
     } catch (err) {
       result.replaceChildren(el("p", { className: "error", role: "alert", textContent: err.message }));
@@ -61,33 +62,13 @@ function saveNoteAction(postId, note, label, onSaved) {
 }
 
 function generalView(data, { postId, onSaved, question }) {
-  if (!data.general_answer) {
-    return data.general_error ? [el("p", { className: "meta", textContent: data.general_error })] : [];
-  }
   const general = el("section", { className: "assistant-general" },
-    el("p", { className: "assistant-label", textContent: "AI 일반 설명 · 노트 근거와 별개" }),
-    markdownBlock(data.general_answer_html));
-  const note = `Q: ${question}\n\nA : ${data.general_answer}`; // 사용자가 정한 저장 원문 형식(두 문단)
+    el("p", { className: "assistant-label", textContent: "AI 설명" }),
+    markdownBlock(data.answer_html));
+  const note = `Q: ${question}\n\nA : ${data.answer}`; // 사용자가 정한 저장 원문 형식(두 문단)
   if (postId) {
     general.append(el("p", { className: "meta", textContent: "내용을 확인한 뒤 저장하면 작성자는 AI로 표시됩니다." }),
       saveNoteAction(postId, note, "AI 설명을 note로 저장", onSaved));
   }
-  return [general];
-}
-
-function answerView(data, options) {
-  if (!data.grounded) {
-    return [el("div", { className: "assistant-ungrounded", role: "status" },
-      el("p", { className: "assistant-label", textContent: "근거 부족" }),
-      markdownBlock(data.answer_html)), ...generalView(data, options)];
-  }
-  return [
-    el("div", { className: "assistant-answer" },
-      el("p", { className: "assistant-label", textContent: "답변" }),
-      markdownBlock(data.answer_html)),
-    el("h2", { textContent: "참고 글" }),
-    el("ul", { className: "assistant-sources" }, ...data.sources.map((s) =>
-      el("li", {}, el("a", { href: `#/posts/${encodeURIComponent(s.id)}`, textContent: s.title })))),
-    ...generalView(data, options),
-  ];
+  return general;
 }
