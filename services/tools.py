@@ -7,6 +7,7 @@ mcp_server.py는 여기 함수들을 tool로 등록하고, 호출마다 로그�
 - 입력 타입(문자열, 숫자, 필수 값)은 SDK가 JSON Schema로 먼저 검사해요. 여기서는 값의 규칙
   (날짜 형식, 번호 범위, 텍스트 길이)을 검사하고, 실패하면 ToolFailure(코드, 안내 문장)를 내요.
 - 쓰기 tool은 오늘 할 일만 고쳐요.
+- search_records는 7단계 RAG 검색(rag.search)을 감싸요. 근거 링크는 POTATO_BASE_URL을 붙여 바로 열 수 있는 주소로 줘요.
 - 결과는 JSON으로 보낼 수 있는 dict로 돌려줘요 (ObjectId, datetime 없이).
 """
 import os
@@ -16,9 +17,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from repositories import members as members_repo
 from repositories import sprints as sprints_repo
+from services import rag
 from services import records as records_service
 
 MEMBER_ENV = "POTATO_MEMBER"
+BASE_URL_ENV = "POTATO_BASE_URL"
+DEFAULT_BASE_URL = "http://localhost:5001"  # app.py가 뜨는 주소
+
+QUERY_MAX = 200
+SEARCH_K_MIN, SEARCH_K_MAX, SEARCH_K_DEFAULT = 1, 10, rag.TOP_K
 
 # 오류 코드
 NO_MEMBER = "NO_MEMBER"            # POTATO_MEMBER가 없거나 그런 팀원이 없을 때
@@ -148,4 +155,31 @@ def get_current_sprint():
         # 지난 스프린트 회고에서 "다음에 해 볼 것"으로 정한 것들. done이 None이면 아직 해 봤는지 안 적었어요
         "tries_from_previous": [{"text": t["text"], "done": t.get("done")}
                                 for t in (prev or {}).get("tries", [])],
+    }
+
+
+# ---------- 기록 검색 (RAG) ----------
+
+def search_records(query, k=SEARCH_K_DEFAULT):
+    """팀 기록(회고 글, 댓글, 팀 회고, 코어타임)에서 query와 비슷한 조각 k개 (비슷한 순)."""
+    query = query.strip() if isinstance(query, str) else ""
+    if not query:
+        raise ToolFailure(INVALID_INPUT, "찾을 내용(query)을 적어 주세요.")
+    if len(query) > QUERY_MAX:
+        raise ToolFailure(INVALID_INPUT, f"찾을 내용은 {QUERY_MAX}자 이내로 써 주세요.")
+    if not SEARCH_K_MIN <= k <= SEARCH_K_MAX:
+        raise ToolFailure(INVALID_INPUT, f"k는 {SEARCH_K_MIN}~{SEARCH_K_MAX} 사이여야 해요.")
+
+    try:
+        results = rag.search(query, k)
+    except rag.RagError as e:
+        raise ToolFailure(AI_UNAVAILABLE, str(e)) from None
+
+    base = os.getenv(BASE_URL_ENV, DEFAULT_BASE_URL).rstrip("/")
+    return {
+        "query": query,
+        "results": [{"rank": i, "type": r["label"], "date": r["date"], "score": r["score"],
+                     "url": base + r["url"], "text": r["text"]}
+                    for i, r in enumerate(results, 1)],
+        "note": "score는 질문과의 비슷한 정도(코사인 유사도)예요. 결과가 질문과 관련 없어 보이면 기록에 없는 내용일 수 있어요.",
     }

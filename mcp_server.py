@@ -46,6 +46,7 @@ _SCHEMA_MESSAGES = {
     "bool_parsing": "true나 false여야 해요",
     "bool_type": "true나 false여야 해요",
     "greater_than_equal": "{ge} 이상이어야 해요",
+    "less_than_equal": "{le} 이하여야 해요",
 }
 
 
@@ -124,7 +125,9 @@ class PotatoMCPServer(MCPServer):
 
 mcp = PotatoMCPServer(
     name="potato-field",
-    instructions="감자밭: 팀 협업 기록 서비스. 내 할 일을 보고, 더하고, 체크할 수 있고, 이번 스프린트 정보를 볼 수 있어요.",
+    instructions=("감자밭: 팀 협업 기록 서비스. 내 할 일을 보고, 더하고, 체크할 수 있고, 이번 스프린트 정보와 "
+                  "팀 기록(회고 글, 댓글, 팀 회고, 코어타임)을 찾아볼 수 있어요. "
+                  "팀 기록으로 답할 때는 근거 링크를 같이 보여 주고, 특정 팀원을 평가하지 말고 팀 단위의 사실로 말해 주세요."),
 )
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
@@ -166,6 +169,18 @@ def get_current_sprint() -> dict:
     지난 스프린트 팀 회고에서 정한 Try(이번에 해 보기로 한 것)를 돌려줘요.
     "이번 스프린트 목표가 뭐지?", "이번에 해 보기로 한 게 뭐였지?" 같은 요청에 써요."""
     return tools.get_current_sprint()
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+def search_records(
+    query: Annotated[str, Field(description="찾을 내용. 질문 문장 그대로 넣어도 돼요 (200자 이내)")],
+    k: Annotated[int, Field(ge=1, le=10, description="가져올 조각 수 (1~10)")] = 5,
+) -> dict:
+    """팀이 남긴 기록(회고 글, 댓글, 스프린트 팀 회고, 코어타임)에서 질문과 뜻이 비슷한 조각을 찾아요 (임베딩 검색).
+    조각마다 종류, 날짜, 유사도 점수, 원본 링크, 텍스트를 돌려줘요.
+    "로그인 방식 뭐로 정했지?", "배포 관련해서 회고에 뭐라고 했었지?"처럼 팀이 예전에 정하거나 이야기한 것을 물을 때 써요.
+    결과를 근거로 답할 때는 링크를 같이 알려 주고, 결과에 없는 내용은 지어내지 마세요."""
+    return tools.search_records(query, k)
 
 
 if __name__ == "__main__":

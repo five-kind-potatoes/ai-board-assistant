@@ -181,14 +181,15 @@
 ### 8-3. 검색 tool과 실제 연결
 **만들 것**
 - `search_records`: 7단계 `rag.search()`를 감싸요. `query`가 비었거나 `k`가 범위 밖이면 `INVALID_INPUT`, 키가 없거나 API가 실패하면 `AI_UNAVAILABLE`
+  - 검색만 내놓고 답변은 tool을 부른 쪽 LLM이 해요. 근거 링크는 `POTATO_BASE_URL`(기본 `http://localhost:5001`)을 붙여 바로 열 수 있게 줘요
 - 실제 MCP 클라이언트(Claude Desktop 등)의 설정에 서버를 등록해요 (`command`, `args`, `env`의 `POTATO_MEMBER`). 등록 방법을 README에 적어요
 - 노트북 8-3 섹션: 질문 몇 개로 검색 결과 보기, 키를 비우고 불러 보기
 
 **확인할 것**
-- [ ] `tools/list`에 tool이 5개 나온다
-- [ ] `search_records`로 "로그인"을 찾으면 로그인 관련 조각이 위쪽에 나온다
-- [ ] OpenAI 키를 비우면 `search_records`만 `AI_UNAVAILABLE`이고, 나머지 tool은 그대로 된다
-- [ ] 실제 클라이언트에서 "오늘 할 일 알려 줘", "○○ 끝났어 체크해 줘", "로그인 방식 뭐로 정했지?"가 tool을 불러서 동작한다
+- [x] `tools/list`에 tool이 5개 나온다
+- [x] `search_records`로 "로그인"을 찾으면 로그인 관련 조각이 위쪽에 나온다
+- [x] OpenAI 키를 비우면 `search_records`만 `AI_UNAVAILABLE`이고, 나머지 tool은 그대로 된다
+- [x] 실제 클라이언트에서 "오늘 할 일 알려 줘", "○○ 끝났어 체크해 줘", "로그인 방식 뭐로 정했지?"가 tool을 불러서 동작한다
 
 ## 9단계. 에이전트
 AI 매니저가 RAG와 MCP를 골라 쓰며 질문에 답하고 브리핑 만들기. 자세한 내용은 시작하기 전에 적어요.
