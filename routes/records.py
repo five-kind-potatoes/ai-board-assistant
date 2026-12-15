@@ -5,47 +5,9 @@ from db import serialize
 from helpers import error, parse_date, parse_limit
 from repositories import members as members_repo
 from repositories import records as records_repo
+from services import records as records_service
 
 bp = Blueprint("records", __name__, url_prefix="/api")
-
-ENERGY_MIN, ENERGY_MAX = 1, 5
-MESSAGE_MAX = 100
-TODO_TEXT_MAX = 100
-TODO_COUNT_MAX = 30
-
-
-def validate_record(data):
-    """에너지, 한마디, 할 일 목록을 검사해요. (값, 오류 메시지)를 돌려줘요."""
-    energy = data.get("energy")
-    if isinstance(energy, bool) or not isinstance(energy, int) or not ENERGY_MIN <= energy <= ENERGY_MAX:
-        return None, "에너지를 1~5 중에서 골라 주세요."
-
-    message = data.get("message") or ""
-    if not isinstance(message, str):
-        return None, "한마디는 글자여야 해요."
-    message = message.strip()
-    if len(message) > MESSAGE_MAX:
-        return None, f"한마디는 {MESSAGE_MAX}자 이내로 써 주세요."
-
-    todos = data.get("todos") or []
-    if not isinstance(todos, list):
-        return None, "할 일 목록 형식이 올바르지 않아요."
-    if len(todos) > TODO_COUNT_MAX:
-        return None, f"할 일은 {TODO_COUNT_MAX}개까지 적을 수 있어요."
-    clean_todos = []
-    for todo in todos:
-        if not isinstance(todo, dict):
-            return None, "할 일 목록 형식이 올바르지 않아요."
-        text = todo.get("text")
-        text = text.strip() if isinstance(text, str) else ""
-        if not text:
-            return None, "내용이 빈 할 일이 있어요."
-        if len(text) > TODO_TEXT_MAX:
-            return None, f"할 일은 {TODO_TEXT_MAX}자 이내로 써 주세요."
-        clean_todos.append({"text": text, "done": todo.get("done") is True})
-
-    return {"energy": energy, "message": message, "todos": clean_todos}, None
-
 
 def find_member_and_date(member_id, date_str):
     """주소의 팀원 id와 날짜를 검사해요. (ObjectId, 오류 응답)을 돌려줘요."""
@@ -87,7 +49,9 @@ def get_record(member_id, date_str):
         # 아직 기록이 없으면 빈 기록을 돌려줘요 (saved: false)
         return jsonify({"member_id": member_id, "date": date_str, "energy": None,
                         "message": "", "todos": [], "saved": False})
-    return jsonify({**serialize(record), "saved": True})
+    # 할 일만 있고 에너지가 없으면(MCP로 할 일만 더한 날) 아직 저장 전으로 보여 줘요
+    return jsonify({**serialize(record), "energy": record.get("energy"), "message": record.get("message", ""),
+                    "saved": record.get("energy") is not None})
 
 
 @bp.put("/records/<member_id>/<date_str>")
@@ -95,8 +59,8 @@ def save_record(member_id, date_str):
     oid, err = find_member_and_date(member_id, date_str)
     if err:
         return err
-    fields, message = validate_record(request.get_json(silent=True) or {})
+    fields, message = records_service.validate_record(request.get_json(silent=True) or {})
     if message:
         return error(message)
-    records_repo.upsert(oid, date_str, fields)
+    records_service.save_record(oid, date_str, fields)
     return get_record(member_id, date_str)

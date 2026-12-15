@@ -6,6 +6,8 @@
 - POTATO_MEMBER: 이 서버를 쓰는 팀원 이름. 할 일 tool은 이 사람 것만 다뤄요.
 - tool 내용은 services/tools.py에 있고, 여기서는 이름, 설명, 입력 형식을 붙여 등록하기만 해요.
   설명(docstring)과 입력 형식은 tools/list로 클라이언트에 그대로 전해져서, LLM이 언제 어떤 tool을 쓸지 고르는 데 써요.
+- 모든 tool 호출은 PotatoMCPServer.call_tool을 지나요. 여기서 실패를 "[코드] 안내 문장"으로 맞추고,
+  성공이든 실패든 tool_logs에 남겨요. SDK가 입력 형식(JSON Schema)에서 막은 호출도 여기서 기록돼요.
 - ⚠️ stdout은 MCP 메시지가 오가는 통로예요. 여기서 print()를 쓰면 메시지가 깨져요. 확인용 출력은 logging(stderr)으로 해요.
 """
 from pathlib import Path
@@ -15,17 +17,114 @@ from dotenv import load_dotenv
 # 클라이언트가 다른 폴더에서 켜도 프로젝트의 .env를 읽게 경로를 정해 줘요
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+import json  # noqa: E402
+import logging  # noqa: E402
+import os  # noqa: E402
+import sys  # noqa: E402
+import time  # noqa: E402
 from typing import Annotated  # noqa: E402
 
 from mcp.server.mcpserver import MCPServer  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp_types import ToolAnnotations  # noqa: E402
-from pydantic import Field  # noqa: E402
+from pydantic import Field, ValidationError  # noqa: E402
 
+from repositories import tool_logs  # noqa: E402
 from services import tools  # noqa: E402
 
-mcp = MCPServer(
+log = logging.getLogger("potato_mcp")
+
+
+# ---------- 오류 응답과 호출 로그 ----------
+
+# 자주 나오는 pydantic 오류 종류를 한국어로 (없는 종류는 영어 메시지 그대로)
+_SCHEMA_MESSAGES = {
+    "missing": "필수 값이에요",
+    "int_parsing": "숫자여야 해요",
+    "int_type": "숫자여야 해요",
+    "string_type": "글자여야 해요",
+    "bool_parsing": "true나 false여야 해요",
+    "bool_type": "true나 false여야 해요",
+    "greater_than_equal": "{ge} 이상이어야 해요",
+}
+
+
+def _schema_error_message(exc):
+    """SDK가 입력 형식 검사에서 낸 pydantic 오류를 짧은 안내 문장으로 바꿔요."""
+    if isinstance(exc, ValidationError):
+        parts = []
+        for e in exc.errors():
+            field = ".".join(str(p) for p in e["loc"]) or "입력"
+            parts.append(f"{field}: {_SCHEMA_MESSAGES.get(e['type'], e['msg']).format(**e.get('ctx', {}))}")
+        return "입력 형식이 맞지 않아요. " + "; ".join(parts)
+    return "입력 형식이 맞지 않아요."
+
+
+def _summary(result):
+    """로그에 남길 결과 요약. 목록은 개수만, 짧은 값만 남겨요 (결과 전체는 남기지 않아요)."""
+    try:
+        data = json.loads(result.content[0].text)
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return None
+    def short(value):
+        return isinstance(value, (bool, int, float)) or (isinstance(value, str) and len(value) <= 30)
+
+    summary = {}
+    for key, value in data.items():
+        if isinstance(value, list):
+            summary[key] = f"{len(value)}개"
+        elif isinstance(value, dict):  # 예: add_todo의 added, set_todo_done의 updated
+            summary[key] = {k: v for k, v in value.items() if short(v)}
+        elif short(value):
+            summary[key] = value
+    return summary
+
+
+def _write_log(entry):
+    """로그를 못 남겨도 tool 결과는 그대로 돌려줘요."""
+    try:
+        tool_logs.add(entry)
+    except Exception:  # noqa: BLE001 - DB 문제로 tool이 실패하면 안 돼요
+        log.exception("tool_logs에 남기지 못했어요")
+
+
+class PotatoMCPServer(MCPServer):
+    async def call_tool(self, name, arguments, context=None):
+        started = time.perf_counter()
+        entry = {"source": "mcp", "tool": name, "member": os.getenv(tools.MEMBER_ENV, ""), "arguments": arguments}
+        try:
+            result = await super().call_tool(name, arguments, context)
+        except Exception as exc:
+            failure = self._to_failure(name, exc)
+            entry.update(ok=False, error_code=failure.code, error_message=failure.message)
+            _write_log({**entry, "duration_ms": round((time.perf_counter() - started) * 1000)})
+            raise failure from exc
+
+        entry.update(ok=True, summary=_summary(result))
+        _write_log({**entry, "duration_ms": round((time.perf_counter() - started) * 1000)})
+        return result
+
+    def _to_failure(self, name, exc):
+        """어떤 실패든 ToolFailure(코드, 안내 문장)로 맞춰요."""
+        cause = exc.__cause__
+        if isinstance(exc, tools.ToolFailure):
+            return exc
+        if isinstance(cause, tools.ToolFailure):
+            return cause
+        if self._tool_manager.get_tool(name) is None:
+            return tools.ToolFailure(tools.NOT_FOUND, f"'{name}' tool은 없어요. tools/list로 확인해 주세요.")
+        if type(exc) is ToolError:  # SDK가 입력 형식에서 막았어요
+            return tools.ToolFailure(tools.INVALID_INPUT, _schema_error_message(cause))
+        # 예상하지 못한 오류: 내부 내용은 서버 로그(stderr)에만 남기고 클라이언트에는 숨겨요
+        log.error("tool %s 실행 중 오류", name, exc_info=cause or exc)
+        return tools.ToolFailure(tools.INTERNAL, "서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.")
+
+
+# ---------- tool 등록 ----------
+
+mcp = PotatoMCPServer(
     name="potato-field",
-    instructions="감자밭: 팀 협업 기록 서비스. 내 할 일과 이번 스프린트 정보를 볼 수 있어요.",
+    instructions="감자밭: 팀 협업 기록 서비스. 내 할 일을 보고, 더하고, 체크할 수 있고, 이번 스프린트 정보를 볼 수 있어요.",
 )
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
@@ -36,8 +135,29 @@ def get_my_todos(
     date: Annotated[str | None, Field(description="볼 날짜 (YYYY-MM-DD). 비우면 오늘")] = None,
 ) -> dict:
     """내 할 일 목록을 봐요. 번호(1부터), 할 일 텍스트, 완료 여부, 완료 개수를 돌려줘요.
-    "오늘 할 일 뭐였지?", "어제 할 일 다 했나?" 같은 요청에 써요."""
+    "오늘 할 일 뭐였지?", "어제 할 일 다 했나?" 같은 요청에 써요. 할 일을 체크하기 전에도 먼저 불러서 번호와 텍스트를 확인해요."""
     return tools.get_my_todos(date)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False))
+def add_todo(
+    text: Annotated[str, Field(description="할 일 내용 (100자 이내)")],
+) -> dict:
+    """오늘 할 일 목록 끝에 할 일을 하나 더해요. 하루 30개까지예요.
+    "이거 오늘 할 일에 넣어 줘" 같은 요청에 써요."""
+    return tools.add_todo(text)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
+def set_todo_done(
+    number: Annotated[int, Field(ge=1, description="get_my_todos에서 본 할 일 번호 (1부터)")],
+    text: Annotated[str, Field(description="그 번호의 할 일 텍스트 (get_my_todos에서 본 그대로)")],
+    done: Annotated[bool, Field(description="true면 완료로 체크, false면 체크 해제")] = True,
+) -> dict:
+    """오늘 할 일을 완료로 체크하거나 해제해요. 번호와 텍스트가 둘 다 맞을 때만 바꿔요.
+    그사이 목록이 바뀌어 맞지 않으면 CONFLICT 오류가 나요. 그때는 get_my_todos로 다시 확인해요.
+    "○○ 끝났어, 체크해 줘" 같은 요청에 써요."""
+    return tools.set_todo_done(number, text, done)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -49,4 +169,5 @@ def get_current_sprint() -> dict:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     mcp.run()  # 기본이 stdio예요
