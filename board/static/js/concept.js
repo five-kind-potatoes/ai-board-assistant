@@ -1,8 +1,8 @@
-// 개념 상세(#/assistant/concepts/{id}): 노트 하나 = 개념 하나(잠정 가정). 2026-12-15 사용자 시안(docs/CONCEPT_DETAIL_PLAN.md 시안 개편):
+// 개념 상세(#/assistant/concepts/{id}): 노트 하나 = 개념 하나(잠정 가정). 현재 배치(docs/CONCEPT_DETAIL_PLAN.md):
 // 위 타이틀·태그 → 왼쪽 구간 리스트(구간마다 블록: 최근 판단·기록 수) → 오른쪽 이해도 점수(노트 보기) → 관련 노트 그래프.
-// 함께 알면 좋은 개념(AI 추천)은 개념 상세에서 뺐다. 향후 노트 내부로 옮긴다(docs/CONCEPT_DETAIL_PLAN.md TODO).
+// 함께 알면 좋은 개념(AI 추천)은 개념 상세에서 뺐다. 노트 내부 이전은 미결정이다(docs/CONCEPT_DETAIL_PLAN.md).
 // 구간 블록을 누르면 오른쪽 열을 덮는 비모달 구간 상세창(작은 화면은 하단 시트)에서 그 구간의 질문별 기록·같은 질문 다시 답하기·
-// 노트의 그 위치로 이동·이 구간 새 퀴즈(POST /api/study/quiz {section_index})를 한다. 제출은 모두 기존 /api/study/checks로 새 기록을 추가한다.
+// 노트의 그 위치로 이동·이 구간 새 퀴즈(POST /api/study/quiz {section_index})를 한다. 제출은 기존 /api/study/checks를 쓴다(같은 질문이면 최신 기록 갱신).
 import { api } from "./api.js";
 import { app, el, tags } from "./dom.js";
 import { EDITED, STATUS, VERDICT, alert, conceptHref, scoreColor, scoreText, settingsLink, showQuiz } from "./guide.js";
