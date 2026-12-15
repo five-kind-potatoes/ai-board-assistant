@@ -22,7 +22,7 @@ import logging  # noqa: E402
 import os  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
-from typing import Annotated  # noqa: E402
+from typing import Annotated, Literal  # noqa: E402
 
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
@@ -179,17 +179,25 @@ def get_current_sprint() -> dict:
     return tools.get_current_sprint()
 
 
+SourceType = Literal["post", "comment", "sprint_retro", "core_time"]
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 def search_records(
     query: Annotated[str, Field(description="찾을 내용. 질문 문장 그대로 넣어도 돼요 (200자 이내)")],
-    k: Annotated[int, Field(ge=1, le=10, description="가져올 조각 수 (1~10)")] = 5,
+    k: Annotated[int, Field(ge=1, le=20, description="가져올 조각 수 (1~20)")] = 5,
+    since: Annotated[str | None, Field(description="이 날짜부터 (YYYY-MM-DD, 그날 포함). 비우면 처음부터")] = None,
+    until: Annotated[str | None, Field(description="이 날짜까지 (YYYY-MM-DD, 그날 포함). 비우면 오늘까지")] = None,
+    source_types: Annotated[list[SourceType] | None, Field(
+        description="찾을 원본 종류: post(회고 글), comment(댓글), sprint_retro(스프린트 팀 회고), core_time(코어타임). 비우면 전부")] = None,
 ) -> dict:
     """팀이 남긴 기록(회고 글, 댓글, 스프린트 팀 회고, 코어타임)에서 질문과 뜻이 비슷한 조각을 찾아요 (임베딩 검색).
     조각마다 종류, 날짜, 유사도 점수, 원본 링크, 텍스트를 돌려줘요.
     "로그인 방식 뭐로 정했지?", "배포 관련해서 회고에 뭐라고 했었지?"처럼 팀이 예전에 정하거나 이야기한 것을 물을 때 써요.
-    결과를 근거로 답할 때는 링크를 같이 알려 주고, 결과에 없는 내용은 지어내지 마세요."""
-    return tools.search_records(query, k)
-
+    "이번 주에 무슨 이야기를 했지?"처럼 기간이 있으면 since, until로 좁혀요.
+    기간이나 종류 없이 찾을 때 관련 있는 조각이 없으면 results가 비고 enough가 false예요. 그때는 지어내지 말고 기록에 없다고 답하세요.
+    결과를 근거로 답할 때는 링크를 같이 알려 주세요."""
+    return tools.search_records(query, k, since, until, source_types)
 
 
 # ---------- 게시판 (회고 글) ----------

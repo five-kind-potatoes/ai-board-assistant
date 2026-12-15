@@ -28,7 +28,7 @@ import re
 import time
 import uuid
 from contextlib import AsyncExitStack
-from datetime import date
+from datetime import date, timedelta
 
 from mcp import Client
 from openai import OpenAIError
@@ -125,12 +125,26 @@ REQUEST_TYPES = {
                   "사람 이름이나 사람별 개수는 말하지 말고, PR·이슈 번호와 제목으로만 말해. "
                   "없으면 '없어요'라고 하고 지어내지 마. GitHub를 읽지 못했으면 그 줄에 '읽지 못했어요'와 이유를 적어."),
     },
+    "report": {
+        "label": "기간 리포트",
+        "when": "이번 주, 지난주, 이번 스프린트처럼 한 기간 동안 팀이 나눈 이야기를 정리해 달라는 요청 (많이 나온 주제, 정한 것, 남은 고민)",
+        "tools": ["search_records", "get_current_sprint"],
+        "guide": ("1) 기간을 정해. '이번 주'·'지난주'는 위에 적은 날짜로, '이번 스프린트'는 get_current_sprint의 start_date~end_date로, "
+                  "다른 기간을 말하면 그 날짜로. Try 실천 여부도 get_current_sprint로 봐. "
+                  "2) search_records를 since, until로 그 기간에 좁히고 k=20으로 불러. query를 바꿔 가며 2~3번 "
+                  "(예: '정한 것 결정', '문제 고민 어려움', '배운 것 좋았던 것').\n"
+                  "답은 아래 여섯 줄로, 각 줄을 '· 제목: 내용' 모양으로 써 (이 유형은 3~6문장 제한을 따르지 않아도 돼).\n"
+                  "· 기간: 시작~끝 · 많이 나온 주제: 2~4개, 주제마다 근거 [번호] · 정한 것: 근거 [번호] "
+                  "· 남은 고민: 근거 [번호] · Try 실천 여부 · 다음 코어타임에 이야기해 볼 질문 1개.\n"
+                  "그 기간 기록이 없으면 '이 기간 기록이 없어요'라고 하고, 다른 기간 기록으로 채우지 마. "
+                  "누가 몇 개 썼는지 세거나 사람끼리 비교하지 마."),
+    },
     "other": {
         "label": "그 밖",
         "when": "위 유형에 맞지 않는 요청 (내 할 일 보기나 체크, 글을 대신 저장해 달라는 요청, 잡담, 특정 팀원을 평가해 달라는 요청 등)",
         "tools": [],
         "guide": ("tool 없이 짧게 답해. 지금 AI 매니저가 도울 수 있는 일(팀 기록 질문, 스프린트 현황, "
-                  "회고 초안 점검, 글과 댓글 요약, 데일리 브리핑)을 알려 줘. "
+                  "회고 초안 점검, 글과 댓글 요약, 데일리 브리핑, 기간 리포트)을 알려 줘. "
                   "할 일 보기나 체크는 각자 MCP 클라이언트(Claude Desktop 등)에 연결한 감자밭 할 일 tool로 하라고 안내해. "
                   "특정 팀원을 평가해 달라는 요청에는 평가하지 않는다고 말하고, 팀이 함께 이야기해 볼 질문을 하나 제안해."),
     },
@@ -158,17 +172,19 @@ CLASSIFY_FORMAT = {
 }
 
 RUN_INSTRUCTIONS = """너는 '감자밭 협업 AI 매니저'야. 팀원의 요청을 tool로 확인한 사실만 가지고 처리해.
-오늘 날짜: {today}
+오늘 날짜: {today} (이번 주: {this_week}, 지난주: {last_week}, 월~일)
 요청 유형: {label}. {guide}
 
 규칙
 1. tool 결과에 있는 내용만 말해. 결과로 답할 수 없으면 추측하지 말고 "{not_found}"라고 말해.
 2. search_records 결과에는 ref 번호가 있어. 그 결과를 쓴 문장 끝에 [1]처럼 ref 번호를 붙여. 다른 tool 결과에는 번호를 붙이지 마.
+   답에 링크(URL)는 쓰지 마. 근거 링크는 화면이 번호와 함께 따로 보여 줘. 주소를 만들어 내지 마.
 3. "[BLOCKED]"는 실패가 아니라 더 부르지 말라는 뜻이야. 이미 받은 결과로 답해.
    tool이 실패하면("[코드] 안내") 같은 입력으로 다시 부르지 말고, 최종 답에 무엇을 왜 확인하지 못했는지(안내 문장을 짧게 옮겨서) 한 문장으로 적어.
 4. 같은 주제의 결정이 여러 번 있으면 날짜를 비교해서 가장 최근 결정을 먼저 말해.
-5. 특정 팀원을 평가하거나 서로 비교하지 마. 팀 단위의 사실과, 팀이 함께 이야기해 볼 질문으로 말해.
-6. 요청 유형 안내에 따로 정한 형식이 없으면 한국어 해요체로 3~6문장 안으로 짧게 답해. 화면에 글자 그대로 보여서 마크다운(**, #, 표)은 쓰지 마."""
+5. Try의 done은 true면 '해 봤어요', false면 '못 했어요', null이면 '아직 체크 전이에요'라고 말해. tool 이름이나 필드 이름(done, null 등)은 답에 쓰지 마.
+6. 특정 팀원을 평가하거나 서로 비교하지 마. 팀 단위의 사실과, 팀이 함께 이야기해 볼 질문으로 말해.
+7. 요청 유형 안내에 따로 정한 형식이 없으면 한국어 해요체로 3~6문장 안으로 짧게 답해. 화면에 글자 그대로 보여서 마크다운(**, #, 표)은 쓰지 마."""
 
 LIMIT_NOTE = f"tool을 고를 수 있는 횟수({MAX_STEPS}번)를 다 썼어요. 더 부르지 말고 지금까지 얻은 결과로 답을 마무리하세요."
 
@@ -442,6 +458,14 @@ class _Run:
         return [s for s in self.sources if s["number"] in numbers]
 
 
+def _dates(today=None):
+    """지시문에 넣는 오늘, 이번 주, 지난주 (월요일~일요일). LLM이 날짜 계산을 틀리지 않게 미리 계산해 줘요."""
+    today = today or date.today()
+    monday = today - timedelta(days=today.weekday())
+    week = lambda start: f"{start.isoformat()}~{(start + timedelta(days=6)).isoformat()}"  # noqa: E731
+    return {"today": today.isoformat(), "this_week": week(monday), "last_week": week(monday - timedelta(days=7))}
+
+
 def _server_env(run_id, extra=None):
     """에이전트가 띄우는 감자밭 서버의 환경 변수.
     POTATO_MEMBER는 넘기지 않아요 (할 일 tool은 본인용). 근거 링크는 웹 화면에서 바로 열리게 상대 주소로 받아요."""
@@ -463,7 +487,7 @@ async def run_async(message, context=None, server_env=None):
         rtype = REQUEST_TYPES[kind["type"]]
         run = _Run(run_id, kind["type"])
         log_entry.update(type=kind["type"], reason=kind["reason"])
-        instructions = RUN_INSTRUCTIONS.format(today=date.today().isoformat(), label=rtype["label"],
+        instructions = RUN_INSTRUCTIONS.format(**_dates(), label=rtype["label"],
                                                guide=rtype["guide"], not_found=NOT_FOUND)
 
         async with AsyncExitStack() as stack:

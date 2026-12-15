@@ -12,6 +12,7 @@
 - 검색(search)은 질문을 임베딩해서 코사인 유사도로 가장 비슷한 조각을 찾아요 (계산은 Python에서).
 - 답변(answer)은 찾은 조각만 근거로 채팅 모델이 답하고, 답에 쓴 근거를 같이 돌려줘요.
   9단계 에이전트는 search()를 "감자밭 검색 도구"로 가져다 써요.
+- 검색은 기간과 원본 종류로 좁힐 수 있고, 가장 비슷한 조각의 점수가 MIN_SCORE보다 낮으면 근거가 부족하다고 봐요 (9-4).
 """
 import functools
 import logging
@@ -45,6 +46,11 @@ UNKNOWN_MEMBER = "(지금은 없는 팀원)"
 
 TOP_K = 5            # 검색해서 근거로 쓰는 조각 수
 NOT_FOUND = "기록에서 찾지 못했어요."
+
+# 근거 부족 기준: 가장 비슷한 조각의 점수가 이보다 낮으면 관련 기록이 없다고 봐요 (9-4).
+# 노트북에서 기록에 있는 질문은 0.46~0.62, 없는 질문은 0.28~0.40이 나와서 그 사이로 정했어요
+MIN_SCORE = 0.42
+NOT_ENOUGH = "관련 기록이 부족해서 답하지 못했어요. 기록에서 찾지 못했어요."
 
 
 # ---------- 임베딩 ----------
@@ -401,11 +407,13 @@ def similar_posts(title, content, k=TOP_K, exclude_post_oid=None):
     return [(post_oid, round(score, 3)) for post_oid, score in ranked[:k]]
 
 
-def search(query, k=TOP_K):
+def search(query, k=TOP_K, since=None, until=None, source_types=None):
     """질문과 가장 비슷한 조각 k개 (비슷한 순). 각 결과는 종류, 텍스트, 링크, 날짜, 유사도 점수를 담아요.
+    since·until('YYYY-MM-DD'), source_types(SOURCE_LABELS의 키)로 범위를 좁히면 유사도를 계산하기 전에 걸러요.
     키가 없거나 임베딩 API가 실패하면 RagError를 내요."""
     query_vector = _embed_query(query)
-    scored = [(_cosine(query_vector, c["embedding"]), c) for c in chunks_repo.list_with_embedding()]
+    candidates = chunks_repo.list_with_embedding(source_types=source_types, since=since, until=until)
+    scored = [(_cosine(query_vector, c["embedding"]), c) for c in candidates]
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [{
         "source_type": c["source_type"],
@@ -453,6 +461,8 @@ def answer(question):
     results = search(question)
     if not results:
         return {"answer": NOT_FOUND, "found": False, "sources": []}
+    if results[0]["score"] < MIN_SCORE:  # 가장 비슷한 조각도 관련이 적으면 LLM을 부르지 않아요
+        return {"answer": NOT_ENOUGH, "found": False, "sources": []}
 
     user_input = (f"오늘 날짜: {date.today().isoformat()}\n\n"
                   f"근거\n{_format_sources(results)}\n\n"

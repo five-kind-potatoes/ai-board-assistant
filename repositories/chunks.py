@@ -37,11 +37,14 @@ def list_without_embedding():
     return list(get_db().chunks.find({"embedding": None}))
 
 
-def list_with_embedding(source_types=None):
-    """검색할 수 있는 조각 (임베딩이 있는 조각). source_types를 주면 그 종류만."""
+def list_with_embedding(source_types=None, since=None, until=None):
+    """검색할 수 있는 조각 (임베딩이 있는 조각). source_types를 주면 그 종류만,
+    since·until('YYYY-MM-DD')을 주면 그 기간(양 끝 포함)의 조각만. date가 문자열이라 글자 순서로 비교해도 맞아요."""
     query = {"embedding": {"$ne": None}}
     if source_types:
         query["source_type"] = {"$in": list(source_types)}
+    if since or until:
+        query["date"] = {**({"$gte": since} if since else {}), **({"$lte": until} if until else {})}
     return list(get_db().chunks.find(query, {"created_at": 0}))
 
 

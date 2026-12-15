@@ -7,6 +7,7 @@ const EXAMPLES = [
   "PR 리뷰 규칙이 어떻게 바뀌었어?",
   "이번 스프린트 목표랑 지난 Try 뭐였지?",
   "PR 리뷰 규칙 바꾼 글 댓글 흐름 정리해 줘",
+  "지난주 많이 나온 주제 정리해 줘",
 ];
 
 const form = document.getElementById("ask-form");

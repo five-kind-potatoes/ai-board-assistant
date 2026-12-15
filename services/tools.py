@@ -31,7 +31,7 @@ BASE_URL_ENV = "POTATO_BASE_URL"
 DEFAULT_BASE_URL = "http://localhost:5001"  # app.py가 뜨는 주소
 
 QUERY_MAX = 200
-SEARCH_K_MIN, SEARCH_K_MAX, SEARCH_K_DEFAULT = 1, 10, rag.TOP_K
+SEARCH_K_MIN, SEARCH_K_MAX, SEARCH_K_DEFAULT = 1, 20, rag.TOP_K  # 기간을 정해 모아 볼 때 넉넉하게 20까지
 
 # 중복 점검 기준 (초안과 가장 비슷한 글의 유사도). 노트북 9-2에서 샘플 초안으로 정했어요
 SAME_SCORE = 0.75      # 이 이상이면 거의 같은 글 (같은 내용 초안은 0.75~0.83이었어요)
@@ -172,8 +172,21 @@ def get_current_sprint():
 
 # ---------- 기록 검색 (RAG) ----------
 
-def search_records(query, k=SEARCH_K_DEFAULT):
-    """팀 기록(회고 글, 댓글, 팀 회고, 코어타임)에서 query와 비슷한 조각 k개 (비슷한 순)."""
+def _check_optional_date(value, name):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        return date.fromisoformat(value.strip()).isoformat()
+    except (AttributeError, ValueError):
+        raise ToolFailure(INVALID_INPUT, f"{name}는 YYYY-MM-DD 형식이어야 해요. (받은 값: {value})") from None
+
+
+def search_records(query, k=SEARCH_K_DEFAULT, since=None, until=None, source_types=None):
+    """팀 기록(회고 글, 댓글, 팀 회고, 코어타임)에서 query와 비슷한 조각 k개 (비슷한 순).
+    since·until로 기간을, source_types로 원본 종류를 좁힐 수 있어요.
+    범위 없이 찾을 때는 점수가 rag.MIN_SCORE보다 낮은 조각을 빼요 (관련 없는 조각을 근거로 쓰지 않게).
+    기간이나 종류로 범위를 좁히면 그 범위를 훑어보는 거라서 점수로 빼지 않아요
+    (짧은 검색어는 점수가 낮게 나와서, 범위 안의 맞는 조각까지 빠질 수 있어요)."""
     query = query.strip() if isinstance(query, str) else ""
     if not query:
         raise ToolFailure(INVALID_INPUT, "찾을 내용(query)을 적어 주세요.")
@@ -181,19 +194,38 @@ def search_records(query, k=SEARCH_K_DEFAULT):
         raise ToolFailure(INVALID_INPUT, f"찾을 내용은 {QUERY_MAX}자 이내로 써 주세요.")
     if not SEARCH_K_MIN <= k <= SEARCH_K_MAX:
         raise ToolFailure(INVALID_INPUT, f"k는 {SEARCH_K_MIN}~{SEARCH_K_MAX} 사이여야 해요.")
+    since = _check_optional_date(since, "since")
+    until = _check_optional_date(until, "until")
+    if since and until and since > until:
+        raise ToolFailure(INVALID_INPUT, f"since({since})가 until({until})보다 늦어요.")
+    source_types = list(dict.fromkeys(source_types or []))
+    unknown = [t for t in source_types if t not in rag.SOURCE_LABELS]
+    if unknown:
+        raise ToolFailure(INVALID_INPUT, f"source_types는 {', '.join(rag.SOURCE_LABELS)} 중에서 골라 주세요. (받은 값: {unknown})")
 
     try:
-        results = rag.search(query, k)
+        results = rag.search(query, k, since=since, until=until, source_types=source_types or None)
     except rag.RagError as e:
         raise ToolFailure(AI_UNAVAILABLE, str(e)) from None
 
+    narrowed = bool(since or until or source_types)
+    kept = results if narrowed else [r for r in results if r["score"] >= rag.MIN_SCORE]
+    if kept:
+        note = "score는 질문과의 비슷한 정도(코사인 유사도)예요."
+    elif results and not narrowed:
+        note = (f"가장 비슷한 조각도 점수가 {results[0]['score']}로 기준({rag.MIN_SCORE})보다 낮아서 뺐어요. "
+                "관련 기록이 부족해요. 지어내지 말고 기록에서 찾지 못했다고 답하세요.")
+    else:
+        note = "조건에 맞는 기록이 없어요."
     base = _base_url()
     return {
         "query": query,
+        "filters": {k_: v for k_, v in {"since": since, "until": until, "source_types": source_types}.items() if v},
+        "enough": bool(kept),
         "results": [{"rank": i, "type": r["label"], "date": r["date"], "score": r["score"],
                      "url": base + r["url"], "text": r["text"]}
-                    for i, r in enumerate(results, 1)],
-        "note": "score는 질문과의 비슷한 정도(코사인 유사도)예요. 결과가 질문과 관련 없어 보이면 기록에 없는 내용일 수 있어요.",
+                    for i, r in enumerate(kept, 1)],
+        "note": note,
     }
 
 
