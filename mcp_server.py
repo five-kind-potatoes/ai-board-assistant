@@ -34,6 +34,10 @@ from services import tools  # noqa: E402
 
 log = logging.getLogger("potato_mcp")
 
+# 누가 이 서버를 띄웠는지 (9단계 에이전트는 "agent"와 실행 id를 넘겨요). 없으면 "mcp"로 남겨요
+CALLER_ENV = "POTATO_CALLER"
+RUN_ID_ENV = "POTATO_RUN_ID"
+
 
 # ---------- 오류 응답과 호출 로그 ----------
 
@@ -92,7 +96,10 @@ def _write_log(entry):
 class PotatoMCPServer(MCPServer):
     async def call_tool(self, name, arguments, context=None):
         started = time.perf_counter()
-        entry = {"source": "mcp", "tool": name, "member": os.getenv(tools.MEMBER_ENV, ""), "arguments": arguments}
+        entry = {"source": os.getenv(CALLER_ENV) or "mcp", "tool": name,
+                 "member": os.getenv(tools.MEMBER_ENV, ""), "arguments": arguments}
+        if os.getenv(RUN_ID_ENV):  # 에이전트가 띄운 서버면, 어느 실행에서 부른 건지 남겨요
+            entry["run_id"] = os.getenv(RUN_ID_ENV)
         try:
             result = await super().call_tool(name, arguments, context)
         except Exception as exc:

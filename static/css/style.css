@@ -433,3 +433,11 @@ summary { cursor: pointer; }
 .source-head { font-weight: 600; text-decoration: none; color: var(--ink); word-break: break-all; }
 .source-head:hover { color: var(--accent); }
 .source-num { color: var(--accent); margin-right: 6px; }
+
+/* AI 매니저: 에이전트 실행 정보 (9-1) */
+.run-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
+.type-badge { padding: 2px 10px; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 600; }
+.tool-list { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 0.85rem; }
+.tool-badge { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-family: ui-monospace, monospace; }
+.tool-badge.failed { border-color: #d9534f; color: #d9534f; }
+.failure-list { margin: 0; padding-left: 18px; font-size: 0.9rem; }
