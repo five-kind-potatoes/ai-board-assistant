@@ -78,12 +78,13 @@ def body_chunks(body, **post):
     return [c for c in post_to_chunks(sample_post(body=body, comments=[], **post)) if c["kind"] == "body"]
 
 
-def test_t05_split_by_h1_to_h3_sections():
+def test_t05_split_by_quiz_sections_h1_to_h6():
+    # 2026-12-15: 본문 구역은 퀴즈 구간(quiz_sections, h1~h6)과 같다. 이전 계약(h1~h3만)은 대체됨.
     body = (f"# A\n\n{para('a')}\n\n## B\n\n{para('b')}\n\n### C\n\n{para('c')}\n\n#### D\n\n{para('d')}\n\n"
             f"```md\n# 코드 안 제목\n```")
     chunks = body_chunks(body)
-    assert [c["section"] for c in chunks] == ["A", "B", "C"]
-    assert "#### D" in chunks[2]["content"] and "# 코드 안 제목" in chunks[2]["content"]
+    assert [c["section"] for c in chunks] == ["A", "B", "C", "D"]
+    assert "#### D" in chunks[3]["content"] and "# 코드 안 제목" in chunks[3]["content"]
 
 
 def test_t06_long_section_splits_at_paragraph_boundaries_within_1200():
@@ -99,18 +100,21 @@ def shared_len(prev, nxt):
     return max((k for k in range(1, min(len(prev), len(nxt)) + 1) if prev.endswith(nxt[:k])), default=0)
 
 
-def test_t07_consecutive_chunks_overlap_about_200_chars():
+def test_t07_consecutive_chunks_in_the_same_quiz_section_overlap_about_200_chars():
+    # 2026-12-15: 겹침은 같은 퀴즈 구간 안에서만(구간 경계 겹침은 T22).
     chunks = body_chunks("# 긴 구역\n\n" + "\n\n".join(para(i) for i in range(12)))
-    assert len(chunks) > 1
-    for prev, nxt in zip(chunks, chunks[1:]):
+    pairs = [(p, n) for p, n in zip(chunks, chunks[1:]) if p["section_index"] == n["section_index"]]
+    assert pairs
+    for prev, nxt in pairs:
         assert 150 <= shared_len(prev["content"], nxt["content"]) <= 200
 
 
-def test_t08_short_section_merges_with_next():
+def test_t08_short_section_is_not_merged_and_keeps_context_in_head():
+    # 2026-12-15: 200자 미만 병합 폐지(이전 계약 대체). 짧은 조각의 맥락은 앞머리(제목·구역·태그)가 맡는다.
     chunks = body_chunks(f"# 짧은 구역\n\n짧다\n\n# 다음 구역\n\n{para('n')}")
-    assert len(chunks) == 1
-    assert "짧다" in chunks[0]["content"] and para("n") in chunks[0]["content"]
-    assert "구역: 짧은 구역" in chunks[0]["text"] and "# 다음 구역" in chunks[0]["text"]
+    assert len(chunks) == 2
+    assert chunks[0]["content"] == "# 짧은 구역\n\n짧다" and para("n") not in chunks[0]["content"]
+    assert "구역: 짧은 구역" in chunks[0]["text"] and "제목: TCP 정리" in chunks[0]["text"]
 
 
 def test_t09_code_block_up_to_1200_stays_whole():

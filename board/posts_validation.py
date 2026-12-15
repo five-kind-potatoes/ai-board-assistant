@@ -164,9 +164,16 @@ def validate_interests(data):
 
 
 def validate_quiz_request(data):
-    """퀴즈 요청(POST /api/study/quiz): 노트 ID 문자열 하나."""
-    data = _object(data, {"post_id"})
-    return _text(data, "post_id", 100, "노트 ID")
+    """퀴즈 요청(POST /api/study/quiz): 노트 ID 문자열과 선택 필드 section_index(0 이상 정수, 그 구간 한 문항).
+    (post_id, section_index 또는 None)을 돌려준다."""
+    data = _object(data, {"post_id", "section_index"})
+    post_id = _text(data, "post_id", 100, "노트 ID")
+    if "section_index" not in data:
+        return post_id, None
+    index = data["section_index"]
+    if type(index) is not int or index < 0:
+        raise ValidationError("section_index는 0 이상의 정수여야 합니다.")
+    return post_id, index
 
 
 def validate_check(data):

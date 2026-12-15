@@ -19,6 +19,7 @@ from .rag_index import GeminiEmbedder, RagSync, open_index
 from .study import StudyGuide
 from .study_api import bp as study_bp
 from .study_store import StudyStore
+from .term_vectors import open_term_vectors
 from .uploads_api import bp as uploads_bp
 
 
@@ -37,7 +38,9 @@ def create_app(config=None):
         RAG_CHAT_MODEL=os.environ.get("RAG_CHAT_MODEL", "gemini-3.5-flash-lite"),  # 답변 생성(2차)에서 사용
         # 근거 부족 기준(임시값, M01 근거): 질문과의 유사도가 이보다 낮은 조각은 조각마다 버린다.
         RAG_MIN_SCORE=float(os.environ.get("RAG_MIN_SCORE", "0.64")),
-        RAG_EMBED=None,  # 테스트가 가짜 embedder(documents·query)를 넣는 자리
+        # 관심사 유사 매칭 기준(위임 결정, 합성 용어 쌍 보정값 0.87: docs/LEARNING_GUIDE_UI.md). 용어·태그·제목 embedding의 cosine.
+        INTEREST_SIMILAR_MIN=float(os.environ.get("INTEREST_SIMILAR_MIN", "0.87")),
+        RAG_EMBED=None,  # 테스트가 가짜 embedder(documents·query·terms)를 넣는 자리
         RAG_CHAT=None,  # 테스트가 가짜 LLM(generate)을 넣는 자리
     )
     if config:
@@ -59,6 +62,9 @@ def create_app(config=None):
     if embed is not None:
         rag_index = open_index(app.config["RAG_CHROMA_DIR"], embed)
         app.extensions["rag_sync"] = RagSync(app.extensions["post_store"], rag_index)
+        # 관심사 유사 매칭용 용어 벡터 캐시: post_chunks와 다른 컬렉션이다.
+        app.extensions["term_vectors"] = open_term_vectors(
+            app.config["RAG_CHROMA_DIR"], embed, f"{app.config['RAG_EMBEDDING_MODEL']}:{app.config['RAG_EMBEDDING_DIMENSIONS']}")
         if chat is not None:
             app.extensions["rag_answerer"] = RagAnswerer(rag_index, chat, app.config["RAG_MIN_SCORE"])
     if chat is not None:

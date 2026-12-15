@@ -1,10 +1,9 @@
-// 학습 가이드: 상태는 마지막 퀴즈 질문에 대한 판단이며 숙달 점수가 아니다.
-// 서버의 복습 추천 순서를 그대로 사용해 다음 행동과 상태 근거를 보여 준다.
+// 학습 가이드: 상태는 마지막 퀴즈 질문에 대한 판단이고, 학습 점수(100점, 구간 점수 평균)는 따로 보인다.
+// 서버의 학습 우선순위(점수 낮은 순)를 그대로 사용해 다음 행동과 상태 근거를 보여 준다.
 import { api } from "./api.js";
-import { app, el, formValues } from "./dom.js";
+import { app, el } from "./dom.js";
 import { validLinks } from "./graph.js";
-import { fitScale, layoutGraph } from "./graph_layout.js";
-import { renderMath } from "./math.js";
+import { fitScale, layoutGraph, placeLabels } from "./graph_layout.js";
 import { markdownBlock } from "./posts.js";
 import { GOALS } from "./settings.js";
 import { isCurrent } from "./view.js";
@@ -13,11 +12,27 @@ export const GOAL_LABELS = Object.fromEntries(GOALS);
 export const STATUS = { unchecked: "미확인", checked: "최근 퀴즈 이해함", review: "다시 볼 것" };
 export const VERDICT = { understood: "이해함", partial: "부분 이해", not_yet: "아직 아님" };
 export const EDITED = "확인 후 수정됨";
-const AI_LABEL = "AI 추론 · 노트 내용 아님";
-const STATUS_ORDER = ["review", "unchecked", "checked"];
+// 서버 점수는 정밀 값이고 화면은 정수로 반올림한다(.5는 올림, Math.round). 상태 라벨과 섞지 않는다.
+export const scoreText = (score) => `${Math.round(score)}점`;
+// 학습 온도(실제 온도 아님): 학습 점수 0 붉음 → 50 중간색 → 100 푸름. 색 토큰은 :root(--color-score-*), 구간마다 선형 혼합.
+const pct = (n) => Number(n.toFixed(2));
+export function scoreColor(score) {
+  const s = Math.max(0, Math.min(100, score));
+  return `color-mix(in srgb, color-mix(in srgb, var(--color-score-low), var(--color-score-mid) ${pct(Math.min(100, s * 2))}%), var(--color-score-high) ${pct(Math.max(0, (s - 50) * 2))}%)`;
+}
+const tempMark = (score) => {
+  const node = el("span", { className: "guide-temp-mark", "aria-hidden": "true" });
+  node.style.setProperty("--guide-temp", scoreColor(score));
+  return node;
+};
+const average = (notes) => notes.reduce((sum, n) => sum + n.score, 0) / notes.length; // 정밀 값 평균, 표시는 scoreText
 const GUIDE_PREVIEW_COUNT = 5;
 const DOT_SIZES = [30, 24, 18, 16, 14];
 const SVG_NS = "http://www.w3.org/2000/svg";
+// 추천 노드 레이블 상자(px): 폭은 JS가 캡션에 직접 넣고, 높이는 12px·줄 높이 1.5의 두 줄(말줄임), 점과의 간격 6px.
+const LABEL = { height: 36, gap: 6 };
+const ORDER_BOX = { width: 100, height: 30 }; // 왼쪽 아래 '복습 추천 순' 표시 자리: 레이블이 덮지 않게 비운다
+const HERO_INTERESTS = 3; // 히어로 제목에 이름을 다 보이는 관심사 수(위임 결정). 넘으면 '외 N'
 
 export const noteLink = (id, title) => el("a", { href: `#/posts/${encodeURIComponent(id)}`, textContent: title });
 export const conceptHref = (id) => `#/assistant/concepts/${encodeURIComponent(id)}`;
@@ -30,37 +45,35 @@ export const goalLine = (goal) => (goal
 const goalControl = (goal) => el("a", { className: "guide-goal-control", href: "#/settings",
   textContent: goal ? `학습 목적 · ${GOAL_LABELS[goal]} ↗` : "학습 목적 설정하기 ↗" });
 
-const countStatuses = (notes) => {
-  const counts = { review: 0, unchecked: 0, checked: 0 };
-  for (const note of notes) if (note.status in counts) counts[note.status] += 1;
-  return counts;
-};
-
 function statusOverview(notes) {
-  const counts = countStatuses(notes);
-  const percent = notes.length ? Math.round(100 * counts.checked / notes.length) : null;
+  // 노트 학습 점수의 산술 평균을 온도로 보인다. 노트가 없으면 평균을 만들지 않는다(0·50으로 채우지 않음).
+  const avg = notes.length ? average(notes) : null;
   const ring = el("div", { className: "guide-share-ring" },
-    el("strong", { textContent: percent === null ? "—" : `${percent}%` }),
-    el("span", { textContent: "최근 퀴즈 이해함" }));
+    el("strong", { textContent: avg === null ? "—" : scoreText(avg) }),
+    el("span", { textContent: "평균 학습 온도" }));
   ring.setAttribute("role", "img");
-  ring.setAttribute("aria-label", percent === null
-    ? "노트 0개, 마지막 퀴즈에서 이해함으로 판단된 노트 없음"
-    : `마지막 퀴즈에서 이해함으로 판단된 노트 ${counts.checked}/${notes.length}개, ${percent}%`);
-  ring.style.setProperty("--guide-share", `${percent ?? 0}%`);
+  ring.setAttribute("aria-label", avg === null ? "노트 0개, 학습 점수 평균 없음"
+    : `노트 ${notes.length}개의 학습 점수 평균 ${scoreText(avg)}(100점 만점, 낮을수록 붉고 높을수록 푸름)`);
+  ring.style.setProperty("--guide-share", `${pct(avg ?? 0)}%`);
+  if (avg !== null) ring.style.setProperty("--guide-temp", scoreColor(avg));
+  const marker = avg === null ? null : el("span", { className: "guide-temp-marker", "aria-hidden": "true" });
+  marker?.style.setProperty("--guide-share", `${pct(avg)}%`);
+  const scale = el("div", { className: "guide-temp-scale" },
+    el("div", { className: "guide-temp-bar", "aria-hidden": "true" }, marker),
+    el("div", { className: "guide-temp-ticks" }, ...["0", "50", "100"].map((t) => el("span", { className: "guide-temp-tick", textContent: t }))),
+    el("div", { className: "guide-temp-ends" }, el("span", { textContent: "낮음 · 붉음" }), el("span", { textContent: "높음 · 푸름" })));
+  scale.setAttribute("role", "img");
+  scale.setAttribute("aria-label", "학습 온도 범례: 0점 붉음, 50점 중간색, 100점 푸름");
   return el("section", { className: "guide-status-overview", "aria-label": "학습 상태 요약" },
     el("div", { className: "guide-section-heading" },
       el("h2", { textContent: "현재 확인 상태" }),
       el("span", { className: "meta", textContent: `노트 ${notes.length}개` })),
-    el("div", { className: "guide-status-visual" }, ring,
-      el("ul", { className: "guide-status-key" }, ...STATUS_ORDER.map((status) =>
-        el("li", { className: `status-${status}` },
-          el("span", { className: "guide-status-mark", "aria-hidden": "true" }),
-          el("span", { textContent: STATUS[status] }),
-          el("strong", { textContent: String(counts[status]) }))))));
+    el("div", { className: "guide-status-visual" }, ring, scale),
+    el("p", { className: "meta guide-temp-note", textContent: "온도는 노트 학습 점수(0~100) 평균입니다. 실제 온도가 아닙니다." }));
 }
 
 function nextStudy(notes) {
-  const next = notes.find((note) => note.status !== "checked") || notes[0];
+  const next = notes[0]; // 서버 학습 우선순위(점수 낮은 순) 첫 노트
   if (!next) return el("section", { className: "guide-next is-compact" },
     label("다음 학습"), el("h2", { textContent: "첫 노트부터 시작하세요" }),
     el("p", { className: "meta", textContent: "노트를 작성하면 이곳에 다음 학습 항목을 제안합니다." }),
@@ -72,9 +85,9 @@ function nextStudy(notes) {
       : "이미 확인한 노트입니다. 시간을 두고 다시 떠올려 보세요.";
   return el("section", { className: "guide-next is-compact" },
     label("다음 학습"),
-    el("div", { className: "guide-next-title" }, el("span", { className: `guide-status-mark status-${next.status}`, "aria-hidden": "true" }),
+    el("div", { className: "guide-next-title" }, tempMark(next.score),
       el("h2", { textContent: next.title })),
-    el("p", { className: "guide-next-state", textContent: `${STATUS[next.status]}${next.updated_after_check ? ` · ${EDITED}` : ""}` }),
+    el("p", { className: "guide-next-state", textContent: `${STATUS[next.status]}${next.updated_after_check ? ` · ${EDITED}` : ""} · 학습 점수 ${scoreText(next.score)}` }),
     el("p", { className: "guide-next-guidance", textContent: guidance }),
     el("a", { className: "guide-next-link", href: conceptHref(next.id), textContent: "개념 열기 →" }));
 }
@@ -93,19 +106,21 @@ function noteList(notes, linkData, token) {
   const links = (linkData?.links ?? []).filter((link) => visible.has(link.source) && visible.has(link.target));
   const { positions } = layoutGraph(preview.map((note) => note.id), links, linkData?.min_score ?? 1);
   const items = preview.map((note, index) => {
-    const size = DOT_SIZES[index]; // 서버 복습 추천 순서의 강조이며 이해도 점수가 아니다.
+    const size = DOT_SIZES[index]; // 서버 학습 우선순위의 강조(점 크기는 점수 값을 나타내지 않는다).
     const link = el("a", { className: `node guide-map-node status-${note.status}${note.updated_after_check ? " is-edited" : ""}`,
       href: conceptHref(note.id) },
       el("span", { className: "dot", "aria-hidden": "true" }),
-      el("span", { className: "guide-node-caption" },
-        el("span", { className: "label", textContent: note.title }),
-        el("span", { className: "guide-map-status", textContent: STATUS[note.status] })));
-    link.setAttribute("aria-label", `${index + 1}번째 추천, ${note.title}, ${STATUS[note.status]}${note.updated_after_check ? `, ${EDITED}` : ""}`);
+      el("span", { className: "guide-node-caption" }, el("span", { className: "label", textContent: note.title }),
+        el("span", { className: "guide-node-score", textContent: scoreText(note.score) })));
+    // 상태 글자는 캡션에 쓰지 않는다: 점 색·범례와 읽기 이름(aria-label)으로 전한다. 제목 한 줄(말줄임, 전체는 title) + 점수 한 줄.
+    link.title = note.title;
+    link.setAttribute("aria-label", `${index + 1}번째 추천, ${note.title}, ${STATUS[note.status]}${note.updated_after_check ? `, ${EDITED}` : ""}, 학습 점수 ${scoreText(note.score)}`);
     link.style.setProperty("--guide-dot-size", `${size}px`);
-    return { id: note.id, size, link, item: el("li", {}, link) };
+    link.style.setProperty("--guide-temp", scoreColor(note.score)); // 행성 온도 = 그 노트 학습 점수
+    return { id: note.id, size, link, caption: link.children[1], item: el("li", {}, link) };
   });
   const map = el("ol", { className: "graph-area guide-focus-map" }, ...items.map((entry) => entry.item));
-  map.setAttribute("aria-label", `현재 복습 추천 상위 ${preview.length}개`);
+  map.setAttribute("aria-label", `학습 점수 낮은 순 상위 ${preview.length}개`);
   const lineEls = links.map(({ source, target, score }) => {
     const strength = Math.max(0, Math.min(1, (score - (linkData?.min_score ?? 0)) / Math.max(0.001, 1 - (linkData?.min_score ?? 0))));
     return { source, target, line: svgEl("line", { "stroke-opacity": (0.3 + 0.3 * strength).toFixed(2) }) };
@@ -113,34 +128,56 @@ function noteList(notes, linkData, token) {
   const canvas = el("div", { className: "guide-map-canvas" },
     lineEls.length ? svgEl("svg", { class: "graph-links", "aria-hidden": "true", focusable: "false" }, ...lineEls.map((edge) => edge.line)) : null,
     map,
-    el("span", { className: "guide-map-order", textContent: "복습 추천 순" }));
+    el("span", { className: "guide-map-order", textContent: "점수 낮은 순" }));
   const list = el("ol", { className: "guide-note-list" }, ...hidden.map((note, index) =>
     el("li", { className: `guide-note-row status-${note.status}` },
       el("span", { className: "guide-note-rank", textContent: String(index + GUIDE_PREVIEW_COUNT + 1).padStart(2, "0") }),
-      el("span", { className: "guide-status-mark", "aria-hidden": "true" }),
+      tempMark(note.score),
       el("div", { className: "guide-note-main" },
         el("a", { href: conceptHref(note.id), textContent: note.title }),
-        el("span", { className: "guide-note-meta", textContent: `${STATUS[note.status]}${note.updated_after_check ? ` · ${EDITED}` : ""}` })),
+        el("span", { className: "guide-note-meta", textContent: `${STATUS[note.status]}${note.updated_after_check ? ` · ${EDITED}` : ""} · 학습 점수 ${scoreText(note.score)}` })),
       el("span", { className: "guide-note-arrow", "aria-hidden": "true", textContent: "↗" }))));
   const section = el("section", { className: "guide-notes" },
     el("div", { className: "guide-section-heading" }, el("h2", { textContent: "이번에 볼 노트" })),
     notes.length ? canvas : el("p", { className: "meta", textContent: "아직 노트가 없습니다." }),
     hidden.length ? el("details", { className: "guide-more-notes" },
       el("summary", { textContent: `나머지 ${hidden.length}개 노트 보기` }), list) : null);
+  // 배율을 바꿔 가며 모든 레이블이 서로·점과 겹치지 않는 배치를 찾고, 없으면 칸 배치로 바꾼다.
+  function arrange(rect, label) {
+    const area = { width: rect.width, height: rect.height };
+    const order = [{ left: 0, top: rect.height - ORDER_BOX.height, right: ORDER_BOX.width, bottom: rect.height }];
+    const base = fitScale(positions, rect.width, rect.height);
+    for (const m of rect.width < 450 ? [0.74, 0.86, 0.62, 1, 0.5] : [0.62, 0.74, 0.86, 1, 0.5]) {
+      const points = items.map(({ id, size }) => {
+        const p = positions.get(id);
+        return { x: rect.width / 2 + base * m * p.x, y: rect.height / 2 + base * m * p.y, r: size / 2 };
+      });
+      const placed = placeLabels(points, label, area, order);
+      if (placed) return { points, placed };
+    }
+    // 칸 배치: 한 줄에 레이블 폭만큼씩, 레이블은 점 아래. 5개면 데스크톱·모바일 폭에서 두세 줄로 들어간다.
+    // shortcut: 영역이 약 230px보다 좁으면 칸 배치도 겹칠 수 있다, 그런 폭을 지원하게 되면 캔버스 높이를 늘린다.
+    const cols = Math.max(1, Math.floor((rect.width - 16) / (label.width + 12)));
+    const rowH = (rect.height - ORDER_BOX.height) / Math.ceil(items.length / cols);
+    const points = items.map(({ size }, i) => ({ x: (rect.width / cols) * (i % cols + 0.5),
+      y: rowH * Math.floor(i / cols) + size / 2 + 8, r: size / 2 }));
+    return { points, placed: placeLabels(points, label, area, order) ?? points.map(() => ({ side: "below" })) };
+  }
   function draw() {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const scale = fitScale(positions, rect.width, rect.height) * (rect.width < 450 ? 0.74 : 0.62);
+    const label = { ...LABEL, width: rect.width < 450 ? 100 : 112 };
+    const { points, placed } = arrange(rect, label);
     const screen = new Map();
-    for (const { id, link, item } of items) {
-      const point = positions.get(id);
-      const x = rect.width / 2 + scale * point.x;
-      const y = rect.height / 2 + scale * point.y;
+    items.forEach(({ id, link, item, caption }, i) => {
+      const { x, y } = points[i];
       screen.set(id, { x, y });
       item.style.left = `${x.toFixed(1)}px`;
       item.style.top = `${y.toFixed(1)}px`;
+      caption.dataset.side = placed[i].side;
+      caption.style.width = `${label.width}px`;
       link.style.setProperty("--node-position", `${Math.round(Math.max(0, Math.min(1, x / rect.width)) * 100)}%`);
-    }
+    });
     for (const { source, target, line } of lineEls) {
       const from = screen.get(source), to = screen.get(target);
       for (const [key, value] of [["x1", from.x], ["y1", from.y], ["x2", to.x], ["y2", to.y]]) line.setAttribute(key, value.toFixed(1));
@@ -156,11 +193,24 @@ function noteList(notes, linkData, token) {
   return { section, start };
 }
 
+// 히어로 제목 = 관심사 이름. 프로필을 못 읽으면(null) 일반 제목, 관심사가 없으면 설정을 권한다.
+function heroTitle(profile) {
+  if (!profile) return [el("h1", { textContent: "학습 가이드" })];
+  const names = profile.interests.map((i) => i.name);
+  if (!names.length) return [el("h1", { textContent: "관심사를 정해 주세요" }),
+    el("a", { className: "guide-goal-control guide-interest-control", href: "#/settings", textContent: "관심사 설정하기 ↗" })];
+  const full = names.join(" · ");
+  return [el("h1", { title: full, textContent: names.length > HERO_INTERESTS
+    ? `${names.slice(0, HERO_INTERESTS).join(" · ")} 외 ${names.length - HERO_INTERESTS}` : full })];
+}
+
 export async function renderGuide(token) {
   const statusRequest = api("/api/study/status");
   const linksRequest = api("/api/graph/links").then(validLinks).catch(() => null);
+  const profileRequest = api("/api/study/profile").catch(() => null);
   const data = await statusRequest;
   const linkData = await linksRequest;
+  const profile = await profileRequest;
   if (!isCurrent(token)) return;
   const graph = noteList(data.notes, linkData, token);
   const direction = el("section", { className: "guide-section guide-direction" },
@@ -170,20 +220,19 @@ export async function renderGuide(token) {
     el("div", { className: "guide-overview" },
       el("div", { className: "guide-hero" },
         el("p", { className: "guide-eyebrow", textContent: "STUDY GUIDE / YOUR NOTES" }),
-        el("h1", { textContent: "어디부터 다시 볼까요?" }),
+        ...heroTitle(profile),
         goalControl(data.goal)),
       statusOverview(data.notes),
       graph.section,
       nextStudy(data.notes)),
-    direction,
-    el("details", { className: "guide-section guide-ask-details" },
-      el("summary", { textContent: "내 노트에 질문하기" }), askForm())));
+    direction));
   graph.start();
   await loadDirection(direction);
 }
 
+let quizInstance = 0;
 export function showQuiz(box, quiz, onJudged, onConflict, opts = {}) {
-  const id = `guide-answer-${quiz.post.id}-${quiz.section?.index ?? 0}`;
+  const id = `guide-answer-${quiz.post.id}-${quiz.section?.index ?? 0}-${++quizInstance}`;
   const answer = el("textarea", { id, name: "answer", required: true, maxLength: 5000, rows: 4 });
   const submit = el("button", { type: "submit", className: "editor-save", textContent: "답 제출" });
   const status = el("p", { className: "error", role: "alert" });
@@ -265,15 +314,54 @@ export function showQuizSession(box, session, onJudged, onConflict, opts = {}) {
   answers[0].focus();
 }
 
-// 관심사 기준 전체 방향: 서버가 결정적으로 매칭(태그 일치·제목 포함)한 관심사별 커버리지·확인 상태·복습 추천과,
-// 노트 밖 AI 새 주제(링크 없는 평문)를 다른 영역에 둔다. 실패해도 그래프는 그대로다.
+// 관심사별 학습 방향: 관심사마다 카드 하나. 매칭(직접 일치 → embedding 유사 일치 → 없음)은 서버가 정하고,
+// 화면은 용어 칩·다음에 볼 노트·접힌 매칭 노트와, 카드 안 따로 구분한 AI 제안(링크 없는 평문)으로 나눠 보인다. 실패해도 그래프는 그대로다.
 const MATCH_BY = { tag: "태그 일치", title: "제목 포함" };
-const reason = (n) => n.match.map((m) => `${MATCH_BY[m.by]}: ${m.term}`).join(", ");
-const conceptItem = (n) => el("li", {},
-  el("a", { href: conceptHref(n.id), textContent: n.title }),
-  el("span", { className: "guide-status", textContent: STATUS[n.status] }),
-  n.updated_after_check ? el("span", { className: "guide-edited", textContent: EDITED }) : null,
-  el("span", { className: "meta interest-match", textContent: reason(n) }));
+const TERM = { direct: ["●", "직접 일치"], similar: ["◐", "유사 일치"], none: ["○", "노트 없음"] };
+const reason = (n) => n.match.map((m) => (m.by === "similar" ? `유사 일치: ${m.term} ≈ ${m.matched}` : `${MATCH_BY[m.by]}: ${m.term}`)).join(", ");
+const srOnly = (text) => el("span", { className: "sr-only", textContent: text });
+const hidden = (node) => { node.setAttribute("aria-hidden", "true"); return node; };
+const noteRow = (n, extra = null) => el("li", {}, n.score == null ? null : tempMark(n.score),
+  el("a", { href: conceptHref(n.id), title: n.title, textContent: n.title }), srOnly(`, ${STATUS[n.status]}${n.score == null ? "" : ", 학습 점수"}`),
+  n.score == null ? null : el("span", { className: "guide-note-score", textContent: scoreText(n.score) }),
+  n.updated_after_check ? el("span", { className: "guide-edited", textContent: EDITED }) : null, extra);
+
+function termChip(interest, term) {
+  const hits = interest.notes.flatMap((n) => n.match.filter((m) => m.term === term));
+  const similar = [...new Set(hits.filter((m) => m.by === "similar").map((m) => m.matched))];
+  const state = interest.uncovered_terms.includes(term) ? "none" : hits.some((m) => m.by !== "similar") ? "direct" : "similar";
+  const [glyph, name] = TERM[state];
+  const words = similar.join(", ");
+  return el("li", { className: `guide-term is-${state}`, title: state === "similar" ? `유사: ${words}` : name },
+    hidden(el("span", { className: "guide-term-mark", textContent: glyph })), term,
+    srOnly(state === "similar" ? `, ${name}: ${words}` : `, ${name}`));
+}
+
+function interestCard(i, topics) {
+  // 관심사 노트 학습 점수 평균(온도). 매칭 노트가 없으면 평균을 만들지 않는다.
+  const scored = i.notes.filter((n) => n.score != null);
+  const avg = scored.length ? average(scored) : null;
+  const counts = el("span", { className: "interest-card-status" }, ...(avg === null ? [] : [tempMark(avg), `평균 ${scoreText(avg)}`]));
+  counts.setAttribute("role", "img");
+  counts.setAttribute("aria-label", avg === null ? "매칭 노트 없음, 평균 없음" : `노트 ${scored.length}개 학습 점수 평균 ${scoreText(avg)}`);
+  const terms = el("ul", { className: "guide-terms" }, ...i.terms.map((t) => termChip(i, t)));
+  terms.setAttribute("aria-label", `${i.name} 용어`);
+  return el("article", { className: "interest-card" },
+    el("div", { className: "interest-card-head" },
+      el("h3", { textContent: i.name }), el("span", { className: "meta", textContent: `노트 ${i.notes.length}개` }), counts),
+    terms,
+    el("div", { className: "interest-next" }, label("다음에 볼 노트"),
+      i.review.length ? el("ol", { className: "interest-note-list" }, ...i.review.map((n) => noteRow(n)))
+        : el("p", { className: "meta", textContent: "매칭된 노트 없음" })),
+    // AI 제안은 노트 밖 주제라 링크를 붙이지 않고, 이유는 펼침(details)과 툴팁으로만 보인다.
+    topics.length ? el("div", { className: "interest-card-ai" }, label("AI 제안 · 노트 내용 아님"),
+      el("div", { className: "guide-ai-topics" }, ...topics.map((t) => el("details", { className: "guide-ai-topic" },
+        el("summary", { title: t.reason, textContent: t.topic }), el("p", { textContent: t.reason }))))) : null,
+    i.notes.length ? el("details", { className: "interest-matched-details" },
+      el("summary", { textContent: `매칭된 노트 ${i.notes.length}개` }),
+      el("ul", { className: "interest-matched" }, ...i.notes.map((n) =>
+        noteRow(n, el("span", { className: "meta interest-match", textContent: reason(n) }))))) : null);
+}
 
 async function loadDirection(box) {
   const loading = el("p", { className: "meta", textContent: "관심사별 방향을 정리하는 중입니다…" });
@@ -287,74 +375,14 @@ async function loadDirection(box) {
   }
   if (!data.interests.length) {
     loading.replaceWith(el("p", { className: "meta" }, settingsLink("학습 설정에서 관심사를 직접 작성하세요"),
-      ". 관심사마다 노트 커버리지·확인 상태·복습 추천을 나눠 보여 줍니다."));
+      ". 관심사마다 노트·확인 상태·다음에 볼 노트를 카드로 보여 줍니다."));
     return;
   }
-  const groups = data.interests.map((i) => {
-    const c = i.status_counts;
-    return el("div", { className: "interest-group" },
-      el("h3", { textContent: i.name }),
-      el("p", { className: "interest-coverage" }, label("노트 커버리지"), `노트 ${i.notes.length}개`,
-        ...(i.uncovered_terms.length
-          ? [" · 노트 없는 용어: ", ...i.uncovered_terms.map((t) => el("span", { className: "tag", textContent: t }))] : [])),
-      el("p", { className: "interest-status" }, label("확인 상태 · 마지막 퀴즈 질문 1개의 AI 판단"),
-        `${STATUS.review} ${c.review} · ${STATUS.unchecked} ${c.unchecked} · ${STATUS.checked} ${c.checked}`),
-      el("div", { className: "interest-review" }, label("복습 추천 (다시 볼 것 → 미확인)"),
-        i.review.length ? el("ul", { className: "direction-basis" }, ...i.review.map(conceptItem))
-          : el("p", { className: "meta", textContent: "복습 추천 없음" })),
-      i.notes.length ? el("details", {}, el("summary", { textContent: `매칭된 노트 ${i.notes.length}개` }),
-        el("ul", { className: "direction-basis" }, ...i.notes.map(conceptItem))) : null);
-  });
-  loading.replaceWith(el("div", { className: "interest-groups" }, ...groups));
-  box.append(
-    el("p", { className: "meta", textContent: `관심사 밖 노트 ${data.unmatched_count}개. 매칭은 제목·태그 문자열 기준이라 ‘노트 없음’은 이 기준으로 찾지 못했다는 뜻이지 이해 정도를 판정한 것이 아닙니다.` }),
-    el("div", { className: "guide-direction-ai" }, label(AI_LABEL),
-      el("p", { className: "meta", textContent: "관심사 사이 균형을 보고 노트 밖에서 더 공부할 주제입니다. 노트 근거가 아닙니다." }),
-      data.new_topics.length
-        ? el("ul", {}, ...data.new_topics.map((t) =>
-          el("li", {}, el("span", { className: "tag", textContent: t.interest }), ` ${t.topic} — ${t.reason}`)))
-        : el("p", { className: "meta", role: "status", textContent: data.topics_error || "AI 새 주제 제안이 없습니다." })));
-}
-
-function askForm() {
-  const result = el("section", { className: "assistant-result guide-ask-result" });
-  const submit = el("button", { type: "submit", className: "editor-save", textContent: "질문하기" });
-  const form = el("form", { className: "editor-form assistant-form guide-ask" },
-    el("label", { htmlFor: "guide-question", textContent: "노트 내용·학습 상태 질문" }),
-    el("textarea", { id: "guide-question", name: "question", required: true, maxLength: 1000, rows: 3 }),
-    submit);
-  let busy = false;
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (busy) return;
-    busy = true;
-    submit.disabled = true;
-    result.replaceChildren(el("p", { className: "meta", textContent: "노트에서 근거를 찾는 중입니다…" }));
-    try {
-      const data = await api("/api/study/ask", { method: "POST", body: JSON.stringify(formValues(form)) });
-      result.replaceChildren(...answerView(data));
-      await renderMath(result);
-    } catch (err) {
-      result.replaceChildren(alert(err.message));
-    } finally {
-      busy = false;
-      submit.disabled = false;
-    }
-  });
-  return el("div", {}, form, result);
-}
-
-function answerView(data) {
-  const answer = data.grounded
-    ? [el("div", { className: "assistant-answer" }, label("노트 근거 답변"), markdownBlock(data.answer_html)),
-      el("h2", { textContent: "참고 글" }),
-      el("ul", { className: "assistant-sources" }, ...data.sources.map((s) =>
-        el("li", {}, noteLink(s.id, s.title),
-          s.status ? el("span", { className: "guide-status", textContent: STATUS[s.status] }) : null)))]
-    : [el("div", { className: "assistant-ungrounded", role: "status" }, label("근거 부족"), markdownBlock(data.answer_html))];
-  // AI 제안은 노트 출처가 아니므로 링크를 붙이지 않는다.
-  const suggestion = el("section", { className: "guide-suggestion" }, label("AI 제안 기준 · 노트 내용 아님"),
-    data.goal_suggestion_html ? markdownBlock(data.goal_suggestion_html)
-      : el("p", { className: "meta", textContent: data.suggestion_error || "AI 제안이 없습니다." }));
-  return [...answer, suggestion];
+  loading.replaceWith(el("div", { className: "interest-cards" },
+    ...data.interests.map((i) => interestCard(i, data.new_topics.filter((t) => t.interest === i.name)))));
+  for (const message of [data.similar_error, data.topics_error]) {
+    if (message) box.append(el("p", { className: "meta guide-direction-status", role: "status", textContent: message }));
+  }
+  box.append(el("p", { className: "meta guide-direction-note", textContent:
+    `● 직접 일치(태그·제목) · ◐ 유사 일치(AI embedding, 태그·제목) · ○ 노트 없음(두 기준 모두 못 찾음, 이해 판정 아님) · 점 색은 학습 점수 온도(낮음 붉음 → 높음 푸름, 실제 온도 아님) · 관심사 밖 노트 ${data.unmatched_count}개` }));
 }

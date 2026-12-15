@@ -10,7 +10,7 @@ JS = BOARD / "static" / "js"
 API_MODULES = ["posts_api.py", "uploads_api.py", "rag_api.py", "graph_api.py", "study_api.py"]
 LOWER_MODULES = ["posts_store.py", "posts_validation.py", "rendering.py", "image_store.py",
                  "rag_documents.py", "rag_index.py", "rag_answer.py", "graph_links.py",
-                 "study.py", "study_store.py"]
+                 "study.py", "study_store.py", "term_vectors.py", "sections.py"]
 
 
 def imported_modules(path):
@@ -59,7 +59,7 @@ def test_rendering_and_validation_do_not_touch_storage():
 # --- 프런트엔드 ---
 
 JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js", "math.js",
-              "assistant.js", "graph_layout.js", "guide.js", "settings.js", "concept.js"]
+              "assistant.js", "graph_layout.js", "guide.js", "settings.js", "concept.js", "ask.js"]
 
 
 def js_imports(name):

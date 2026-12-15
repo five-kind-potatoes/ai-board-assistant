@@ -1,15 +1,16 @@
-// 개념 상세(#/assistant/concepts/{id}): 노트 하나 = 개념 하나(잠정 가정). 2차 배치(docs/CONCEPT_DETAIL_PLAN.md):
-// 왼쪽 타이틀 → 퀴즈 상태(구간 점수·새 퀴즈·노트 보기) → 질문별 확인 기록(한 열, 질문당 카드, 카드 안 재응답 상자),
-// 오른쪽 이해도 요약(구간 칸 띠·툴팁) → 관련 노트 그래프(현재 노드 + 직접 연결) → 함께 알면 좋은 개념(AI 칩, 버튼 요청).
-// DOM 순서가 작은 화면 한 열 순서이고, 넓은 화면은 CSS 격자 영역으로 2열에 놓는다(3차 수정).
-// 퀴즈·재응답 제출은 모두 기존 /api/study/checks로 보내 새 기록을 추가한다.
+// 개념 상세(#/assistant/concepts/{id}): 노트 하나 = 개념 하나(잠정 가정). 2026-12-15 사용자 시안(docs/CONCEPT_DETAIL_PLAN.md 시안 개편):
+// 위 타이틀·태그 → 왼쪽 구간 리스트(구간마다 블록: 최근 판단·기록 수) → 오른쪽 이해도 점수(노트 보기) → 관련 노트 그래프.
+// 함께 알면 좋은 개념(AI 추천)은 개념 상세에서 뺐다. 향후 노트 내부로 옮긴다(docs/CONCEPT_DETAIL_PLAN.md TODO).
+// 구간 블록을 누르면 오른쪽 열을 덮는 비모달 구간 상세창(작은 화면은 하단 시트)에서 그 구간의 질문별 기록·같은 질문 다시 답하기·
+// 노트의 그 위치로 이동·이 구간 새 퀴즈(POST /api/study/quiz {section_index})를 한다. 제출은 모두 기존 /api/study/checks로 새 기록을 추가한다.
 import { api } from "./api.js";
 import { app, el, tags } from "./dom.js";
-import { EDITED, STATUS, VERDICT, alert, conceptHref, settingsLink, showQuiz, showQuizSession } from "./guide.js";
+import { EDITED, STATUS, VERDICT, alert, conceptHref, scoreText, settingsLink, showQuiz } from "./guide.js";
 import { markdownBlock } from "./posts.js";
 import { isCurrent, rememberNoteHeading } from "./view.js";
 
-const NEW_QUIZ = "새 퀴즈 받기";
+const NEW_QUIZ = "이 구간 새 퀴즈 받기";
+const LEGACY = "legacy"; // 구간 번호 없는 이전 방식 기록 묶음
 const SVG_NS = "http://www.w3.org/2000/svg";
 // 색 없이도 구분되도록 판단마다 다른 모양 글리프를 붙인다(글자 레이블은 항상 함께 보인다).
 const ORDER = ["understood", "partial", "not_yet"];
@@ -20,22 +21,180 @@ const RETRY_OFF = {
 };
 
 const hidden = (node) => { node.setAttribute("aria-hidden", "true"); return node; };
+const sectionOf = (q) => (q.section ? q.section.index : LEGACY);
 
 export async function renderConcept(id, token) {
   const url = `/api/study/concepts/${encodeURIComponent(id)}`;
   let data = await api(url);
   if (!isCurrent(token)) return;
   const score = el("div", { className: "concept-score-box" });
-  const understanding = el("section", { className: "guide-section concept-understanding" });
-  const evidence = el("section", { className: "guide-section concept-evidence" });
   const related = el("section", { className: "guide-section concept-related" });
-  const side = el("div", { className: "concept-side" }, related, aiTopics(url));
-  // 카드 안 재응답 상자(11차): 질문 키별로 보존해 다른 제출의 재조회로 카드를 다시 그려도 입력 중인 답이 남는다.
+  const notices = el("div", { className: "concept-notices" });
+  const side = el("div", { className: "concept-side" },
+    el("section", { className: "guide-section concept-summary" },
+      el("h2", { textContent: "이해도 점수" }), score, notices,
+      el("div", { className: "concept-action-row" },
+        el("a", { href: `#/posts/${encodeURIComponent(data.concept.id)}`, textContent: "노트 보기" }))),
+    related);
+  const list = el("ol", { className: "concept-section-list" });
+  // 스크롤 힌트: 위·아래에 가려진 구간이 있을 때만 그쪽 가장자리를 흐린다(CSS 마스크, 데스크톱 목록에서만 보임). 1px 미만은 끝으로 본다.
+  const fade = () => {
+    const below = list.scrollHeight - list.clientHeight - list.scrollTop;
+    list.dataset.fade = [list.scrollTop >= 1 ? "top" : "", below >= 1 ? "bottom" : ""].filter(Boolean).join(" ");
+  };
+  list.addEventListener("scroll", fade, { passive: true });
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => (isCurrent(token) ? fade() : observer.disconnect()));
+    observer.observe(list);
+  }
+  // 카드 안 재응답 상자: 질문 키별로 보존해 재조회로 카드를 다시 그려도 입력 중인 답이 남는다.
   const retryBoxes = new Map();
   const retryButtons = new Map();
   const cards = { retry: (c, slot) => retry(c, slot), boxes: retryBoxes, buttons: retryButtons };
+
+  // 구간 상세창: 넓은 화면은 오른쪽 열을 덮고 작은 화면은 하단 시트. 오른쪽 열만 덮으므로 비모달(포커스 가두기·배경 차단 없음).
+  const panelTitle = el("h2", { id: "concept-section-title" });
+  const close = el("button", { type: "button", className: "concept-quiz-close", textContent: "×" });
+  close.setAttribute("aria-label", "구간 상세 닫기");
+  const stateLine = el("p", { className: "concept-section-state" });
+  const open = el("button", { type: "button", className: "editor-save concept-quiz-open", textContent: NEW_QUIZ });
+  const noteLink = el("a", { className: "concept-section-note", textContent: "노트에서 이 구간 보기" });
+  const actions = el("div", { className: "concept-action-row" }, open, noteLink);
+  const quizBox = el("div", { className: "concept-section-quiz" });
+  const evidence = el("section", { className: "concept-evidence" });
+  const panel = el("section", { className: "concept-quiz-panel concept-section-panel", id: "concept-section-panel", hidden: true, tabIndex: -1 },
+    el("div", { className: "concept-quiz-panel-head" }, panelTitle, close),
+    el("div", { className: "concept-quiz-body" }, stateLine, actions, quizBox, evidence));
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-labelledby", panelTitle.id);
+  let current = null; // 열린 구간 번호 또는 LEGACY
+  let quizzes = 0; // 퀴즈 요청 세대: 창을 닫거나 구간을 바꾸면 만드는 중이던 응답을 버린다
+  let busy = false;
+  const blocks = new Map();
+  const rows = new Map();
+  let visibleKeys = [];
+
+  const quizReady = () => Boolean(data.goal && data.concept.quiz_available);
+  function drawPanel() {
+    if (current === null) return;
+    const s = current === LEGACY ? null : data.sections.find((x) => x.index === current);
+    const mine = data.questions.filter((q) => sectionOf(q) === current);
+    panelTitle.textContent = s ? `구간 ${s.index + 1} · ${s.title}` : current === LEGACY ? "구간 정보 없는 이전 기록"
+      : `현재 노트에 없는 이전 구간 ${current + 1} · ${mine[0]?.section?.title ?? ""}`;
+    stateLine.replaceChildren(...(s ? [s.verdict ? verdictBadge(s.verdict) : unchecked(), ` ${countText(mine)}`]
+      : current === LEGACY ? ["구간을 나누기 전 방식의 기록입니다. 노트 전체를 근거로 판단했습니다."]
+        : ["지금 노트에는 이 구간이 없습니다. 노트가 바뀌었을 수 있습니다."]));
+    if (s) {
+      if (!actions.children.length) actions.append(open, noteLink);
+      noteLink.href = `#/posts/${encodeURIComponent(data.concept.id)}`;
+      if (!busy) open.disabled = !quizReady();
+    } else if (actions.children.length) actions.replaceChildren(); // 이전 기록에는 구간 퀴즈·위치가 없다
+    drawEvidence(evidence, mine, cards, s ? "이 구간의 확인 기록이 없습니다." : "기록이 없습니다.");
+  }
+  noteLink.addEventListener("click", () => rememberNoteHeading(data.concept.id,
+    data.sections.find((x) => x.index === current)?.heading ?? null));
+
+  function openSection(key) {
+    if (current === key && !panel.hidden) { panel.focus(); return; }
+    quizzes += 1; // 다른 구간으로 바꾸면 진행 중 새 퀴즈(입력 포함)를 버린다
+    busy = false;
+    current = key;
+    quizBox.replaceChildren();
+    open.textContent = NEW_QUIZ;
+    panel.hidden = false;
+    side.inert = true;
+    drawPanel();
+    drawSections();
+    panel.focus();
+  }
+  function closePanel() {
+    const key = current;
+    quizzes += 1;
+    busy = false;
+    current = null;
+    panel.hidden = true;
+    side.inert = false;
+    quizBox.replaceChildren();
+    drawSections();
+    blocks.get(key)?.focus();
+  }
+  close.addEventListener("click", closePanel);
+  panel.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    closePanel();
+  });
+  const layout = el("div", { className: "concept-layout" });
+  layout.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || panel.hidden || !isCurrent(token)) return;
+    e.preventDefault();
+    closePanel();
+  });
+
+  // 구간 리스트: 구간마다 블록 하나(번호·제목·최근 판단·기록 수). 구간 번호 없는 이전 기록은 마지막에 따로 묶는다.
+  function drawSections() {
+    const block = (key, cls, ...children) => {
+      let b = blocks.get(key);
+      if (!b) {
+        b = el("button", { type: "button" });
+        b.dataset.section = String(key);
+        b.setAttribute("aria-controls", panel.id);
+        b.addEventListener("click", () => openSection(key));
+        blocks.set(key, b);
+        rows.set(key, el("li", {}, b));
+      }
+      b.className = `concept-section-block ${cls}`;
+      b.setAttribute("aria-expanded", String(current === key && !panel.hidden));
+      b.replaceChildren(...children); // 버튼 자체는 붙인 채 내용만 갱신한다
+      return rows.get(key);
+    };
+    const legacy = data.questions.filter((q) => sectionOf(q) === LEGACY);
+    const currentIndexes = new Set(data.sections.map((s) => s.index));
+    const previous = [...new Set(data.questions.map(sectionOf).filter((index) => index !== LEGACY && !currentIndexes.has(index)))].sort((a, b) => a - b);
+    const nextKeys = [...data.sections.map((s) => s.index), ...previous, ...(legacy.length ? [LEGACY] : [])];
+    const nextRows = [...data.sections.map((s) => {
+      const mine = data.questions.filter((q) => sectionOf(q) === s.index);
+      return block(s.index, `verdict-${s.verdict ?? "unchecked"}`,
+        el("span", { className: "concept-section-index", textContent: String(s.index + 1) }),
+        el("span", { className: "concept-section-name", textContent: s.title, title: s.title }),
+        s.verdict ? verdictBadge(s.verdict) : unchecked(),
+        el("span", { className: "concept-section-score", textContent: scoreText(s.score) }),
+        el("span", { className: "concept-section-count", textContent: countText(mine) }));
+    }), ...previous.map((index) => {
+      const mine = data.questions.filter((q) => sectionOf(q) === index);
+      const title = mine[0].section.title;
+      return block(index, "is-previous",
+        el("span", { className: "concept-section-index", textContent: String(index + 1) }),
+        el("span", { className: "concept-section-name", textContent: `현재 노트에 없는 이전 구간 · ${title}`, title }),
+        el("span", { className: "concept-section-count", textContent: countText(mine) }));
+    }), ...(legacy.length ? [block(LEGACY, "is-legacy",
+      el("span", { className: "concept-section-name", textContent: "구간 정보 없는 이전 기록" }),
+      el("span", { className: "concept-section-count", textContent: `${legacy.length}개` }))] : [])];
+    if (nextKeys.length !== visibleKeys.length || nextKeys.some((key, i) => key !== visibleKeys[i])) {
+      list.replaceChildren(...nextRows);
+      visibleKeys = nextKeys;
+      fade(); // 구간 수가 바뀌면 목록 상자 크기는 그대로여도 넘침이 달라진다
+    }
+  }
+
+  const within = (node, parent) => { for (let n = node; n; n = n.parentElement) if (n === parent) return true; return false; };
   const drawAll = () => {
-    drawScore(score, data); drawUnderstanding(understanding, data); drawEvidence(evidence, data, cards); drawRelated(related, data);
+    const focused = document.activeElement;
+    const section = within(focused, list) ? focused.dataset?.section : null;
+    const retryKey = [...retryButtons].find(([, button]) => button === focused)?.[0];
+    const selected = (focused?.tagName === "TEXTAREA" || focused?.tag === "textarea")
+      ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
+    const context = current;
+    drawScore(score, data); drawSections(); drawPanel(); drawRelated(related, data);
+    const target = section != null ? blocks.get(section === LEGACY ? LEGACY : Number(section))
+      : retryKey != null ? retryButtons.get(retryKey) : focused;
+    // 재배치로 떨어진 입력만 복원한다. 사용자가 이미 다른 곳으로 옮겼거나 화면/구간이 바뀌었으면 건드리지 않는다.
+    if (isCurrent(token) && current === context && target && within(target, app)
+      && (document.activeElement === focused || document.activeElement === document.body)
+      && ((section != null || retryKey != null || within(focused, panel)) && document.activeElement !== target)) {
+      target.focus();
+      if (selected && target === focused) target.setSelectionRange(...selected);
+    }
   };
 
   // 판단 뒤 이 화면 데이터를 다시 불러 근거·상태를 갱신한다. 나중에 시작한 재조회만 반영해 늦은 응답·실패가 새 근거를 덮지 않게 한다.
@@ -56,26 +215,41 @@ export async function renderConcept(id, token) {
     }
   }
 
-  const open = el("button", { type: "button", className: "editor-save concept-quiz-open", textContent: NEW_QUIZ });
-  let busy = false;
   // 제목·태그·목적·퀴즈 가능 여부는 응답마다 다시 그린다(다른 탭에서 목적·노트가 바뀔 수 있다). 퀴즈 상자·답은 건드리지 않는다.
   const head = el("div", { className: "concept-head" });
-  const notices = el("div", { className: "concept-head" });
   function drawContext() {
     const { goal, concept } = data;
-    head.replaceChildren(
-      el("h1", { textContent: concept.title }),
-      tags(concept.tags));
+    head.replaceChildren(el("h1", { textContent: concept.title, title: concept.title }),
+      el("div", { className: "concept-tags" }, tags(concept.tags)));
     notices.replaceChildren(...[
       goal ? null : el("p", { className: "meta" }, "퀴즈를 받으려면 ", settingsLink("설정에서 학습 목적을 고르세요"), "."),
     ].filter(Boolean));
-    if (!busy) open.disabled = !goal || !concept.quiz_available;
+    if (!busy) open.disabled = !quizReady();
   }
   drawContext();
-  const judgedIn = (box) => async (verdict, at) => {
-    if (!(await reload(verdict, at))) box.append(alert("근거를 갱신하지 못했습니다. 다시 들어오면 최신 기록이 보입니다."));
-  };
   const onConflict = () => { open.textContent = "퀴즈 다시 받기"; };
+
+  open.addEventListener("click", async () => {
+    if (busy || current === null || current === LEGACY) return;
+    busy = true;
+    const mine = ++quizzes;
+    const index = current;
+    // 버튼을 비활성화하면 키보드 포커스가 body로 빠지므로 busy 플래그로만 중복 요청을 막는다.
+    quizBox.replaceChildren(el("p", { className: "meta", role: "status", textContent: "이 구간에서 퀴즈를 만드는 중입니다…" }));
+    try {
+      const quiz = await api("/api/study/quiz", { method: "POST", body: JSON.stringify({ post_id: data.concept.id, section_index: index }) });
+      if (mine !== quizzes) return;
+      open.textContent = NEW_QUIZ;
+      const [q] = quiz.questions;
+      showQuiz(quizBox, { ...q, post: quiz.post }, async (verdict, at) => {
+        if (!(await reload(verdict, at))) quizBox.append(alert("근거를 갱신하지 못했습니다. 다시 들어오면 최신 기록이 보입니다."));
+      }, onConflict, { compact: true }); // 첫 답 입력으로 포커스
+    } catch (err) {
+      if (mine === quizzes) quizBox.replaceChildren(alert(err.message));
+    } finally {
+      if (mine === quizzes) busy = false;
+    }
+  });
 
   // 기록의 같은 질문에 다시 답하기: 그 카드 안 상자에서 서버가 기록 ID로 새로 발급한 확인값으로 답한다.
   // 발급 실패·409 안내도 그 상자에 둔다. 판단 뒤 재조회가 되면 상자를 닫고 같은 질문 카드의 버튼으로 포커스를 돌린다.
@@ -104,142 +278,38 @@ export async function renderConcept(id, token) {
       if (retryBoxes.get(key) === box) body.replaceChildren(alert(err.message));
     }
   }
+
   drawAll();
-
-  // 새 퀴즈 패널(7차): 넓은 화면은 오른쪽 열 위, 작은 화면은 하단 시트. 오른쪽 열만 덮으므로 비모달(포커스 가두기·배경 차단 없음).
-  // 닫으면 진행 중 새 퀴즈(입력한 답 포함)를 버리고, 만드는 중이던 요청의 늦은 응답은 무시한다.
-  const panelBody = el("div", { className: "concept-quiz-body" });
-  const close = el("button", { type: "button", className: "concept-quiz-close", textContent: "×" });
-  close.setAttribute("aria-label", "새 퀴즈 닫기");
-  const panel = el("section", { className: "concept-quiz-panel", id: "concept-quiz-panel", hidden: true, tabIndex: -1 },
-    el("div", { className: "concept-quiz-panel-head" }, el("h2", { id: "concept-quiz-title", textContent: "새 퀴즈" }), close),
-    panelBody);
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-labelledby", "concept-quiz-title");
-  open.setAttribute("aria-controls", panel.id);
-  open.setAttribute("aria-expanded", "false");
-  let sessions = 0;
-  function closePanel() {
-    sessions += 1; // 만드는 중이던 요청을 버린다
-    busy = false;
-    panel.hidden = true;
-    panelBody.replaceChildren();
-    open.setAttribute("aria-expanded", "false");
-    open.disabled = !data.goal || !data.concept.quiz_available;
-    open.focus();
-  }
-  close.addEventListener("click", closePanel);
-  panel.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    closePanel();
-  });
-
-  open.addEventListener("click", async () => {
-    if (busy) return;
-    busy = true;
-    const mine = ++sessions;
-    panel.hidden = false;
-    open.setAttribute("aria-expanded", "true");
-    panelBody.replaceChildren(el("p", { className: "meta", role: "status", textContent: "노트에서 퀴즈를 만드는 중입니다…" }));
-    panel.focus(); // 버튼을 비활성화하기 전에 옮겨 포커스가 body로 빠지지 않게 한다
-    open.disabled = true;
-    try {
-      const quiz = await api("/api/study/quiz", { method: "POST", body: JSON.stringify({ post_id: data.concept.id }) });
-      if (mine !== sessions) return;
-      open.textContent = NEW_QUIZ;
-      showQuizSession(panelBody, quiz, judgedIn(panelBody), onConflict, { compact: true }); // 첫 답 입력으로 포커스
-    } catch (err) {
-      if (mine === sessions) panelBody.replaceChildren(alert(err.message));
-    } finally {
-      if (mine === sessions) {
-        busy = false;
-        open.disabled = !data.goal || !data.concept.quiz_available;
-      }
-    }
-  });
-
-  app.replaceChildren(el("div", { className: "concept-layout" },
+  layout.append(
     el("div", { className: "concept-title" },
       el("p", { className: "meta" }, el("a", { href: "#/assistant", textContent: "학습 가이드로" })),
       head),
-    el("section", { className: "guide-section concept-summary" },
-      el("h2", { textContent: "퀴즈 상태" }),
-      score,
-      notices,
-      el("div", { className: "concept-action-row" }, open,
-        el("a", { href: `#/posts/${encodeURIComponent(data.concept.id)}`, textContent: "노트 보기" }))),
-    panel,
-    understanding,
-    evidence,
-    side));
-  // 넓은 화면에서 오른쪽 열(이해도 요약 + 관련 노트·AI)을 함께 고정하도록 이해도 요약 높이를 CSS에 알린다.
-  if (typeof ResizeObserver !== "undefined") {
-    const layout = app.children[0];
-    const observer = new ResizeObserver(() => {
-      if (!isCurrent(token)) { observer.disconnect(); return; }
-      layout.style.setProperty("--concept-understanding-h", `${understanding.offsetHeight}px`);
-    });
-    observer.observe(understanding);
-  }
+    el("section", { className: "guide-section concept-sections" },
+      el("h2", { textContent: "구간 리스트" }),
+      list),
+    side,
+    panel);
+  app.replaceChildren(layout);
 }
+
+const countText = (qs) => (qs.length ? `질문 ${qs.length}개` : "기록 없음"); // 서버가 질문별 최신 기록 1건만 준다
+const unchecked = () => el("span", { className: "concept-verdict verdict-unchecked" },
+  hidden(el("span", { className: "concept-verdict-mark", textContent: "○" })), "미확인");
 
 const cardKey = (c) => `${c.question}\u0000${c.section?.index ?? ""}`; // 서버의 질문 카드 묶음(질문, 구간)과 같다
 
-// 퀴즈 상태: 현재 노트 버전·목적의 구간별 최근 판단 합 / 확인 구간 수(서버 계산). 확인 구간이 없으면 점수를 만들지 않는다.
+// 학습 점수: 서버가 계산한 노트 점수(구간 점수 평균, 100점)를 정수로 반올림해 보인다. 확인 전 구간도 50점에서 시작한다.
 function drawScore(box, data) {
   const { concept, score, sections } = data;
   const counts = Object.fromEntries(ORDER.map((v) => [v, sections.filter((s) => s.verdict === v).length]));
   box.replaceChildren(
     el("div", { className: "concept-score-head" },
-      el("strong", { className: "concept-score", textContent: score.checked ? `점수 ${score.points} / ${score.checked}` : "아직 확인 전" }),
+      el("strong", { className: "concept-score", textContent: `점수 ${Math.round(score.value)} / 100` }),
       el("span", { className: `guide-status concept-state status-${concept.status}`, textContent: STATUS[concept.status] }),
       concept.updated_after_check ? el("span", { className: "guide-edited", textContent: EDITED }) : null),
     el("p", { className: "concept-score-line" }, `구간 ${score.checked}/${score.total} 확인`,
       ...ORDER.flatMap((v) => [" · ", hidden(el("span", { className: "concept-verdict-mark", textContent: VERDICT_MARK[v] })),
         `${VERDICT[v]} ${counts[v]}`])));
-}
-
-// 이해도 요약: 노트 전체 구간을 칸 띠로 보인다(퀴즈 버튼 없음). 미확인 칸은 점선. 칸마다 호버·키보드 포커스 툴팁(구간 제목·판단).
-// 칸은 노트 보기 링크이며, 누르면 그 구간이 속한 헤딩(서버가 준 렌더링 순번, 없으면 맨 위)으로 옮긴다.
-// 11차: 띠는 한 줄 가로 스크롤이라 툴팁은 스크롤 영역 밖 하나의 요소를 칸 위치로 옮겨 보인다(overflow에 잘리지 않게).
-function drawUnderstanding(box, data) {
-  const state = (s) => (s.verdict ? VERDICT[s.verdict] : "미확인");
-  const href = `#/posts/${encodeURIComponent(data.concept.id)}`;
-  const tip = hidden(el("div", { className: "concept-strip-tip", hidden: true }));
-  let current = null;
-  const hide = () => { current = null; tip.hidden = true; };
-  const show = (cell) => {
-    current = cell;
-    tip.textContent = cell.dataset.tip;
-    tip.hidden = false;
-    const area = box.getBoundingClientRect(), at = cell.getBoundingClientRect();
-    const width = tip.offsetWidth || 0;
-    const left = Math.max(0, Math.min(at.left - area.left + at.width / 2 - width / 2, area.width - width));
-    tip.style.left = `${Math.round(left)}px`;
-    tip.style.top = `${Math.round(at.top - area.top + at.height + 6)}px`;
-  };
-  const strip = el("ol", { className: "concept-strip" }, ...data.sections.map((s) => {
-      const cell = el("a", { className: `concept-strip-cell verdict-${s.verdict ?? "unchecked"}`, href },
-        hidden(el("span", { className: "concept-strip-mark", textContent: s.verdict ? VERDICT_MARK[s.verdict] : "" })),
-        hidden(el("span", { className: "concept-strip-index", textContent: String(s.index + 1) })),
-        el("span", { className: "sr-only", textContent: `구간 ${s.index + 1} ${s.title}: ${state(s)}, 노트에서 보기` }));
-      cell.dataset.tip = `${s.index + 1}. ${s.title} · ${state(s)}`;
-      cell.addEventListener("click", () => rememberNoteHeading(data.concept.id, s.heading ?? null));
-      cell.addEventListener("focus", () => { cell.scrollIntoView({ inline: "nearest", block: "nearest" }); show(cell); });
-      cell.addEventListener("blur", hide);
-      cell.addEventListener("mouseenter", () => show(cell));
-      cell.addEventListener("mouseleave", hide);
-      return el("li", {}, cell);
-    }));
-  // 띠가 스크롤되면(포커스한 칸을 보이게 옮길 때 포함) 숨기지 않고 그 칸 위치로 다시 옮긴다. 칸이 띠 밖으로 나가면 숨긴다.
-  strip.addEventListener("scroll", () => {
-    if (!current) return;
-    const area = strip.getBoundingClientRect(), at = current.getBoundingClientRect();
-    if (at.right < area.left || at.left > area.right) hide();
-    else show(current);
-  });
-  box.replaceChildren(el("h2", { textContent: "이해도 요약" }), strip, tip);
 }
 
 function verdictBadge(verdict) {
@@ -259,29 +329,25 @@ function questionCard(c, cards) {
     action.addEventListener("click", () => cards.retry(c, slot));
     cards.buttons.set(key, action);
   }
-  const older = c.attempts ?? [];
   return el("li", { className: `concept-check verdict-${c.verdict}` },
     el("div", { className: "concept-check-head" }, verdictBadge(c.verdict),
       c.section ? el("span", { className: "meta", textContent: `구간 ${c.section.index + 1}/${c.section.total} · ${c.section.title}` }) : null),
     el("p", { className: "guide-question", textContent: c.question }),
     action,
     slot,
-    el("details", {}, el("summary", { textContent: `내 답·피드백${older.length ? ` · 이전 시도 ${older.length}개` : ""}` }),
-      ...attemptBody(c),
-      older.length ? el("ol", { className: "concept-attempts" }, ...older.map((a) =>
-        el("li", {}, verdictBadge(a.verdict), ...attemptBody(a)))) : null));
+    el("details", {}, el("summary", { textContent: "내 답·피드백" }), ...attemptBody(c))); // 같은 질문은 최신 답 하나만(서버가 고쳐 저장)
 }
 
-function drawEvidence(box, data, cards) {
-  const { questions } = data;
+
+function drawEvidence(box, questions, cards, empty) {
   cards.buttons.clear();
   const keys = new Set(questions.map(cardKey));
   for (const key of cards.boxes.keys()) if (!keys.has(key)) cards.boxes.delete(key); // 카드가 사라진 상자(목적 변경 등)는 버린다
   box.replaceChildren(
-    el("h2", { textContent: "질문별 확인 기록" }),
+    el("h3", { textContent: "질문별 확인 기록" }),
     questions.length
       ? el("ol", { className: "concept-checks" }, ...questions.map((c) => questionCard(c, cards)))
-      : el("p", { className: "meta", textContent: "현재 목적의 확인 기록이 없습니다." }));
+      : el("p", { className: "meta", textContent: empty }));
 }
 
 // 관련 노트: 현재 노드를 항상 가운데 두고 홈 그래프의 내용 유사도 연결로 직접 이어진 노트만 둘레에 놓는다. 상태 점은 가이드와 같은 표식.
@@ -325,57 +391,4 @@ function drawRelated(box, data) {
   });
   box.replaceChildren(heading,
     el("div", { className: "concept-graph" }, svg, center, el("ol", { className: "concept-graph-list" }, ...items)));
-}
-
-// AI 추천 칩: 누른 칩이 있는 줄 바로 아래에 전체 폭 행으로 이유를 연다. 칩은 옮기지 않고(포커스 유지) 설명 행만 넣고 뺀다.
-function topicChips(items) {
-  const list = el("div", { className: "concept-topics" });
-  const panel = el("p", { className: "meta concept-topic-detail", id: "concept-topic-detail" });
-  let open = null;
-  const chips = items.map((item) => {
-    const chip = el("button", { type: "button", className: "tag concept-topic", textContent: item.topic, title: item.reason });
-    chip.setAttribute("aria-expanded", "false");
-    chip.setAttribute("aria-controls", panel.id);
-    chip.addEventListener("click", () => {
-      open = open === chip ? null : chip;
-      for (const c of chips) {
-        c.setAttribute("aria-expanded", String(c === open));
-        c.className = `tag concept-topic${c === open ? " is-selected" : ""}`;
-      }
-      panel.textContent = open ? item.reason : "";
-      place();
-    });
-    return chip;
-  });
-  function place() {
-    panel.remove();
-    if (!open) return;
-    const row = chips.filter((c) => c.offsetTop === open.offsetTop).at(-1); // 설명 행을 뺀 상태에서 같은 줄의 마지막 칩
-    row.after(panel);
-  }
-  list.append(...chips);
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (open && list.isConnected) place(); }).observe(list);
-  return list;
-}
-
-// AI 일반 개념 추천: 버튼을 누를 때만 요청한다(잠정 기본값). 결과는 링크 없는 태그 칩이며 이유는 누르거나 호버로 본다.
-function aiTopics(url) {
-  const result = el("div", { className: "concept-ai-result" });
-  const ask = el("button", { type: "button", className: "guide-quiz-open", textContent: "AI 추천 받기" });
-  let busy = false;
-  ask.addEventListener("click", async () => {
-    if (busy) return;
-    busy = true;
-    result.replaceChildren(el("p", { className: "meta", textContent: "AI 추천을 만드는 중입니다…" }));
-    try {
-      const { items } = await api(`${url}/related-topics`, { method: "POST" });
-      result.replaceChildren(items.length ? topicChips(items) // 서버가 이미 노트로 정리된 개념을 거른 결과
-        : el("p", { className: "meta", role: "status", textContent: "새로 추천할 개념이 없습니다. 추천 개념이 이미 노트로 정리되어 있습니다." }));
-    } catch (err) {
-      result.replaceChildren(el("p", { className: "meta", role: "status", textContent: err.message }));
-    } finally {
-      busy = false;
-    }
-  });
-  return el("section", { className: "guide-section concept-ai" }, el("h2", { textContent: "함께 알면 좋은 개념" }), ask, result);
 }

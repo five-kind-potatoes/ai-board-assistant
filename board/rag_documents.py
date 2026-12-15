@@ -3,10 +3,14 @@ import hashlib
 import json
 import re
 
-HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*#*\s*$")
+from .sections import quiz_sections, section_title
+
 FENCE = re.compile(r"^\s*(```|~~~)")
-# ARCHITECTURE.md 6장 chunk 분할 규칙(1차값). 길이는 앞머리를 뺀 조각 내용의 글자 수다.
-MAX_CHARS, OVERLAP_CHARS, MIN_CHARS = 1200, 200, 200
+STARTS_WITH_HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
+# ARCHITECTURE.md 6장 chunk 분할 규칙. 길이는 앞머리를 뺀 조각 내용의 글자 수다.
+MAX_CHARS, OVERLAP_CHARS = 1200, 200
+# 조각 규칙 버전: 지문에 넣어 규칙만 바뀌어도 재색인이 기존 조각을 unchanged로 남기지 않게 한다.
+CHUNK_RULE_VERSION = "quiz-sections-v2"
 
 
 def post_to_documents(post):
@@ -24,58 +28,44 @@ def post_to_documents(post):
 
 
 def post_to_chunks(post):
-    """본문은 제목 구역 단위로, 댓글은 댓글마다 따로 조각을 만든다. 같은 입력이면 같은 결과다."""
+    """본문은 퀴즈 구간(quiz_sections)마다 그 안에서만 MAX_CHARS·OVERLAP_CHARS로 나누고(구간을 넘는 병합·겹침 없음),
+    댓글은 댓글마다 따로 조각을 만든다. 본문 조각은 section_index(퀴즈 기록과 같은 순번)·section_title을 갖는다.
+    section은 앞머리 `구역:`에 쓰는 가장 가까운 실제 헤딩(나뉜 뒷조각은 부모 헤딩, 헤딩 전 서론은 빈 문자열)이다."""
     chunks = []
     for doc in post_to_documents(post):
         if doc["kind"] == "body":
-            parts = _merge_short(_sections(doc["content"]))
+            parts, heading, fence = [], "", None
+            for index, part in enumerate(quiz_sections(doc["content"])):
+                title = section_title(part)
+                first_line = next((line for line in part.splitlines() if line.strip()), "")
+                if fence is None and STARTS_WITH_HEADING.match(first_line):
+                    heading = title
+                if part.strip():
+                    parts.append((heading, part.strip(), {"section_index": index, "section_title": title}))
+                # 퀴즈 분할은 긴 펜스의 중간에서도 일어나므로 다음 구간까지 펜스 상태를 유지한다.
+                for line in part.splitlines():
+                    marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
+                    if marker:
+                        if fence is None:
+                            fence = marker.group(1)
+                        elif (marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence)
+                              and not marker.group(2).strip()):
+                            fence = None
         else:
-            parts = [("", doc["content"])]
-        for section, content in [(s, piece) for s, text in parts for piece in _split(text)]:
+            parts = [("", doc["content"], {})]
+        for section, content, extra in [(s, piece, x) for s, text, x in parts for piece in _split(text)]:
             head = _head(doc["title"], section, doc.get("tags"), doc.get("author"))
             chunks.append({"id": f"{doc['post_id']}:{len(chunks)}", "post_id": doc["post_id"],
                            "title": doc["title"], "kind": doc["kind"], "section": section,
-                           "content": content, "text": head + content})
+                           "content": content, "text": head + content, **extra})
     return chunks
 
 
 def fingerprint(post):
-    """색인한 내용의 지문. 댓글 추가는 updated_at을 바꾸지 않으므로 시각 대신 내용으로 비교한다."""
+    """색인한 내용과 조각 규칙 버전의 지문. 댓글 추가는 updated_at을 바꾸지 않으므로 시각 대신 내용으로 비교한다."""
     data = [post["title"], post["body"], list(post.get("tags", [])),
-            [[c["author"], c["body"]] for c in post.get("comments", []) if c["author"] != "AI"]]
+            [[c["author"], c["body"]] for c in post.get("comments", []) if c["author"] != "AI"], CHUNK_RULE_VERSION]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
-
-
-def _sections(body):
-    """`#`~`###` 제목 줄마다 구역을 나눈다. 코드 블록 안의 `#` 줄은 제목이 아니다."""
-    sections, title, lines, in_code = [], "", [], False
-    for line in body.split("\n"):
-        if FENCE.match(line):
-            in_code = not in_code
-        m = None if in_code else HEADING.match(line)
-        if m:
-            if "\n".join(lines).strip():
-                sections.append((title, "\n".join(lines).strip()))
-            title, lines = m.group(2), [line]
-        else:
-            lines.append(line)
-    if "\n".join(lines).strip():
-        sections.append((title, "\n".join(lines).strip()))
-    return sections
-
-
-def _merge_short(sections):
-    """MIN_CHARS 미만 구역은 다음 구역 앞에 붙인다(구역 제목은 앞 구역 것). 마지막 구역이 짧으면 앞 구역 뒤에 붙인다."""
-    merged = []
-    for title, text in sections:
-        if merged and len(merged[-1][1]) < MIN_CHARS:
-            merged[-1] = (merged[-1][0], merged[-1][1] + "\n\n" + text)
-        else:
-            merged.append((title, text))
-    if len(merged) > 1 and len(merged[-1][1]) < MIN_CHARS:
-        last = merged.pop()
-        merged[-1] = (merged[-1][0], merged[-1][1] + "\n\n" + last[1])
-    return merged
 
 
 def _split(text):

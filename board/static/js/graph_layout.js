@@ -142,3 +142,33 @@ export function revealOffset(box, area, margin = 8) {
   const axis = (lo, hi, size) => (lo < margin ? margin - lo : hi > size - margin ? Math.max(size - margin - hi, margin - lo) : 0);
   return { dx: axis(box.left, box.right, area.width), dy: axis(box.top, box.bottom, area.height) };
 }
+
+// 학습 가이드 추천 노드의 레이블 상자: 점 중심(x, y)과 반지름에서 gap만큼 떨어진 side(below·above·right·left) 쪽.
+// CSS(.guide-node-caption[data-side])가 같은 기준으로 놓는다.
+export const LABEL_SIDES = ["below", "above", "right", "left"];
+export function labelBox({ x, y }, radius, side, { width, height, gap }) {
+  const near = radius + gap;
+  const left = side === "right" ? x + near : side === "left" ? x - near - width : x - width / 2;
+  const top = side === "below" ? y + near : side === "above" ? y - near - height : y - height / 2;
+  return { left, top, right: left + width, bottom: top + height };
+}
+
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+// 모든 레이블(호버·포커스로만 드러나는 것 포함)을 영역 안에, 서로·모든 점(호버 확대 1.25배)·장애물과 겹치지 않게 놓는다.
+// points: [{x, y, r}] 순서대로 아래 → 위 → 오른쪽 → 왼쪽 중 첫 빈자리. 하나라도 못 놓으면 null(호출부가 배치를 바꾼다).
+export function placeLabels(points, label, area, obstacles = []) {
+  const taken = [...points.map(({ x, y, r }) => ({ left: x - 1.25 * r, top: y - 1.25 * r, right: x + 1.25 * r, bottom: y + 1.25 * r })),
+    ...obstacles];
+  const placed = [];
+  for (const p of points) {
+    const side = LABEL_SIDES.find((s) => {
+      const box = labelBox(p, p.r, s, label);
+      return box.left >= 0 && box.top >= 0 && box.right <= area.width && box.bottom <= area.height && !taken.some((o) => overlaps(box, o));
+    });
+    if (!side) return null;
+    taken.push(labelBox(p, p.r, side, label));
+    placed.push({ side });
+  }
+  return placed;
+}

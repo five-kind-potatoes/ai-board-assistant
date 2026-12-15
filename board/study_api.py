@@ -9,8 +9,9 @@ from .posts_validation import (ValidationError, validate_check, validate_goal, v
 from .rag_answer import RagUnavailable
 from .rag_api import NOT_CONFIGURED, UNAVAILABLE
 from .graph_links import post_vectors, recommend_links
-from .study import (GuideUnavailable, SESSION_QUESTIONS, check_view, concept_board, exclude_known_topics, interest_analysis,
-                    linked_notes,
+from .study import (GuideUnavailable, QUIZ_ATTEMPTS, SESSION_QUESTIONS, concept_board, exclude_known_topics, interest_analysis,
+                    question_key,
+                    linked_notes, similarity_texts,
                     note_version, quiz_sections, section_hash, section_title, related_notes, study_status)
 
 bp = Blueprint("study", __name__, url_prefix="/api/study")
@@ -30,6 +31,8 @@ NOTE_CHANGED = "노트가 바뀌었습니다. 퀴즈를 다시 받아 주세요.
 GOAL_CHANGED = "학습 목적이 바뀌었습니다. 퀴즈를 다시 받아 주세요."
 RETRY_LEGACY = "노트 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
 RETRY_CHANGED = "이 기록 이후 노트가 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
+QUIZ_EXHAUSTED = ("이 노트에서 이전과 다른 새 질문을 만들지 못했습니다. 잠시 후 다시 시도하거나, "
+                  "이미 답한 질문은 확인 기록의 '이 질문에 다시 답하기'로 풀 수 있습니다.")
 
 
 def _quiz_signer():
@@ -121,9 +124,10 @@ def concept(post_id):
     links = _content_links([p["id"] for p in posts], post["id"])
     # shortcut: 한 사람용이라 그 노트의 현재 목적 기록을 모두 읽는다, 기록이 수천 개로 늘면 질문·구간별 집계 쿼리로 바꾼다.
     checks = _study().recent_checks(goal, post["id"], limit=0) if goal else []
+    board = concept_board(checks, quiz_sections(post["body"]), version)
     return jsonify(goal=goal, concept={**row, "tags": tags[post["id"]]},
-                   checks=[check_view(c, version) for c in checks[:5]],
-                   **concept_board(checks, quiz_sections(post["body"]), version),
+                   checks=board["questions"][:5],  # 질문별 최신 1건의 최근 5개
+                   **board,
                    related=related_notes(post["id"], notes, tags, links), neighbors=linked_notes(post["id"], notes, links),
                    links_available=links is not None)
 
@@ -151,11 +155,27 @@ def related_topics(post_id):
 
 @bp.get("/direction")
 def direction():
-    """관심사 기준 전체 방향: 결정적 분석(태그 일치·제목 포함 매칭)과 AI 새 주제(노트 밖)를 나눠 돌려준다.
-    관심사가 없으면 LLM을 부르지 않는다. AI가 꺼졌거나 실패해도 결정적 분석은 그대로 준다(200 topics_error)."""
+    """관심사 기준 전체 방향: 결정적 분석(직접 일치 → embedding 유사 일치)과 AI 새 주제(노트 밖)를 나눠 돌려준다.
+    관심사가 없으면 embedding·LLM을 부르지 않는다. embedding이 꺼졌거나 실패하면 직접 일치만으로 200 similar_error,
+    AI가 꺼졌거나 실패해도 결정적 분석은 그대로 준다(200 topics_error)."""
     goal, posts, notes = _status_and_posts()
     interests = _study().get_interests()
-    result = {"goal": goal, **interest_analysis(interests, notes, {p["id"]: p["tags"] for p in posts}), "new_topics": []}
+    tags = {p["id"]: p["tags"] for p in posts}
+    vectors, similar_error = None, None
+    if interests:
+        terms = current_app.extensions.get("term_vectors")
+        if terms is None:
+            similar_error = "유사 매칭(embedding)이 꺼져 있어 태그·제목 직접 일치만 보입니다."
+        else:
+            try:
+                vectors = terms.vectors(similarity_texts(interests, notes, tags))
+            except Exception:
+                current_app.logger.exception("관심사 유사 매칭 embedding 실패")  # 노트 제목·태그는 로그에 남기지 않는다
+                similar_error = "유사 매칭을 지금 할 수 없어 태그·제목 직접 일치만 보입니다."
+    result = {"goal": goal, **interest_analysis(interests, notes, tags, vectors, current_app.config["INTEREST_SIMILAR_MIN"]),
+              "new_topics": []}
+    if similar_error:
+        result["similar_error"] = similar_error
     if not interests:
         return jsonify(result)
     guide = current_app.extensions.get("study_guide")
@@ -196,27 +216,53 @@ def ask():
 
 @bp.post("/quiz")
 def quiz():
-    post_id = _validated(validate_quiz_request)
+    post_id, wanted = _validated(validate_quiz_request)
     goal, post = _goal_and_post(post_id)
     sections = quiz_sections(post["body"])
     version = note_version(post["title"], post["body"])
-    offset = _study().next_quiz_offset(post["id"], goal, version) % len(sections)
-    count = min(SESSION_QUESTIONS, len(sections))
-    # 균등 간격으로 이번 세션을 뽑고, 재수행마다 시작점을 돌린다.
-    indices = list(dict.fromkeys((offset + k * len(sections) // count) % len(sections) for k in range(count)))
-    questions = []
+    if wanted is not None:
+        # 개념 상세 구간 상세창의 '이 구간 새 퀴즈': 그 구간 한 문항. 회전 세션의 시작점은 건드리지 않는다.
+        if wanted >= len(sections):
+            abort(409, description=NOTE_CHANGED)
+        indices = [wanted]
+    else:
+        offset = _study().next_quiz_offset(post["id"], goal, version) % len(sections)
+        count = min(SESSION_QUESTIONS, len(sections))
+        # 균등 간격으로 이번 세션을 뽑고, 재수행마다 시작점을 돌린다.
+        indices = list(dict.fromkeys((offset + k * len(sections) // count) % len(sections) for k in range(count)))
+    # 이 노트에서 이미 낸 질문(발급·답변, 목적·버전 무관)과 정규화 일치하면 다시 만들고, 상한까지 못 만들면 그 구간은 뺀다.
+    # 반환 계약: 성공한 문항만(1개 이상), question·quiz_token은 첫 문항. 하나도 없으면 409. LLM 실패는 전체 503이며 이번 예약을 푼다.
+    store = _study()
+    asked = store.asked_questions(post["id"])
+    keys = {question_key(q) for q in asked}
+    questions, reserved = [], []
     try:
         for index in indices:
             section = sections[index]
-            question = _guide().quiz(goal, post["title"], section)
+            meta = {"goal": goal, "note_version": version, "section_index": index}
+            for _ in range(QUIZ_ATTEMPTS):
+                question = _guide().quiz(goal, post["title"], section, asked)
+                key = question_key(question)
+                reservation = None if key in keys else store.reserve_question(post["id"], question, meta)
+                keys.add(key)
+                if question not in asked:
+                    asked.insert(0, question)
+                if reservation is not None:
+                    reserved.append(reservation)
+                    break
+            else:
+                continue
             token = _quiz_signer().dumps({"post_id": post["id"], "goal": goal, "question": question,
                                           "note_version": version, "section_index": index,
                                           "section_hash": section_hash(section)})
             questions.append({"question": question, "quiz_token": token,
                               "section": {"index": index, "total": len(sections), "title": section_title(section)}})
     except GuideUnavailable as e:
+        store.release_questions(reserved)
         current_app.logger.warning("퀴즈 생성 실패: %s", e)
         abort(503, description=GUIDE_UNAVAILABLE)
+    if not questions:
+        abort(409, description=QUIZ_EXHAUSTED)
     return jsonify(post={"id": post["id"], "title": post["title"]}, questions=questions,
                    question=questions[0]["question"], quiz_token=questions[0]["quiz_token"])
 
@@ -290,7 +336,7 @@ def add_check():
         abort(409, description=NOTE_CHANGED)
     if _study().get_goal() != goal:
         abort(409, description=GOAL_CHANGED)
-    created_at = _study().add_check({"post_id": post["id"], "goal": goal, "question": fields["question"],
+    created_at = _study().save_check({"post_id": post["id"], "goal": goal, "question": fields["question"],
                                      "answer": fields["answer"], "verdict": judged["verdict"],
                                      "feedback": judged["feedback"], "note_version": issued["note_version"],
                                      **section_evidence})
