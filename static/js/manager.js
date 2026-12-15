@@ -91,5 +91,8 @@ input.addEventListener("keydown", (e) => {
   }
 });
 
+// 데일리 브리핑: 이번 스프린트, 리뷰 기다리는 PR, 멈춘 이슈, 지난 Try, 코어타임 주제 제안
+document.getElementById("briefing-btn").addEventListener("click", () => ask("오늘 브리핑 해 줘"));
+
 setChildren(document.getElementById("examples"),
   ...EXAMPLES.map((q) => el("button", { type: "button", class: "chip", onclick: () => ask(q) }, q)));

@@ -3,13 +3,14 @@
 {% block content %}
 <section class="card">
   <h1>🤖 AI 매니저</h1>
-  <p class="muted">요청을 보고 어떤 일인지 나눈 다음, 필요한 도구(팀 기록 검색, 이번 스프린트 보기)를 골라 쓰며 답해요.
+  <p class="muted">요청을 보고 어떤 일인지 나눈 다음, 필요한 도구(팀 기록 검색, 이번 스프린트, 회고 글, GitHub PR·이슈)를 골라 쓰며 답해요.
     오늘의 한마디, 에너지, 할 일은 읽지 않아요.</p>
 
   <form id="ask-form" class="form ask-form">
     <textarea id="question" rows="2" maxlength="500" placeholder="예: 로그인 방식 뭐로 정했지? / 이번 스프린트 목표가 뭐야?" required></textarea>
     <div class="row">
       <button type="submit" class="btn primary" id="ask-btn">물어보기</button>
+      <button type="button" class="btn" id="briefing-btn">☀️ 오늘 브리핑</button>
       <span class="muted">Enter로 보내고, Shift+Enter로 줄을 바꿔요</span>
     </div>
   </form>

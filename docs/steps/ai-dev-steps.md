@@ -218,7 +218,7 @@ AI 매니저가 요청을 보고 **어떤 일인지 분류하고, 필요한 tool
 | `sprint` 스프린트 현황 | "이번 스프린트 목표랑 지난 Try 뭐였지?" | `get_current_sprint`, `search_records` | 9-1 |
 | `draft_check` 초안 점검 | "이 회고 올려도 될까? 제목이랑 태그 추천해 줘" | `detect_duplicate`, `get_post`, `suggest_tags` | 9-2 |
 | `summary` 글 요약 | "이 글 댓글 흐름 정리해 줘" | `get_post` | 9-2 |
-| `briefing` 데일리 브리핑 | "오늘 브리핑 해 줘" | GitHub tool, `get_current_sprint`, `search_records` | 9-3 |
+| `briefing` 데일리 브리핑 | "오늘 브리핑 해 줘" | `list_pull_requests`, `list_issues`(GitHub), `get_current_sprint` | 9-3 |
 | `report` 주간 리포트 | "이번 주 많이 나온 주제 알려 줘" | `search_records`(기간 필터), `get_current_sprint` | 9-4 |
 | `other` 그 밖 | "내 할 일 체크해 줘" | 없음 (할 수 없다고 안내) | 9-1 |
 
@@ -289,21 +289,25 @@ AI 매니저가 요청을 보고 **어떤 일인지 분류하고, 필요한 tool
 **만들 것**
 - **GitHub MCP 서버**: GitHub 공식 MCP 서버(원격, HTTP)에 **읽기 전용**으로 붙어요
   - `.env`에 `GITHUB_TOKEN`(팀 저장소 읽기 권한만 있는 토큰), `GITHUB_REPO`(`five-kind-potatoes/ai-board-assistant`)
-  - 서버가 주는 tool이 많아서, PR 목록, 이슈 목록, 디스커션 목록 등 쓸 것만 골라 에이전트에게 줘요 (정확한 이름은 노트북에서 `tools/list`로 보고 정해요)
+  - 주소 `https://api.githubcopilot.com/mcp/`, 헤더로 토큰(`Authorization: Bearer`), 읽기 전용(`X-MCP-Readonly: true`), PR·이슈 toolset만(`X-MCP-Toolsets: pull_requests,issues`)
+  - 서버가 주는 tool 중 `list_pull_requests`, `list_issues`만 에이전트에게 줘요
+  - `owner`, `repo`는 LLM에게 받지 않고 `GITHUB_REPO`로 채워요. 그래서 팀 저장소만 읽어요
+  - GitHub 결과는 길어서 번호, 제목, 날짜, 라벨, 며칠째인지만 남겨 LLM에게 줘요. 작성자 같은 사람 정보는 넘기지 않아요
+  - 결과는 PR은 열린 지 오래된 순, 이슈는 업데이트가 오래된 순으로 정렬해서 20개까지 줘요. 페이지 넘기기 입력은 LLM에게 보여 주지 않아요 (큰 저장소에서 페이지를 계속 넘기다 막힌 적이 있어서)
   - 토큰이 없거나 서버에 못 붙으면 GitHub tool만 빠지고, 브리핑에 "GitHub를 읽지 못했어요"라고 적어요
   - GitHub tool 호출도 `tool_logs`에 남겨요 (에이전트 쪽에서)
 - **데일리 브리핑** (`briefing`): AI 매니저 화면에 "오늘 브리핑" 버튼
-  - 리뷰를 기다리는 PR(열린 지 오래된 순), 오래 멈춘 이슈, 이번 스프린트 목표와 남은 날, 지난 Try
+  - 리뷰를 기다리는 PR(draft가 아닌 열린 PR, 오래된 순), 멈춘 이슈(마지막 업데이트가 3일 이상 지난 열린 이슈), 이번 스프린트 목표와 남은 날, 지난 Try
   - 위 내용을 보고 오늘 코어타임 주제를 1~2개 제안해요 (질문 형태로)
   - 사람별 PR 수나 순위는 말하지 않아요
 - 노트북 9-3 섹션: GitHub 서버 `tools/list`, 고른 tool 직접 부르기, 브리핑 실행 과정, 토큰 없이 실행해 보기
 
 **확인할 것**
-- [ ] 노트북에서 GitHub MCP 서버의 tool 목록을 보고, 팀 저장소의 PR과 이슈 목록을 가져온다
-- [ ] "오늘 브리핑 해 줘"가 GitHub tool과 `get_current_sprint`를 불러 브리핑을 만든다
-- [ ] 리뷰 대기 PR이 없으면 없다고 말하고 지어내지 않는다
-- [ ] `GITHUB_TOKEN`을 비우면 GitHub 없이 브리핑하고, 못 읽은 이유를 적는다
-- [ ] 브리핑에 특정 팀원을 평가하는 문장이 없다
+- [x] 노트북에서 GitHub MCP 서버의 tool 목록을 보고, 팀 저장소의 PR과 이슈 목록을 가져온다
+- [x] "오늘 브리핑 해 줘"가 GitHub tool과 `get_current_sprint`를 불러 브리핑을 만든다
+- [x] 리뷰 대기 PR이 없으면 없다고 말하고 지어내지 않는다
+- [x] `GITHUB_TOKEN`을 비우면 GitHub 없이 브리핑하고, 못 읽은 이유를 적는다 (토큰이 틀려도 마찬가지)
+- [x] 브리핑에 특정 팀원을 평가하는 문장이 없다
 
 ### 9-4. RAG 다듬기와 리포트
 **만들 것**

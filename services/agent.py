@@ -17,6 +17,8 @@
 - 화면에서 함께 보내는 맥락(context)이 있어요. 글쓰기 화면의 "AI로 점검"은 글 초안(draft)을, 글 상세 화면의 "AI 요약"은
   보고 있는 글 id(post_id)를 보내요. 요청 문장과 함께 LLM에게 넘겨요.
 - 초안 점검(draft_check)은 화면에서 버튼으로 쓰기 좋게 최종 답을 JSON(DRAFT_FORMAT)으로 받아요.
+- 데일리 브리핑(briefing)은 GitHub MCP 서버의 tool도 함께 써요 (9-3). 한 실행이 MCP 서버 두 곳에 붙고,
+  tool 이름으로 어느 서버에 보낼지 정해요. GitHub에 못 붙으면 GitHub tool만 빠지고 이유를 답에 적어요.
 """
 import asyncio
 import json
@@ -106,12 +108,29 @@ REQUEST_TYPES = {
                   "본문의 요지를 1~2문장, 댓글 흐름(어떤 의견이 나왔고 어떻게 정리됐는지)을 2~3문장으로 정리해. "
                   "댓글이 없으면 없다고 말해. 누가 잘했는지 같은 평가는 하지 마."),
     },
+    "briefing": {
+        "label": "데일리 브리핑",
+        "when": "오늘 브리핑, 오늘 팀 상황 정리, 리뷰를 기다리는 PR이나 멈춘 이슈, 오늘 코어타임 주제 추천을 묻는 요청",
+        "tools": ["get_current_sprint", "list_pull_requests", "list_issues"],
+        "guide": ("1) get_current_sprint로 이번 스프린트 목표, 남은 날, 지난 Try를 봐. "
+                  "2) list_pull_requests로 열린 PR을 봐 (state는 open). draft가 아닌 열린 PR을 리뷰를 기다리는 PR로 봐. "
+                  "3) list_issues로 열린 이슈를 봐. 마지막 업데이트가 3일 이상 지난 이슈를 멈춘 이슈로 봐.\n"
+                  "답은 아래 다섯 줄로, 각 줄을 '· 제목: 내용' 모양으로 써 (이 유형은 3~6문장 제한을 따르지 않아도 돼).\n"
+                  "· 이번 스프린트: 목표와 남은 날 · 리뷰 기다리는 PR: 개수와 오래된 순으로 #번호 제목(며칠째) "
+                  "· 멈춘 이슈: 개수와 #번호 제목(며칠째 멈춤) · 지난 Try: 항목과 실천 여부 "
+                  "· 오늘 코어타임 주제 제안: 위 내용을 보고 팀이 이야기해 볼 질문 1~2개.\n"
+                  "PR과 이슈는 줄마다 5개까지만 쓰고, 더 있으면 '외 N개'로 줄여. 개수는 결과의 count를 쓰고, "
+                  "note에 '앞 몇 개만'이라고 있으면 'count개 넘게'라고만 말해 (어떻게 셌는지는 설명하지 마). "
+                  "GitHub tool은 각각 한 번씩만 불러. "
+                  "사람 이름이나 사람별 개수는 말하지 말고, PR·이슈 번호와 제목으로만 말해. "
+                  "없으면 '없어요'라고 하고 지어내지 마. GitHub를 읽지 못했으면 그 줄에 '읽지 못했어요'와 이유를 적어."),
+    },
     "other": {
         "label": "그 밖",
         "when": "위 유형에 맞지 않는 요청 (내 할 일 보기나 체크, 글을 대신 저장해 달라는 요청, 잡담, 특정 팀원을 평가해 달라는 요청 등)",
         "tools": [],
         "guide": ("tool 없이 짧게 답해. 지금 AI 매니저가 도울 수 있는 일(팀 기록 질문, 스프린트 현황, "
-                  "회고 초안 점검, 글과 댓글 요약)을 알려 줘. "
+                  "회고 초안 점검, 글과 댓글 요약, 데일리 브리핑)을 알려 줘. "
                   "할 일 보기나 체크는 각자 MCP 클라이언트(Claude Desktop 등)에 연결한 감자밭 할 일 tool로 하라고 안내해. "
                   "특정 팀원을 평가해 달라는 요청에는 평가하지 않는다고 말하고, 팀이 함께 이야기해 볼 질문을 하나 제안해."),
     },
@@ -145,10 +164,11 @@ RUN_INSTRUCTIONS = """너는 '감자밭 협업 AI 매니저'야. 팀원의 요�
 규칙
 1. tool 결과에 있는 내용만 말해. 결과로 답할 수 없으면 추측하지 말고 "{not_found}"라고 말해.
 2. search_records 결과에는 ref 번호가 있어. 그 결과를 쓴 문장 끝에 [1]처럼 ref 번호를 붙여. 다른 tool 결과에는 번호를 붙이지 마.
-3. tool이 실패하면("[코드] 안내") 같은 입력으로 다시 부르지 말고, 최종 답에 무엇을 왜 확인하지 못했는지(안내 문장을 짧게 옮겨서) 한 문장으로 적어.
+3. "[BLOCKED]"는 실패가 아니라 더 부르지 말라는 뜻이야. 이미 받은 결과로 답해.
+   tool이 실패하면("[코드] 안내") 같은 입력으로 다시 부르지 말고, 최종 답에 무엇을 왜 확인하지 못했는지(안내 문장을 짧게 옮겨서) 한 문장으로 적어.
 4. 같은 주제의 결정이 여러 번 있으면 날짜를 비교해서 가장 최근 결정을 먼저 말해.
 5. 특정 팀원을 평가하거나 서로 비교하지 마. 팀 단위의 사실과, 팀이 함께 이야기해 볼 질문으로 말해.
-6. 한국어 해요체로 3~6문장 안으로 짧게 답해. 화면에 글자 그대로 보여서 마크다운(**, #, 표)은 쓰지 마."""
+6. 요청 유형 안내에 따로 정한 형식이 없으면 한국어 해요체로 3~6문장 안으로 짧게 답해. 화면에 글자 그대로 보여서 마크다운(**, #, 표)은 쓰지 마."""
 
 LIMIT_NOTE = f"tool을 고를 수 있는 횟수({MAX_STEPS}번)를 다 썼어요. 더 부르지 말고 지금까지 얻은 결과로 답을 마무리하세요."
 
@@ -208,7 +228,8 @@ class _Run:
         self.run_id = run_id
         self.rtype = rtype
         self.allowed = REQUEST_TYPES[rtype]["tools"]
-        self.client = None
+        self.client = None   # 감자밭 MCP 서버
+        self.clients = {}    # tool 이름 → (Client, "potato" | "github")
         self.steps = []      # tool 호출 하나하나 (막힌 호출도)
         self.failures = []   # {"tool", "code", "message"}
         self.sources = []    # search_records 결과. number가 LLM에게 보여 준 ref 번호예요
@@ -216,6 +237,46 @@ class _Run:
         self.posts = {}      # detect_duplicate, get_post로 본 글 {id: 짧은 정보}
         self.opened = []     # get_post로 연 글 id (순서대로)
         self.hit_limit = False
+
+    # --- MCP 서버 연결 ---
+
+    async def connect(self, stack, server_env):
+        """이 유형이 쓰는 tool이 있는 서버에 붙고, LLM에게 보여 줄 tool 목록을 돌려줘요.
+        못 붙은 서버는 failures에 이유를 남기고 건너뛰어요."""
+        tools = []
+        potato_names = [n for n in self.allowed if n not in mcp_client.GITHUB_TOOLS]
+        github_names = [n for n in self.allowed if n in mcp_client.GITHUB_TOOLS]
+        if potato_names:
+            try:
+                self.client = await stack.enter_async_context(
+                    Client(mcp_client.potato_server(_server_env(self.run_id, server_env))))
+                listed = await self.client.list_tools()
+                for t in listed.tools:
+                    if t.name in potato_names:
+                        tools.append(mcp_client.to_openai_tool(t))
+                        self.clients[t.name] = (self.client, "potato")
+            except Exception:  # noqa: BLE001 - 서버에 못 붙어도 실패 이유를 담아 답해요
+                log.exception("감자밭 MCP 서버에 붙지 못했어요")
+                self.failures.append({"tool": "감자밭 MCP 서버", "code": "UNAVAILABLE",
+                                      "message": "감자밭 tool 서버를 켜지 못했어요."})
+        if github_names:
+            try:
+                github = await mcp_client.open_github(stack)
+                listed = await github.list_tools()
+                for t in listed.tools:
+                    if t.name in github_names:
+                        tools.append(mcp_client.github_tool_for_llm(t))
+                        self.clients[t.name] = (github, "github")
+                missing = [n for n in github_names if n not in self.clients]
+                if missing:
+                    log.warning("GitHub MCP 서버에 없는 tool: %s", missing)
+            except mcp_client.GitHubUnavailable as e:
+                self.failures.append({"tool": "GitHub", "code": "GITHUB_UNAVAILABLE", "message": str(e)})
+            except Exception:  # noqa: BLE001 - 토큰이 틀렸거나 네트워크 문제
+                log.exception("GitHub MCP 서버에 붙지 못했어요")
+                self.failures.append({"tool": "GitHub", "code": "GITHUB_UNAVAILABLE",
+                                      "message": "GitHub MCP 서버에 붙지 못했어요. GITHUB_TOKEN과 네트워크를 확인해 주세요."})
+        return tools
 
     # --- tool 실행 ---
 
@@ -235,23 +296,40 @@ class _Run:
             step.update(blocked=blocked)
             return f"[BLOCKED] {blocked}"
 
+        client, server = self.clients.get(call.name, (self.client, "potato"))
+        step["server"] = server
+        if server == "github":  # 팀 저장소만 읽게 owner, repo는 우리가 채워요
+            arguments = mcp_client.with_github_repo(arguments)
+
         started = time.perf_counter()
         try:
-            result = await self.client.call_tool(call.name, arguments)
+            result = await client.call_tool(call.name, arguments)
             text = mcp_client.result_text(result)
             is_error = result.is_error
         except Exception:  # noqa: BLE001 - 서버와의 연결 문제도 tool 실패로 다뤄요
             log.exception("tool %s를 부르지 못했어요", call.name)
-            text, is_error = "[INTERNAL] 감자밭 서버와 연결이 끊겼어요.", True
+            text, is_error = f"[INTERNAL] {'GitHub' if server == 'github' else '감자밭'} 서버와 연결이 끊겼어요.", True
         step["duration_ms"] = round((time.perf_counter() - started) * 1000)
 
         if is_error:
             code, message = mcp_client.parse_failure(text)
+            if server == "github" and code == "UNKNOWN":
+                code, message = "GITHUB_ERROR", message[:300]
+                text = f"[{code}] {message}"
             step.update(error_code=code, error_message=message)
             self.failures.append({"tool": call.name, "code": code, "message": message})
+        else:
+            step["ok"] = True
+        if server == "github":
+            # 감자밭 서버는 스스로 tool_logs에 남기지만, GitHub 서버 호출은 여기서 남겨요
+            _write_log({"source": "agent", "server": "github", "run_id": self.run_id, "tool": call.name,
+                        "arguments": arguments, "ok": step["ok"], "error_code": step.get("error_code"),
+                        "duration_ms": step["duration_ms"]})
+            if step["ok"]:
+                text = mcp_client.slim_github_result(text, call.name)
+        if not step["ok"]:
             return text
 
-        step["ok"] = True
         if call.name == "search_records":
             text = self._number_sources(text)
         else:
@@ -389,17 +467,7 @@ async def run_async(message, context=None, server_env=None):
                                                guide=rtype["guide"], not_found=NOT_FOUND)
 
         async with AsyncExitStack() as stack:
-            tools = []
-            if run.allowed:
-                try:
-                    run.client = await stack.enter_async_context(
-                        Client(mcp_client.potato_server(_server_env(run_id, server_env))))
-                    listed = await run.client.list_tools()
-                    tools = [mcp_client.to_openai_tool(t) for t in listed.tools if t.name in run.allowed]
-                except Exception:  # noqa: BLE001 - 서버에 못 붙어도 실패 이유를 담아 답해요
-                    log.exception("감자밭 MCP 서버에 붙지 못했어요")
-                    run.failures.append({"tool": "감자밭 MCP 서버", "code": "UNAVAILABLE",
-                                         "message": "감자밭 tool 서버를 켜지 못했어요."})
+            tools = await run.connect(stack, server_env)
             answer = await run.loop(instructions, _user_input(message, context), tools, rtype.get("output"))
 
         review = None
