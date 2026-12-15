@@ -20,6 +20,11 @@ def get(oid):
     return get_db().members.find_one({"_id": oid})
 
 
+def find_by_name(name):
+    """이름으로 팀원 찾기 (이름은 겹치지 않아요). 없으면 None."""
+    return get_db().members.find_one({"name": name})
+
+
 def list_all():
     return list(get_db().members.find().sort("_id", 1))
 

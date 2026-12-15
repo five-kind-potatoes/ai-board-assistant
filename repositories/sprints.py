@@ -34,6 +34,12 @@ def current(today=None):
         {"start_date": {"$lte": today}, "end_date": {"$gte": today}}))
 
 
+def previous(sprint):
+    """이 스프린트 바로 앞 스프린트 (번호 포함). 없으면 None."""
+    found = get_db().sprints.find({"start_date": {"$lt": sprint["start_date"]}}).sort("start_date", -1).limit(1)
+    return with_number(next(found, None))
+
+
 def find_overlap(start, end, exclude_oid=None):
     """[start, end] 기간과 겹치는 다른 스프린트 (없으면 None)."""
     query = {"start_date": {"$lte": end}, "end_date": {"$gte": start}}
