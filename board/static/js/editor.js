@@ -15,25 +15,90 @@ function insertAtCursor(textarea, text) {
 }
 
 // 레이블은 이름과 보조 안내를 나눠 입력값보다 눈에 덜 띄게 둔다.
+const labelParts = (name, hint) => [el("span", { textContent: name }),
+  ...(hint ? [el("span", { className: "field-hint", textContent: hint })] : [])];
 function fieldLabel(id, name, hint) {
-  return el("label", { htmlFor: id }, el("span", { textContent: name }),
-    ...(hint ? [el("span", { className: "field-hint", textContent: hint })] : []));
+  return el("label", { htmlFor: id }, ...labelParts(name, hint));
 }
 
-// AI 제안의 한 묶음(제목·태그·내용 점검)과 현재/추천 비교 행
+// 제목·태그 한 행: 레이블과 입력칸(점검 전에는 같은 레이블과 자리표시)을 나란히 둬 점검 전후 높이가 같다.
+// 입력칸 아래 보조 안내도 점검 전후 같은 자리에 둔다.
+const TAG_NOTE = "최대 3개, 쉼표로 구분";
+const fieldNote = (props = {}) => el("p", { className: "editor-field-note", textContent: TAG_NOTE, ...props });
+const metaRow = (label, ...controls) => el("div", { className: "editor-meta-row" }, label, el("div", { className: "editor-meta-control" }, ...controls));
+const metaLabel = (id, name) => el("label", { htmlFor: id, className: "editor-meta-label" }, ...labelParts(name));
+const metaSkeleton = (name, ...notes) => metaRow(el("span", { className: "editor-meta-label" }, ...labelParts(name)),
+  el("p", { className: "editor-skeleton-field", textContent: "AI 점검 후 채워집니다" }), ...notes);
+
+// AI 제안 상자의 한 묶음. 상자에는 내용 수정 제안만 둔다(제목·태그는 입력칸에서 다룬다).
 function suggestionSection(heading, ...children) {
   return el("section", { className: "editor-suggestion-section", ariaLabel: heading }, el("h3", { textContent: heading }), ...children);
 }
 
-function compareRows(...pairs) {
-  return el("dl", { className: "editor-compare" }, ...pairs.map(([name, value]) =>
-    el("div", { className: "editor-compare-row" }, el("dt", { textContent: name }), el("dd", { textContent: value }))));
+// Markdown 원문에서 정확히 한 번 나타나는 구절만 치환한다. 정규화된 AI 발췌로 위치를 추측하지 않는다.
+function uniquePosition(text, excerpt) {
+  const at = text.indexOf(excerpt);
+  return excerpt && at !== -1 && text.indexOf(excerpt, at + 1) === -1 ? at : -1;
 }
 
-// AI가 고른 태그와 그 본문 근거. 근거 구절의 실재만 확인되므로 관련성 판단은 사람에게 맡긴다.
-const TAG_CAUTION = "AI가 댄 근거 구절이 본문에 있는지만 확인했으니 관련성은 직접 확인하세요.";
-const tagEvidence = (result, tag) =>
-  result.tag_evidence?.[tag] ? [el("span", { className: "editor-tag-evidence", textContent: `근거: ${result.tag_evidence[tag]}` })] : [];
+// 각 변경의 위치는 검토 시점 원문 좌표로 기억한다. 적용·되돌리기는 그 구간만 바꾸므로 순서와 무관하게 한 건씩 오갈 수 있다.
+// 검토 뒤 사람이 본문을 고쳤으면 위치를 추측하지 않고 멈춘다(사용자 편집을 덮지 않는다).
+function issueList(issues, body, retryHint) {
+  let reviewedBody = body.value;
+  const changes = [];
+  const delta = (c) => c.replacement.length - c.issue.excerpt.length;
+  const offset = (change) => changes.reduce((at, c) => (c.applied && c.start < change.start ? at + delta(c) : at), change.start);
+  const count = el("p", { className: "editor-issue-count", ariaLive: "polite" });
+  const updateCount = () => {
+    const applied = changes.filter((c) => c.applied).length;
+    count.textContent = `적용 ${applied}건 · 미적용 ${issues.length - applied}건`;
+  };
+  const list = el("ol", { className: "editor-issues" }, ...issues.map((issue, index) => {
+    const start = uniquePosition(body.value, issue.excerpt);
+    // textarea는 CRLF·단독 CR을 LF로 저장한다: 비교·좌표·표시를 저장될 문자열 하나로 맞춘다.
+    const replacement = issue.suggestion.replace(/\r\n?/g, "\n");
+    const state = el("p", { className: "editor-issue-state", role: "status",
+      textContent: start < 0 ? "원문에서 한 곳을 정확히 찾지 못했습니다. 본문을 직접 고쳐 주세요." : "적용 전 · 원문은 그대로입니다." });
+    const item = el("li", { className: "editor-issue" },
+      el("span", { className: "editor-issue-number", textContent: `변경 ${index + 1}` }),
+      el("p", { className: "editor-issue-reason", textContent: `이유: ${issue.reason}` }),
+      el("div", { className: "editor-diff" },
+        el("div", { className: "editor-diff-before" }, el("span", { textContent: "− 원문 Markdown" }), el("pre", { textContent: issue.excerpt })),
+        el("div", { className: "editor-diff-after" }, el("span", { textContent: "+ 제안 Markdown" }), el("pre", { textContent: replacement }))),
+      state);
+    if (start >= 0) {
+      const change = { issue, replacement, start, number: index + 1, applied: false };
+      changes.push(change);
+      // 같은 버튼이 적용 ↔ 되돌리기로 바뀐다: 포커스가 그 자리에 남는다.
+      const toggle = el("button", { type: "button", textContent: "이 변경 적용" });
+      toggle.addEventListener("click", () => {
+        const end = start + issue.excerpt.length;
+        const overlap = !change.applied && changes.find((c) => c.applied && c.start < end && start < c.start + c.issue.excerpt.length);
+        if (overlap) {
+          state.textContent = `변경 ${overlap.number}과 겹쳐 적용하지 않았습니다. 그 변경을 되돌리거나 직접 고쳐 주세요.`;
+          return;
+        }
+        const [from, to] = change.applied ? [replacement, issue.excerpt] : [issue.excerpt, replacement];
+        const at = offset(change);
+        if (body.value !== reviewedBody || body.value.slice(at, at + from.length) !== from) {
+          state.textContent = `검토 뒤 본문이 직접 바뀌어 자동으로 바꾸지 않았습니다. ${retryHint}`;
+          return;
+        }
+        body.setRangeText(to, at, at + from.length, "end");
+        reviewedBody = body.value;
+        change.applied = !change.applied;
+        toggle.textContent = change.applied ? "되돌리기" : "이 변경 적용";
+        state.textContent = change.applied ? "적용됨 · 아직 저장되지 않았습니다." : "되돌렸습니다 · 이 구절은 원문 그대로입니다.";
+        updateCount();
+      });
+      item.append(toggle);
+    }
+    return item;
+  }));
+  updateCount();
+  return el("div", { className: "editor-issue-review" }, count,
+    el("p", { className: "meta", textContent: "AI 검토는 정확성을 보장하지 않습니다. 비교한 뒤 필요한 변경만 적용하세요." }), list);
+}
 
 // 작성과 수정이 같은 폼을 쓴다. save(values)는 저장된 글을 돌려준다.
 // twoStep(새 글): 본문만 받고, 첫 저장 동작은 AI 점검만 한다. 제목·태그를 채운 뒤 다시 저장해야 save를 부른다.
@@ -46,43 +111,90 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   const body = el("textarea", { id: "p-body", name: "body", required: true, maxLength: 50000, rows: 14, value: initial.body ?? "" });
   const title = el("input", { id: "p-title", name: "title", required: !twoStep, maxLength: 200, value: initial.title ?? "" });
   const tagInput = el("input", { id: "p-tags", name: "tags", value: initialTags });
+  tagInput.setAttribute("aria-describedby", "p-tags-hint");
   const aiButton = el("button", { type: "button", className: "editor-ai-button", textContent: "AI 제안 받기" });
   const aiStatus = el("p", { className: "editor-ai-status", role: "status" });
-  const suggestions = el("section", { className: "editor-suggestions", "ariaLabel": "AI 제안" });
-  const selectedTags = new Set();
+  // 결과가 오면 상자 자체로 포커스를 옮긴다(별도 결과 제목 없음, 상자 머리에 '수정 제안' 레이블이 있다).
+  const suggestions = el("section", { className: "editor-suggestions", "ariaLabel": "AI 제안", tabIndex: -1 });
+  // 3개 상한 경고. 제목·태그 행을 늘리지 않게 하단 상태 줄에 두고, 넘었을 때만 채운다.
   const tagPreview = el("p", { className: "editor-tag-preview", ariaLive: "polite" });
-  const tagsToSave = () => [...new Set([...(tagInput.value === initialTags ? baseTags
-    : tagInput.value.split(",").map((t) => t.trim()).filter(Boolean)), ...selectedTags])];
+  const tagsToSave = () => [...new Set(tagInput.value === initialTags ? baseTags
+    : tagInput.value.split(",").map((t) => t.trim()).filter(Boolean))];
   const updateTagPreview = () => {
-    const tags = tagsToSave();
-    tagPreview.textContent = `저장될 태그: ${tags.join(", ") || "없음"}${tags.length > 3 ? " · 최대 3개를 넘어 저장할 수 없습니다" : ""}`;
+    const count = tagsToSave().length;
+    tagPreview.textContent = count > 3 ? `태그 ${count}개 · 최대 3개를 넘어 저장할 수 없습니다` : "";
   };
   tagInput.addEventListener("input", updateTagPreview);
   const image = el("input", { id: "p-image", type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" });
-  const submit = el("button", { type: "submit", className: "editor-save", textContent: twoStep ? "AI 점검 후 저장" : submitLabel });
+  const submit = el("button", { type: "submit", className: "editor-save", textContent: twoStep ? "AI 점검하기" : submitLabel });
   const manual = twoStep ? el("button", { type: "button", className: "editor-manual", textContent: "직접 입력" }) : null;
   const stepStatus = twoStep ? el("p", { className: "editor-step-status", role: "status" }) : null;
   // 새 글은 AI 점검이나 직접 입력 전까지 제목·태그를 숨긴다(숨긴 동안 required도 끈다).
   const metaFields = el("div", { className: "editor-meta-fields", hidden: twoStep },
-    fieldLabel("p-title", "제목"),
-    title,
-    fieldLabel("p-tags", "태그", "최대 3개, 쉼표로 구분"),
-    tagInput);
+    metaRow(metaLabel("p-title", "제목"), title),
+    metaRow(metaLabel("p-tags", "태그"), tagInput, fieldNote({ id: "p-tags-hint" })));
+  // 점검 전 빈 자리. 진행 중처럼 보이지 않게 정적이며, 실제 진행은 상태 문구와 aria-busy로만 알린다.
+  const placeholder = twoStep ? el("div", { className: "editor-meta-placeholder" },
+    metaSkeleton("제목"), metaSkeleton("태그", fieldNote())) : null;
+  const reviewBox = el("section", { className: "editor-review-box", ariaLabel: "수정 제안" },
+    el("p", { className: "editor-review-label", textContent: "수정 제안" }),
+    suggestions,
+    el("p", { className: "editor-review-empty", textContent: twoStep
+      ? "아직 비어 있습니다. 본문을 쓰고 AI 점검하기를 누르면 수정 제안이 항목별로 여기에 표시됩니다. 점검만으로는 저장되지 않습니다."
+      : "아직 비어 있습니다. AI 제안 받기를 누르면 본문 수정 제안이 항목별로 여기에 표시됩니다." }));
+  const side = el("div", { className: "editor-side" }, placeholder, metaFields, reviewBox);
+  // 좁은 화면에서만 보이는 본문/검토 전환(넓은 화면은 두 열을 함께 보인다).
+  const toBody = el("button", { type: "button", textContent: "본문" });
+  const toReview = el("button", { type: "button", textContent: "검토" });
   const form = el("form", { className: "editor-form" },
-    metaFields,
-    fieldLabel("p-body", "본문", "Markdown"),
-    body,
-    fieldLabel("p-image", "이미지 첨부", "PNG·JPEG·GIF·WebP, 5MB 이하 — 본문 커서 위치에 삽입"),
-    image,
-    uploadStatus,
-    ...(twoStep ? [stepStatus, el("div", { className: "editor-actions" }, manual, submit)] : [submit]),
-    status);
+    el("div", { className: "editor-pane-switch", role: "group", ariaLabel: "본문·검토 화면 전환" }, toBody, toReview),
+    el("div", { className: "editor-main" },
+      fieldLabel("p-body", "본문", "Markdown"),
+      body,
+      el("div", { className: "editor-attach" },
+        fieldLabel("p-image", "이미지 첨부", "PNG·JPEG·GIF·WebP, 5MB 이하 — 본문 커서 위치에 삽입"),
+        image,
+        uploadStatus)),
+    side,
+    el("div", { className: "editor-footer" },
+      twoStep ? stepStatus : aiStatus,
+      tagPreview,
+      status,
+      el("div", { className: "editor-actions" }, twoStep ? manual : aiButton, submit)));
+  const showPane = (name) => {
+    form.dataset.pane = name;
+    toBody.setAttribute("aria-pressed", String(name === "body"));
+    toReview.setAttribute("aria-pressed", String(name === "review"));
+  };
+  showPane("body");
+  toBody.addEventListener("click", () => showPane("body"));
+  toReview.addEventListener("click", () => showPane("review"));
+  // 필수 입력 검사에 걸린 칸이 숨은 화면에 있으면 브라우저가 알려 줄 수 있게 그 화면으로 바꾼다("invalid"는 버블링하지 않는다).
+  form.addEventListener("invalid", (e) => showPane(e.target === body ? "body" : "review"), true);
+  // 제안 상자로 포커스만 옮긴다. 오른쪽 열은 스크롤하지 않으므로(제안 상자만 스크롤) 상자를 맨 위로 둔다.
+  const showResult = () => {
+    showPane("review");
+    suggestions.scrollTop = 0;
+    suggestions.focus({ preventScroll: true });
+  };
   let step = twoStep ? "draft" : "final";
   let checking = false;
+  // AI 제안은 요청 시점 초안 기준이라 기다리는 동안 초안을 막는다. 텍스트는 readOnly(포커스·제출 값 유지), 첨부는 disabled.
+  // 첨부는 업로드 중에도 막히므로 두 이유가 모두 끝나야 푼다.
+  // 하단 상태 줄에 메시지를 이어 붙일 때는 \n으로 나눈다(white-space: pre-line으로 메시지마다 새 줄).
+  const WAIT_LOCK = "AI 제안을 기다리는 동안에는 편집할 수 없습니다.";
+  let waiting = false;
+  const lockDraft = (locked) => {
+    waiting = locked;
+    title.readOnly = body.readOnly = tagInput.readOnly = locked;
+    image.disabled = locked || uploading;
+  };
   // focusTitle=false면 호출한 쪽이 포커스를 옮긴다(AI 결과를 먼저 보이게).
   const openMetaFields = (message, focusTitle = true) => {
     step = "final";
     metaFields.hidden = false;
+    placeholder.hidden = true;
+    showPane("review");
     title.required = true;
     submit.textContent = submitLabel;
     submit.removeAttribute("aria-disabled"); // 직접 입력은 AI 응답을 기다리지 않는다
@@ -92,6 +204,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   };
   manual?.addEventListener("click", () => {
     if (step !== "draft") return;
+    lockDraft(false); // 직접 입력은 AI 응답을 기다리지 않는다(늦은 응답은 버린다)
     suggestions.replaceChildren();
     aiStatus.textContent = "";
     openMetaFields("제목과 태그(0~3개)를 직접 입력하고 최종 저장을 눌러 주세요.");
@@ -106,9 +219,11 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     }
     const snapshot = { title: "", body: body.value };
     checking = true;
+    reviewBox.setAttribute("aria-busy", "true");
     // disabled로 바꾸면 포커스가 body로 빠진다: 상태만 알리고 중복 제출은 checking이 막는다.
     submit.setAttribute("aria-disabled", "true");
-    stepStatus.textContent = "AI가 제목·태그와 내용을 점검하는 중… 아직 저장되지 않습니다.";
+    lockDraft(true);
+    stepStatus.textContent = `AI가 제목·태그와 내용을 점검하는 중… 아직 저장되지 않습니다.\n${WAIT_LOCK}`;
     suggestions.replaceChildren();
     try {
       const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
@@ -120,37 +235,22 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       title.value = result.title;
       baseTags = result.tags;
       initialTags = tagInput.value = result.tags.join(", ");
-      const existing = new Set(result.existing_tags);
-      const issues = el("ul", { className: "editor-issues" }, ...result.issues.map((issue) =>
-        el("li", {}, el("strong", { textContent: issue.excerpt }),
-          el("p", { textContent: `확인할 점: ${issue.reason}` }),
-          el("p", { textContent: `수정 제안: ${issue.suggestion}` }))));
+      const issues = issueList(result.issues, body, "본문을 직접 고쳐 주세요.");
       updateTagPreview();
-      const heading = el("h2", { textContent: "AI 점검 결과 · 제목·태그에 채웠습니다", tabIndex: -1 });
-      const editFields = el("button", { type: "button", className: "editor-ai-button", textContent: "제목·태그 고치기" });
-      editFields.addEventListener("click", () => title.focus());
-      suggestions.replaceChildren(heading,
-        suggestionSection("제목", compareRows(["추천", result.title])),
-        suggestionSection("태그",
-          el("p", { className: "meta", textContent: `추천 태그를 태그 입력에 채웠습니다. ${TAG_CAUTION}` }),
-          result.tags.length ? el("ul", { className: "editor-tag-options" }, ...result.tags.map((tag) =>
-            el("li", { className: "editor-tag-option" }, el("span", { className: "tag", textContent: tag }),
-              el("span", { className: "meta", textContent: existing.has(tag) ? "기존 태그" : "새 태그" }), ...tagEvidence(result, tag))))
-            : el("p", { textContent: "본문과 직접 관련된 추천 태그가 없습니다." }),
-          tagPreview),
-        suggestionSection("내용 점검",
-          result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })),
-        editFields);
-      openMetaFields("AI 제안으로 제목·태그를 채웠습니다. 점검 결과를 확인해 고친 뒤 최종 저장을 눌러야 글이 만들어집니다.", false);
-      // 좁은 화면에서 결과 패널은 폼 아래다: 제목 칸 대신 결과로 이동해 제안을 먼저 보인다.
-      heading.focus();
-      heading.scrollIntoView({ block: "start" });
+      // 제목·태그는 오른쪽 위 입력칸에 채운다. 상자에는 본문 변경만 둔다.
+      suggestions.replaceChildren(
+        suggestionSection("내용 변경 검토",
+          result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })));
+      openMetaFields("AI 점검 완료 · 아직 저장되지 않았습니다.", false);
+      showResult();
     } catch (err) {
       if (isCurrent(token) && step === "draft") {
-        stepStatus.textContent = `${err.message} 내용은 그대로 있습니다. 다시 AI 점검을 받거나 직접 입력으로 계속하세요.`;
+        stepStatus.textContent = err.message;
       }
     } finally {
       checking = false;
+      lockDraft(false); // 성공·실패·늦은 응답 모두 푼다(첨부는 업로드 중이면 막힌 채)
+      reviewBox.removeAttribute("aria-busy");
       if (step === "draft") submit.removeAttribute("aria-disabled"); // 다음 단계 버튼은 openMetaFields가 연다
     }
   }
@@ -163,9 +263,10 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     const snapshot = { title: title.value, body: body.value, ...(postId ? { post_id: postId } : {}) };
     const currentTags = tagInput.value; // 태그도 제목·본문처럼 요청 시점 값과 비교한다
     aiButton.disabled = true;
-    aiStatus.textContent = "제안을 만드는 중…";
+    reviewBox.setAttribute("aria-busy", "true");
+    lockDraft(true);
+    aiStatus.textContent = `제안을 만드는 중…\n${WAIT_LOCK}`;
     suggestions.replaceChildren();
-    selectedTags.clear();
     try {
       const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
       if (!isCurrent(token)) return;
@@ -173,41 +274,19 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
         aiStatus.textContent = "초안이 바뀌었습니다. 최신 내용으로 다시 제안을 받아 주세요.";
         return;
       }
-      const applyTitle = el("button", { type: "button", textContent: "제목 적용" });
-      applyTitle.addEventListener("click", () => { title.value = result.title; title.focus(); });
-      const existing = new Set(result.existing_tags);
-      const tagList = el("div", { className: "editor-tag-options" });
-      for (const tag of result.tags) {
-        const option = el("button", { type: "button", className: "suggested-tag", textContent: tag,
-          ariaPressed: "false", title: existing.has(tag) ? "기존 태그" : "새 태그" });
-        option.addEventListener("click", () => {
-          if (selectedTags.has(tag)) selectedTags.delete(tag);
-          else selectedTags.add(tag);
-          option.ariaPressed = String(selectedTags.has(tag));
-          updateTagPreview();
-        });
-        tagList.append(el("span", { className: "editor-tag-option" }, option,
-          el("span", { className: "meta", textContent: existing.has(tag) ? "기존 태그" : "새 태그" }),
-          ...tagEvidence(result, tag)));
-      }
-      const issues = el("ul", { className: "editor-issues" }, ...result.issues.map((issue) =>
-        el("li", {}, el("strong", { textContent: issue.excerpt }),
-          el("p", { textContent: `확인할 점: ${issue.reason}` }),
-          el("p", { textContent: `수정 제안: ${issue.suggestion}` }))));
-      updateTagPreview();
-      suggestions.replaceChildren(el("h2", { textContent: "AI 제안 · 적용할 내용만 선택하세요" }),
+      // 수정 화면은 제목·태그 추천을 쓰지 않는다(응답 필드는 그대로 두고 표시만 안 함): 사람이 입력칸에서 고친다.
+      const issues = issueList(result.issues, body, "AI 제안 받기로 다시 점검하거나 본문을 직접 고쳐 주세요.");
+      suggestions.replaceChildren(
         ...(result.comment_count ? [el("p", { className: "meta", textContent: `기존 note ${result.comment_count}개를 참고했습니다. 내용은 직접 확인해 주세요.` })] : []),
-        suggestionSection("제목", compareRows(["현재", snapshot.title || "없음"], ["추천", result.title]), applyTitle),
-        suggestionSection("태그", compareRows(["현재", currentTags || "없음"]),
-          el("p", { className: "meta", textContent: `추천 태그 · 선택하면 저장 시 추가. ${TAG_CAUTION}` }),
-          result.tags.length ? tagList : el("p", { textContent: "본문과 직접 관련된 추천 태그가 없습니다." }),
-          tagPreview),
         suggestionSection("내용 점검",
           result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })));
-      aiStatus.textContent = "제안을 확인하고 제목·태그·본문을 직접 결정해 주세요. 내용은 자동 수정되지 않습니다.";
+      aiStatus.textContent = "제안은 아직 반영되지 않았습니다. 변경할 항목만 선택한 뒤 저장하세요.";
+      showResult();
     } catch (err) {
       if (isCurrent(token)) aiStatus.textContent = err.message;
     } finally {
+      reviewBox.removeAttribute("aria-busy");
+      lockDraft(false);
       aiButton.disabled = false;
     }
   });
@@ -234,7 +313,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     } finally {
       uploading = false;
       submit.disabled = false;
-      image.disabled = false;
+      image.disabled = waiting; // AI 제안 대기 중이면 그쪽이 풀 때까지 둔다
       image.value = "";
     }
   });
@@ -258,30 +337,23 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       submit.disabled = false;
     }
   });
-  const rail = el("aside", { className: "editor-rail side-rail", ariaLabel: "AI 작성 도우미" },
-    el("div", { className: "side-rail-scroll" },
-      el("h2", { textContent: "AI 작성 도우미" }),
-      ...(twoStep
-        ? [el("p", { className: "meta", textContent: "본문을 쓰고 AI 점검 후 저장을 누르면 먼저 추천 제목·태그와 내용 점검이 여기 표시되고 아직 저장되지 않습니다. 최종 저장을 눌러야 글이 만들어집니다." })]
-        : [el("p", { className: "meta", textContent: "작성 중 언제든 제안을 받아 원문과 나란히 비교하세요." }), aiButton]),
-      aiStatus, suggestions));
-  return { form, rail, body };
+  return { form, body };
 }
 
 export function renderNew(token) {
-  const { form, rail } = postForm({
+  const { form } = postForm({
     submitLabel: "최종 저장",
     twoStep: true,
     token,
     save: (values) => api("/api/posts", { method: "POST", body: JSON.stringify(values) }),
   });
-  app.replaceChildren(el("h1", { textContent: "글 작성" }), form, rail);
+  app.replaceChildren(el("h1", { textContent: "글 작성" }), form);
 }
 
 export async function renderEdit(id, token) {
   const post = await api(postUrl(id));
   if (!isCurrent(token)) return;
-  const { form, rail, body } = postForm({
+  const { form, body } = postForm({
     initial: post,
     postId: id,
     submitLabel: "수정 저장",
@@ -291,12 +363,11 @@ export async function renderEdit(id, token) {
   app.replaceChildren(
     el("h1", { textContent: "글 수정" }),
     el("p", { className: "meta" }, el("a", { href: `#/posts/${encodeURIComponent(id)}`, textContent: "← 수정 취소하고 글로 돌아가기" })),
-    form, rail);
+    form);
   const offset = takeEditPosition(id, body.value);
   if (offset !== null) {
     body.focus({ preventScroll: true });
-    body.setSelectionRange(offset, offset);
-    body.scrollIntoView({ block: "center" });
+    body.setSelectionRange(offset, offset); // 문서는 스크롤하지 않고 본문 칸 안에서만 위치를 맞춘다
     requestAnimationFrame(() => {
       const line = body.value.slice(0, offset).split("\n").length - 1;
       body.scrollTop = Math.max(0, line * parseFloat(getComputedStyle(body).lineHeight || "24") - body.clientHeight / 3);

@@ -22,10 +22,11 @@ test("새 글은 처음에 본문만 받고 제목·태그 입력을 숨기며 �
   const env = await setup("#/new");
   assert.equal(metaFields(env.root).hidden, true);
   assert.equal(byName(env.root, "title").required, false); // 숨긴 필수 입력이 브라우저 제출을 막지 않게
-  assert.equal(submitButton(env.root).textContent, "AI 점검 후 저장");
+  assert.equal(submitButton(env.root).textContent, "AI 점검하기");
   assert.ok(button(env.root, "직접 입력"));
   assert.equal(button(env.root, "AI 제안 받기"), undefined); // 수동 제안 버튼은 수정 화면 전용
-  assert.match(byClass(env.root, "editor-rail")[0].textContent, /아직 저장되지 않습니다/);
+  assert.equal(byClass(env.root, "editor-rail").length, 0);
+  assert.match(byClass(env.root, "editor-review-empty")[0].textContent, /저장되지 않습니다/);
 });
 
 test("첫 저장 동작은 AI 제안만 요청하고 글을 저장하지 않으며 중복 제출을 막는다", async () => {
@@ -57,21 +58,24 @@ test("제안을 받으면 제목·태그를 AI 값으로 채워 수정할 수 �
   assert.equal(title.required, true);
   assert.equal(title.value, "인덱스");
   assert.equal(byName(env.root, "tags").value, "DB, C,C++");
-  // 390px에서 결과 패널은 폼 아래다: 먼저 결과 제목으로 포커스·스크롤해 제안을 보게 한다(제목 칸으로 되돌리지 않는다).
-  const heading = all(byClass(env.root, "editor-suggestions")[0], n => n.tag === "h2")[0];
-  assert.equal(heading.tabIndex, -1);
-  assert.equal(heading.focused, true);
-  assert.equal(heading.scrolledIntoView, true);
+  // 제안 상자로 포커스만 옮긴다. 문서 스크롤은 하지 않는다(2열 작업 공간, editor_layout.test.cjs).
+  const box = byClass(env.root, "editor-suggestions")[0];
+  assert.equal(box.tabIndex, -1);
+  assert.equal(box.focused, true);
+  assert.notEqual(box.scrolledIntoView, true);
   assert.notEqual(title.focused, true);
   assert.equal(submitButton(env.root).textContent, "최종 저장");
   assert.ok(!submitButton(env.root).disabled);
   assert.equal(button(env.root, "직접 입력"), undefined);
   assert.equal(byName(env.root, "body").value, "B+ 트리 본문"); // 본문은 자동 수정하지 않는다
   const panel = byClass(env.root, "editor-suggestions")[0];
-  assert.deepEqual(byClass(panel, "editor-tag-evidence").map(n => n.textContent), ["근거: B+ 트리", "근거: 본문"]);
-  assert.match(panel.textContent, /관련성은 직접 확인/);
+  // 제안 상자에는 내용 수정 제안만: 추천 태그 목록·기존/새 표시·근거·주의 문구를 두지 않는다(태그는 입력칸에만 채운다).
+  assert.deepEqual(byClass(panel, "editor-suggestion-section").map(s => all(s, n => n.tag === "h3")[0].textContent), ["내용 변경 검토"]);
+  assert.equal(byClass(panel, "editor-tag-evidence").length, 0);
+  assert.equal(byClass(panel, "editor-tag-options").length, 0);
+  assert.doesNotMatch(panel.textContent, /추천 태그|관련성은 직접 확인|기존 태그|새 태그|B\+ 트리$|DB/);
   assert.match(panel.textContent, /확인할 이유/);
-  assert.match(byClass(env.root, "editor-step-status")[0].textContent, /최종 저장을 눌러야/);
+  assert.equal(byClass(env.root, "editor-step-status")[0].textContent, "AI 점검 완료 · 아직 저장되지 않았습니다.");
   assert.deepEqual(urls(env), ["/api/editor/suggest"]); // 아직 저장하지 않았다
   submitForm(env.root); // 채운 값 그대로 저장하면 쉼표가 든 태그도 쪼개지지 않는다
   assert.deepEqual(JSON.parse(env.pending[1].opts.body), { title: "인덱스", body: "B+ 트리 본문", tags: ["DB", "C,C++"] });
@@ -99,8 +103,8 @@ test("AI 실패(503)면 첫 단계에 머물러 본문을 보존하고 재시도
   assert.equal(byName(env.root, "body").value, "B+ 트리 본문");
   assert.ok(!submitButton(env.root).disabled);
   assert.equal(submitButton(env.root).getAttribute("aria-disabled"), null);
-  assert.equal(submitButton(env.root).textContent, "AI 점검 후 저장");
-  assert.match(byClass(env.root, "editor-step-status")[0].textContent, /꺼져 있습니다[\s\S]*직접 입력/);
+  assert.equal(submitButton(env.root).textContent, "AI 점검하기");
+  assert.equal(byClass(env.root, "editor-step-status")[0].textContent, "AI 제안 기능이 꺼져 있습니다."); // 서버 오류 문구만
   submitForm(env.root);
   assert.deepEqual(urls(env), ["/api/editor/suggest", "/api/editor/suggest"]);
 });
@@ -152,15 +156,83 @@ test("AI 응답 전에 다른 화면으로 가면 늦은 제안을 반영하지 
   assert.equal(all(env.root, n => n.name === "title").length, 0);
 });
 
-test("AI 결과 끝의 제목·태그 고치기 버튼은 채워진 제목 칸으로 키보드 포커스를 옮긴다", async () => {
+test("점검 결과는 완료·미저장을 알리고, 제목·태그 입력은 한 벌만 두며 추천 제목을 다시 나열하지 않는다", async () => {
   const env = await draft();
   submitForm(env.root);
   env.pending[0].resolve(ok(suggestion));
   await tick();
   const panel = byClass(env.root, "editor-suggestions")[0];
-  const jump = button(panel, "제목·태그 고치기");
-  assert.equal(panel.children.at(-1), jump); // 결과를 다 읽은 뒤 이어지는 동작
-  jump.listeners.click();
+  assert.equal(all(panel, n => n.tag === "h2").length, 0); // 완료·미저장은 결과 제목 대신 하단 상태 문구로 알린다
+  assert.match(byClass(env.root, "editor-step-status")[0].textContent, /AI 점검 완료[\s\S]*아직 저장되지 않았습니다/);
+  assert.equal(all(env.root, n => n.name === "title").length, 1);
+  assert.equal(all(env.root, n => n.id === "p-tags").length, 1);
+  assert.equal(button(panel, "제목·태그 고치기"), undefined);
+  assert.equal(all(panel, n => n.tag === "dt").length, 0);
+});
+
+
+test("새 글 점검 결과에서도 이 변경 적용·되돌리기를 쓰고, 수동 편집 충돌은 직접 수정으로 안내한다(재점검 버튼 없음)", async () => {
+  const env = await draft("B+ 트리 본문");
+  submitForm(env.root);
+  env.pending[0].resolve(ok(suggestion));
+  await tick();
+  const change = byClass(env.root, "editor-issue")[0];
+  const body = byName(env.root, "body");
+  button(change, "이 변경 적용").listeners.click();
+  assert.equal(body.value, "B+ 트리 권고");
+  body.value = "B+ 트리 권고 추가";
+  button(change, "되돌리기").listeners.click();
+  assert.equal(body.value, "B+ 트리 권고 추가");
+  const state = byClass(change, "editor-issue-state")[0].textContent;
+  assert.match(state, /직접 고쳐/);
+  assert.doesNotMatch(state, /AI 제안 받기/);
+  submitForm(env.root);
+  assert.deepEqual(JSON.parse(env.pending[1].opts.body), { title: "인덱스", body: "B+ 트리 권고 추가", tags: ["DB", "C,C++"] });
+});
+
+test("지적이 없으면 새 글 결과는 빈 상태만 보이고 건수·적용 버튼을 만들지 않는다", async () => {
+  const env = await draft();
+  submitForm(env.root);
+  env.pending[0].resolve(ok({ ...suggestion, issues: [] }));
+  await tick();
+  const panel = byClass(env.root, "editor-suggestions")[0];
+  assert.match(panel.textContent, /지적한 내용이 없습니다/);
+  assert.equal(byClass(panel, "editor-issue-count").length, 0);
+  assert.equal(button(panel, "이 변경 적용"), undefined);
+});
+
+// 점검을 기다리는 동안 본문·첨부를 고칠 수 없다. 끝나면(성공·실패·직접 입력 전환) 다시 편집할 수 있다.
+const lockState = (root) => [byName(root, "title").readOnly, byName(root, "body").readOnly, byName(root, "tags").readOnly,
+  all(root, n => n.id === "p-image")[0].disabled].map(Boolean);
+
+test("새 글 AI 점검을 기다리는 동안 입력·첨부를 막고 이유를 알리며, 응답 뒤 다시 편집할 수 있다", async () => {
+  const env = await draft();
+  submitForm(env.root);
+  assert.deepEqual(lockState(env.root), [true, true, true, true]);
+  assert.ok(!byName(env.root, "body").disabled);
+  assert.match(byClass(env.root, "editor-step-status")[0].textContent, /AI 제안을 기다리는 동안에는 편집할 수 없습니다/);
+  env.pending[0].resolve(ok(suggestion));
+  await tick();
+  assert.deepEqual(lockState(env.root), [false, false, false, false]);
+});
+
+test("새 글 AI 점검이 실패해도 입력 잠금을 푼다", async () => {
+  const env = await draft();
+  submitForm(env.root);
+  assert.deepEqual(lockState(env.root), [true, true, true, true]);
+  env.pending[0].resolve(ok({ error: { message: "실패" } }, 503));
+  await tick();
+  assert.deepEqual(lockState(env.root), [false, false, false, false]);
+});
+
+test("점검 대기 중 직접 입력을 누르면 기다리지 않고 바로 입력을 풀고, 늦은 응답 뒤에도 풀린 채다", async () => {
+  const env = await draft();
+  submitForm(env.root);
+  assert.deepEqual(lockState(env.root), [true, true, true, true]);
+  button(env.root, "직접 입력").listeners.click();
+  assert.deepEqual(lockState(env.root), [false, false, false, false]);
   assert.equal(byName(env.root, "title").focused, true);
-  assert.equal(byName(env.root, "title").value, "인덱스");
+  env.pending[0].resolve(ok(suggestion));
+  await tick();
+  assert.deepEqual(lockState(env.root), [false, false, false, false]);
 });

@@ -22,6 +22,7 @@ class Element {
   append(...c) {
     for (const n of c) {
       const node = typeof n === "string" ? Object.assign(new Element("#text"), { textContent: n }) : n;
+      if (node.parentElement?.children.includes(node)) node.remove(); // 실제 DOM처럼 이미 붙은 노드는 옮긴다
       node.parentElement = this;
       this.children.push(node);
     }
@@ -63,9 +64,10 @@ class Element {
     assert.equal(sel, "pre > code.language-mermaid");
     return all(this, (n) => n.tag === "code" && n.className === "language-mermaid" && n.parentElement?.tag === "pre");
   }
-  // textarea.setRangeText(text, start, end, "end") 동작
+  // textarea.setRangeText(text, start, end, "end") 동작. 실제 textarea처럼 CRLF·단독 CR을 LF로 저장한다.
   setRangeText(text, start, end, mode) {
     assert.equal(mode, "end");
+    text = text.replace(/\r\n?/g, "\n");
     this.value = this.value.slice(0, start) + text + this.value.slice(end);
     this.selectionStart = this.selectionEnd = start + text.length;
   }

@@ -145,6 +145,15 @@ def test_suggestion_prompt_treats_comments_as_review_material():
     assert "댓글" in instruction and "검증" in instruction
 
 
+def test_issue_suggestion_is_a_literal_replacement_not_an_instruction():
+    chat = FakeChat('{"title":"짧은제목","tags":[],"issues":[]}')
+    EditorSuggester(chat).suggest("", "본문", [])
+    instruction = chat.calls[0][0]
+    assert "excerpt를 대체할" in instruction
+    assert "설명이나 명령을 넣지 마라" in instruction
+    assert "대체하기 어려운 지적" not in instruction  # 적용 여부는 사람이 고른다: 고칠 문구가 어렵다고 지적을 빼지 않는다
+
+
 @pytest.mark.parametrize("payload", [{"title": "x", "body": ""}, {"title": "x", "body": 3},
                                     {"title": "x", "body": "본문", "tags": []}])
 def test_api_rejects_bad_inputs_before_generation(payload):
