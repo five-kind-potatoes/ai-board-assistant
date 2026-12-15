@@ -18,7 +18,7 @@ const answers = document.getElementById("answers");
 function sourceItem(source) {
   const [head, ...body] = source.text.split("\n");
   return el("li", { class: "source" },
-    el("a", { href: source.url, class: "source-head" },
+    el("a", { href: source.url, class: "source-head", ...(source.url.startsWith("http") && !source.url.startsWith(location.origin) ? { target: "_blank", rel: "noopener" } : {}) },
       el("span", { class: "source-num" }, `[${source.number}]`),
       head),
     el("p", { class: "muted clamp" }, body.join(" ")));

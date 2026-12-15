@@ -13,13 +13,17 @@
 - 답변(answer)은 찾은 조각만 근거로 채팅 모델이 답하고, 답에 쓴 근거를 같이 돌려줘요.
   9단계 에이전트는 search()를 "감자밭 검색 도구"로 가져다 써요.
 - 검색은 기간과 원본 종류로 좁힐 수 있고, 가장 비슷한 조각의 점수가 MIN_SCORE보다 낮으면 근거가 부족하다고 봐요 (9-4).
+- 검색은 임베딩 유사도에 키워드 일치도를 더해요 (9-5). 짧은 질문("지각비 규칙")은 여러 주제가 섞인 조각과
+  유사도가 낮게 나와서, 질문의 드문 낱말이 조각에 그대로 있으면 근거로 인정해요.
+- 팀 GitHub Discussions도 조각으로 넣어요 (9-5). 저장할 때 바로 바뀌지 않고, reindex를 돌릴 때 맞춰요.
+  작성자는 넣지 않고, 근거 링크는 GitHub 주소 그대로예요.
 """
 import functools
 import logging
 import math
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 
 from openai import OpenAI, OpenAIError
 
@@ -29,6 +33,7 @@ from repositories import core_times as core_times_repo
 from repositories import members as members_repo
 from repositories import posts as posts_repo
 from repositories import sprints as sprints_repo
+from services import github_discussions
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +45,7 @@ SOURCE_LABELS = {
     "comment": "댓글",
     "sprint_retro": "스프린트 팀 회고",
     "core_time": "코어타임",
+    "discussion": "GitHub 토론",
 }
 
 UNKNOWN_MEMBER = "(지금은 없는 팀원)"
@@ -51,6 +57,12 @@ NOT_FOUND = "기록에서 찾지 못했어요."
 # 노트북에서 기록에 있는 질문은 0.46~0.62, 없는 질문은 0.28~0.40이 나와서 그 사이로 정했어요
 MIN_SCORE = 0.42
 NOT_ENOUGH = "관련 기록이 부족해서 답하지 못했어요. 기록에서 찾지 못했어요."
+
+# 키워드 일치도 (9-5): 질문 낱말 중 조각에 들어 있는 비율. 드문 낱말일수록 무겁게 쳐요 (IDF 가중치).
+# 순위는 "유사도 + KEYWORD_WEIGHT × 일치도"로 정하고, 유사도가 MIN_SCORE보다 낮아도 일치도가
+# MIN_KEYWORD 이상이면 근거로 인정해요. 노트북 9-5에서 기록에 있는/없는 질문으로 정했어요.
+KEYWORD_WEIGHT = 0.2
+MIN_KEYWORD = 0.5
 
 
 # ---------- 임베딩 ----------
@@ -207,6 +219,104 @@ def build_core_time_chunks(core_time):
                         "/coretime", core_time["date"])
 
 
+# ---------- GitHub Discussions → 조각 (9-5) ----------
+
+_MD_RULES = [
+    (re.compile(r"<!--.*?-->", re.S), ""),                                  # HTML 주석
+    (re.compile(r"```mermaid.*?```", re.S), ""),                            # 그림(다이어그램) 코드
+    (re.compile(r"!\[([^\]]*)\]\([^)]*\)"), lambda m: f"(그림: {m[1]})" if m[1] else ""),  # 이미지
+    (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),                          # 링크는 글자만
+    (re.compile(r"<[^<>\n]+>"), " "),                                        # <br/>, <sub> 같은 태그
+    (re.compile(r"(?<![\w/.])@[A-Za-z0-9][A-Za-z0-9-]*"), "@팀원"),          # 멘션: 사람 정보를 남기지 않아요
+    (re.compile(r"^\s*\|?\s*:?-{3,}.*$", re.M), ""),                          # 구분선, 표 머리 구분 줄
+]
+_BOT_CALL = re.compile(r"^@\S+\s*[^\n]{0,20}$")   # "@claude 검토해줘" 같은 봇 부르기 댓글
+
+
+def clean_markdown(text):
+    """GitHub Markdown을 검색용 글자로 다듬어요 (주석, 다이어그램, 이미지 주소, 태그, 멘션 빼기)."""
+    text = (text or "").replace("\r\n", "\n")
+    if _BOT_CALL.match(text.strip()):
+        return ""
+    for pattern, repl in _MD_RULES:
+        text = pattern.sub(repl, text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+
+
+def split_sections(text):
+    """Markdown을 소제목 단위로 나눠요. [(소제목 경로, 본문)]. 경로는 '큰 제목 > 작은 제목'이에요 (## 부터).
+    회의록처럼 긴 글은 주제가 소제목마다 바뀌어서, 섞지 않고 나눠야 검색이 잘 돼요."""
+    sections, path, lines = [], [], []
+
+    def flush():
+        body = "\n".join(lines).strip()
+        if body:
+            sections.append((" > ".join(t for lv, t in path if lv > 1), body))  # 맨 위 제목(#)은 글 제목과 겹쳐서 빼요
+        lines.clear()
+
+    for line in text.splitlines():
+        m = _HEADING.match(line.strip())
+        if m:
+            flush()
+            level, title = len(m[1]), m[2].strip(" #")
+            path = [(lv, t) for lv, t in path if lv < level] + [(level, title)]
+        else:
+            lines.append(line)
+    flush()
+    return sections
+
+
+def _make_section_chunks(source_type, source_id, header, text, url, date):
+    """소제목마다 나눈 뒤 각각 CHUNK_SIZE 안팎으로 자르고, 조각마다 소제목 경로를 붙여요."""
+    pieces = [(path, piece) for path, body in split_sections(text) for piece in split_text(body)] or [("", "")]
+    docs = []
+    for seq, (path, piece) in enumerate(pieces):
+        body = f"[{path}]\n{piece}" if path else piece
+        docs.append({
+            "source_type": source_type,
+            "source_id": source_id,
+            "post_id": None,
+            "seq": seq,
+            "text": f"{header} ({seq + 1}/{len(pieces)})\n{body}" if len(pieces) > 1 else f"{header}\n{body}".strip(),
+            "url": url,
+            "date": date,
+            "embedding": None,
+            "created_at": now_utc(),
+        })
+    return docs
+
+
+def _github_date(iso):
+    """GitHub 시각('2026-12-12T06:02:00Z') → 이 컴퓨터 시간대의 날짜 문자열."""
+    return _local_date(datetime.fromisoformat(iso.replace("Z", "+00:00")))
+
+
+def build_discussion_chunks(discussion):
+    """discussion 하나(글 + 댓글 + 답글)의 조각. 모두 source_id가 discussion id라서 한꺼번에 바꿔 끼워요.
+    글이 길고 소제목이 많아서, 소제목 단위로 나누고 조각마다 소제목 경로를 붙여요."""
+    title = discussion["title"]
+    date = _github_date(discussion["created_at"])
+    docs = _make_section_chunks("discussion", discussion["id"],
+                                _header("discussion", title, discussion["category"], date),
+                                clean_markdown(discussion["body"]), discussion["url"], date)
+    for c in discussion["comments"]:
+        body = clean_markdown(c["body"])
+        if not body:
+            continue
+        c_date = _github_date(c["created_at"])
+        kind = "답글" if c["is_reply"] else "댓글"
+        header = _header("discussion", f"'{title}' 토론에 단 {kind}",
+                         "채택된 답" if c["is_answer"] else "", c_date)
+        docs += _make_section_chunks("discussion", discussion["id"], header, body, c["url"], c_date)
+    for seq, doc in enumerate(docs):
+        doc["seq"] = seq
+        doc["source_version"] = discussion["version"]
+    return docs
+
+
 # ---------- 저장 ----------
 
 def _attach_embeddings(docs):
@@ -241,13 +351,45 @@ def build_all_chunks():
     return docs
 
 
+def _fetch_discussions():
+    """(discussion 목록, None) 또는 못 읽었으면 (None, 이유)."""
+    try:
+        return github_discussions.fetch_all(), None
+    except github_discussions.DiscussionsError as e:
+        log.warning("GitHub Discussions를 읽지 못해서 건너뛰어요: %s", e)
+        return None, str(e)
+
+
 def reindex_all():
-    """조각을 모두 지우고 처음부터 다시 만들어요. 결과 요약을 돌려줘요."""
+    """조각을 모두 지우고 처음부터 다시 만들어요. 결과 요약을 돌려줘요.
+    GitHub Discussions를 못 읽으면 discussion만 건너뛰고, 전에 만든 discussion 조각은 그대로 둬요."""
     docs = build_all_chunks()
+    discussions, error = _fetch_discussions()
+    for discussion in discussions or []:
+        docs += build_discussion_chunks(discussion)
     embedded = _attach_embeddings(docs)
-    chunks_repo.delete_all()
+    chunks_repo.delete_all(keep_types=["discussion"] if discussions is None else None)
     chunks_repo.insert_many(docs)
-    return {"chunks": len(docs), "embedded": len(docs) if embedded else 0}
+    return {"chunks": len(docs), "embedded": len(docs) if embedded else 0,
+            "discussions": None if discussions is None else len(discussions), "discussion_error": error}
+
+
+def reindex_discussions():
+    """discussion 조각만 맞춰요. 버전(마지막 수정 시각과 댓글 수)이 바뀐 discussion만 다시 만들고,
+    저장소에서 사라졌거나 SKIP에 적은 discussion의 조각은 지워요. 못 읽으면 DiscussionsError."""
+    discussions = github_discussions.fetch_all()
+    stored = chunks_repo.source_versions("discussion")
+    changed = [d for d in discussions if stored.get(d["id"]) != d["version"]]
+    removed = set(stored) - {d["id"] for d in discussions}
+    sources = [("discussion", d["id"], build_discussion_chunks(d)) for d in changed]
+    docs = [doc for _, _, ds in sources for doc in ds]
+    embedded = _attach_embeddings(docs)
+    for _, source_id, ds in sources:
+        chunks_repo.replace_source("discussion", source_id, ds)
+    for source_id in removed:
+        chunks_repo.delete_source("discussion", source_id)
+    return {"discussions": len(discussions), "changed": len(changed), "removed": len(removed),
+            "chunks": len(docs), "embedded": len(docs) if embedded else 0}
 
 
 def reindex_failed():
@@ -407,14 +549,56 @@ def similar_posts(title, content, k=TOP_K, exclude_post_oid=None):
     return [(post_oid, round(score, 3)) for post_oid, score in ranked[:k]]
 
 
+_JOSA = sorted(("은 는 이 가 을 를 에 의 도 로 으로 에서 에게 와 과 랑 이랑 하고 이야 야 요 이요 "
+                "인가 이지 까지 부터 만 보다 처럼").split(), key=len, reverse=True)
+_STOPWORDS = set(("우리 우리팀 팀 뭐 뭐야 뭐지 뭐로 어떻게 언제 어디 어디에 어디로 몇 시에 알려 줘 이번 지난 "
+                  "그 이 저 것 거 관련 내용 기록 얼마 무슨 어떤 어느 혹시 정리 정리해").split())
+_VERB_PARTS = ("했", "였", "었", "았", "겠", "쳤", "꿨", "렸", "냈", "졌", "뒀")   # 했지, 뭐였더라, 고쳤어 같은 말끝
+_VERB_ENDS = ("해", "할", "까", "더라", "먹지")
+
+
+def query_keywords(query):
+    """질문에서 찾을 낱말 (조사, 묻는 말, 동사 말끝은 빼요). 형태소 분석 없이 간단한 규칙으로 해요."""
+    words = []
+    for w in re.findall(r"[0-9A-Za-z가-힣]+", query.lower()):
+        for josa in _JOSA:
+            if len(w) > len(josa) + 1 and w.endswith(josa):
+                w = w[:-len(josa)]
+                break
+        if (len(w) < 2 or w in _STOPWORDS or w in words
+                or any(p in w for p in _VERB_PARTS) or w.endswith(_VERB_ENDS)):
+            continue
+        words.append(w)
+    return words
+
+
+def _contains(word, text):
+    """조각에 낱말이 있는지. 세 글자 이상이면 끝 글자를 뗀 말도 봐요 ('지각비' → '지각')."""
+    return word in text or (len(word) >= 3 and word[:-1] in text)
+
+
+def _keyword_scores(words, texts):
+    """조각마다 키워드 일치도(0~1). 드문 낱말일수록 무겁게 쳐요 (IDF)."""
+    if not words or not texts:
+        return [0.0] * len(texts)
+    n = len(texts)
+    weights = {w: math.log((n - (df := sum(_contains(w, t) for t in texts)) + 0.5) / (df + 0.5) + 1)
+               for w in words}
+    total = sum(weights.values())
+    return [sum(weights[w] for w in words if _contains(w, t)) / total for t in texts]
+
+
 def search(query, k=TOP_K, since=None, until=None, source_types=None):
-    """질문과 가장 비슷한 조각 k개 (비슷한 순). 각 결과는 종류, 텍스트, 링크, 날짜, 유사도 점수를 담아요.
+    """질문과 가장 비슷한 조각 k개 (비슷한 순). 각 결과는 종류, 텍스트, 링크, 날짜,
+    유사도 점수(score), 키워드 일치도(keyword), 근거로 쓸 만한지(relevant)를 담아요.
+    순위는 유사도 + KEYWORD_WEIGHT × 일치도예요. relevant는 유사도가 MIN_SCORE 이상이거나 일치도가 MIN_KEYWORD 이상일 때예요.
     since·until('YYYY-MM-DD'), source_types(SOURCE_LABELS의 키)로 범위를 좁히면 유사도를 계산하기 전에 걸러요.
     키가 없거나 임베딩 API가 실패하면 RagError를 내요."""
     query_vector = _embed_query(query)
     candidates = chunks_repo.list_with_embedding(source_types=source_types, since=since, until=until)
-    scored = [(_cosine(query_vector, c["embedding"]), c) for c in candidates]
-    scored.sort(key=lambda pair: pair[0], reverse=True)
+    keyword = _keyword_scores(query_keywords(query), [c["text"].lower() for c in candidates])
+    scored = [(_cosine(query_vector, c["embedding"]), kw, c) for c, kw in zip(candidates, keyword)]
+    scored.sort(key=lambda row: row[0] + KEYWORD_WEIGHT * row[1], reverse=True)
     return [{
         "source_type": c["source_type"],
         "label": SOURCE_LABELS[c["source_type"]],
@@ -422,12 +606,14 @@ def search(query, k=TOP_K, since=None, until=None, source_types=None):
         "url": c["url"],
         "date": c["date"],
         "score": round(score, 3),
-    } for score, c in scored[:k]]
+        "keyword": round(kw, 2),
+        "relevant": score >= MIN_SCORE or kw >= MIN_KEYWORD,
+    } for score, kw, c in scored[:k]]
 
 
 # ---------- 답변 ----------
 
-ANSWER_INSTRUCTIONS = f"""너는 '감자밭 협업 AI 매니저'야. 팀이 남긴 기록(회고 글, 댓글, 스프린트 팀 회고, 코어타임)에서 찾은 근거만 보고 질문에 답해.
+ANSWER_INSTRUCTIONS = f"""너는 '감자밭 협업 AI 매니저'야. 팀이 남긴 기록(회고 글, 댓글, 스프린트 팀 회고, 코어타임, GitHub 토론)에서 찾은 근거만 보고 질문에 답해.
 
 규칙
 1. 근거에 있는 내용만 답해. 근거로 답할 수 없으면 다른 말 없이 "{NOT_FOUND}"라고만 답해. 추측하거나 지어내지 마.
@@ -461,7 +647,8 @@ def answer(question):
     results = search(question)
     if not results:
         return {"answer": NOT_FOUND, "found": False, "sources": []}
-    if results[0]["score"] < MIN_SCORE:  # 가장 비슷한 조각도 관련이 적으면 LLM을 부르지 않아요
+    results = [r for r in results if r["relevant"]]
+    if not results:  # 관련 있는 조각이 없으면 LLM을 부르지 않아요
         return {"answer": NOT_ENOUGH, "found": False, "sources": []}
 
     user_input = (f"오늘 날짜: {date.today().isoformat()}\n\n"

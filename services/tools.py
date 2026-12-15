@@ -182,9 +182,9 @@ def _check_optional_date(value, name):
 
 
 def search_records(query, k=SEARCH_K_DEFAULT, since=None, until=None, source_types=None):
-    """팀 기록(회고 글, 댓글, 팀 회고, 코어타임)에서 query와 비슷한 조각 k개 (비슷한 순).
+    """팀 기록(회고 글, 댓글, 팀 회고, 코어타임, GitHub 토론)에서 query와 비슷한 조각 k개 (비슷한 순).
     since·until로 기간을, source_types로 원본 종류를 좁힐 수 있어요.
-    범위 없이 찾을 때는 점수가 rag.MIN_SCORE보다 낮은 조각을 빼요 (관련 없는 조각을 근거로 쓰지 않게).
+    범위 없이 찾을 때는 근거로 쓸 만하지 않은 조각(rag.search의 relevant가 False)을 빼요 (관련 없는 조각을 근거로 쓰지 않게).
     기간이나 종류로 범위를 좁히면 그 범위를 훑어보는 거라서 점수로 빼지 않아요
     (짧은 검색어는 점수가 낮게 나와서, 범위 안의 맞는 조각까지 빠질 수 있어요)."""
     query = query.strip() if isinstance(query, str) else ""
@@ -209,12 +209,14 @@ def search_records(query, k=SEARCH_K_DEFAULT, since=None, until=None, source_typ
         raise ToolFailure(AI_UNAVAILABLE, str(e)) from None
 
     narrowed = bool(since or until or source_types)
-    kept = results if narrowed else [r for r in results if r["score"] >= rag.MIN_SCORE]
+    kept = results if narrowed else [r for r in results if r["relevant"]]
     if kept:
-        note = "score는 질문과의 비슷한 정도(코사인 유사도)예요."
+        note = "score는 질문과의 비슷한 정도(코사인 유사도), keyword는 질문 낱말이 조각에 들어 있는 정도(0~1)예요."
     elif results and not narrowed:
-        note = (f"가장 비슷한 조각도 점수가 {results[0]['score']}로 기준({rag.MIN_SCORE})보다 낮아서 뺐어요. "
-                "관련 기록이 부족해요. 지어내지 말고 기록에서 찾지 못했다고 답하세요.")
+        note = (f"가장 비슷한 조각도 점수가 {results[0]['score']}로 기준({rag.MIN_SCORE})보다 낮고 "
+                f"질문 낱말도 거의 없어서 뺐어요. 관련 기록이 부족해요. "
+                "검색어에 낱말을 덧붙였다면 핵심 낱말만 짧게(예: '지각비 규칙') 한 번 더 찾아보고, "
+                "그래도 없으면 지어내지 말고 기록에서 찾지 못했다고 답하세요.")
     else:
         note = "조건에 맞는 기록이 없어요."
     base = _base_url()
@@ -222,8 +224,8 @@ def search_records(query, k=SEARCH_K_DEFAULT, since=None, until=None, source_typ
         "query": query,
         "filters": {k_: v for k_, v in {"since": since, "until": until, "source_types": source_types}.items() if v},
         "enough": bool(kept),
-        "results": [{"rank": i, "type": r["label"], "date": r["date"], "score": r["score"],
-                     "url": base + r["url"], "text": r["text"]}
+        "results": [{"rank": i, "type": r["label"], "date": r["date"], "score": r["score"], "keyword": r["keyword"],
+                     "url": _absolute_url(base, r["url"]), "text": r["text"]}
                     for i, r in enumerate(kept, 1)],
         "note": note,
     }
@@ -233,6 +235,11 @@ def search_records(query, k=SEARCH_K_DEFAULT, since=None, until=None, source_typ
 
 def _base_url():
     return os.getenv(BASE_URL_ENV, DEFAULT_BASE_URL).rstrip("/")
+
+
+def _absolute_url(base, url):
+    """감자밭 주소(/posts/..)에는 base를 붙이고, GitHub 토론처럼 이미 완전한 주소는 그대로 둬요."""
+    return url if url.startswith(("http://", "https://")) else base + url
 
 
 def _post_url(post_oid):

@@ -1,6 +1,6 @@
 """RAG 조각(chunks) 컬렉션.
 
-조각 하나는 원본(글, 댓글, 팀 회고, 코어타임) 하나의 일부예요. 원본 하나가 여러 조각이 될 수 있어요.
+조각 하나는 원본(글, 댓글, 팀 회고, 코어타임, GitHub 토론) 하나의 일부예요. 원본 하나가 여러 조각이 될 수 있어요.
 임베딩에 실패한 조각은 embedding이 None이에요.
 """
 from db import get_db
@@ -28,8 +28,17 @@ def insert_many(docs):
         get_db().chunks.insert_many(docs)
 
 
-def delete_all():
-    get_db().chunks.delete_many({})
+def delete_all(keep_types=None):
+    """조각을 모두 지워요. keep_types에 적은 종류는 남겨요."""
+    get_db().chunks.delete_many({"source_type": {"$nin": list(keep_types)}} if keep_types else {})
+
+
+def source_versions(source_type):
+    """그 종류의 원본별 버전 {source_id: source_version}. 바뀐 원본만 다시 만들 때 써요 (GitHub 토론)."""
+    return {row["_id"]: row["version"] for row in get_db().chunks.aggregate([
+        {"$match": {"source_type": source_type}},
+        {"$group": {"_id": "$source_id", "version": {"$first": "$source_version"}}},
+    ])}
 
 
 def list_without_embedding():
