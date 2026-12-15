@@ -117,7 +117,7 @@ def search_posts(keyword: str = "", tag: str = "", date_from: str = "", date_to:
     """청년정책 게시글 검색. 조건을 최소 1개 줘야 함. 본문 없이 id·제목·금액만 돌려주므로 자세한 내용은 get_post(id)로 봄.
     keyword: 띄어쓰기로 여러 단어 → 모두 포함한 글 / tag: 태그 하나 (예: 중위소득)
     date_from, date_to: YYYY-MM-DD, 사업기간이 이 범위와 겹치는 글 (날짜가 적힌 글만 걸림)
-    sido: 서울·부산·전국 등 / category: 주거·취업·금융·농업·교육·창업·건강·문화·참여 / limit: 1~10"""
+    sido: 서울·부산·전국 등 / category: 주거·취업·금융·농업·어업·교육·창업·건강·문화·청년활동 / limit: 1~10"""
     if not any([keyword, tag, date_from, date_to, sido, category]):
         return {"error": "INVALID_ARGUMENT", "message": "검색 조건을 최소 1개 줘야 함"}
     if not 1 <= limit <= MAX_RESULTS:
