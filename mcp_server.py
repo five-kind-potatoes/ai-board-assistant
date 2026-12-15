@@ -2,6 +2,7 @@ from mcp.server.mcpserver import MCPServer # mcp 2.x: FastMCP → MCPServer로 �
 from difflib import SequenceMatcher
 from scripts.import_youth_api import norm           # 온통청년 가져올 때 쓴 제목 정규화 규칙 재사용
 import db
+import estimate                           # '나 얼마 받아?' 합계 계산 (app.py와 같이 씀)
 import re
 from datetime import date, datetime        # 기존 date 줄에 datetime 추가
 import json, time, functools, inspect
@@ -32,6 +33,14 @@ def summarize_result(result):
         return f"{result['error']}: {result.get('message', '')}"
     if "posts" in result:
         return f"{result['count']}건"
+    if "policies" in result:                                   # recommend_policies
+        return f"추천 {result['count']}건 / 후보 {result['candidates']}건"
+    if "checks" in result:                                     # check_eligibility
+        return f"verdict={result['verdict']}"
+    if "auto" in result:                                       # estimate_benefit
+        return f"자동 {result['auto']['total']:,}원, 신청 {result['apply']['total']:,}원, 대출 최대 {result['loan']['max_limit']:,}원"
+    if "links" in result:                                      # get_policy_sources
+        return f"링크 {len(result['links'])}개, PDF {len(result['documents'])}건 ({result['pdf_search']})"
     if "candidates" in result:
         return f"verdict={result['verdict']}, 후보 {len(result['candidates'])}건, embedding={result['embedding']}"
     if "summary" in result:
@@ -228,6 +237,265 @@ def summarize_thread(post_id: int) -> dict:
     conn.commit()
     conn.close()
     return {"post_id": post_id, "summary": summary, "source": "generated", "comment_count": n, "updated_at": now}
+
+
+# ───────── '나 얼마 받아?' 핵심 tool: 자격·금액·추천·출처 ─────────
+SIDOS = ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기",
+         "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"]
+PERIOD_RE = re.compile(r"(\d{4}\.\d{2}\.\d{2}) ~ (\d{4}\.\d{2}\.\d{2})")
+YOUTHCENTER_URL = "https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/{}"   # import_youth_api.py와 같은 형식
+
+
+def bad(message):
+    return {"error": "INVALID_ARGUMENT", "message": message}
+
+
+def parse_profile(gender, age, sido, status, income, required=True):
+    """내 조건 검증·정리 → (profile, None) 또는 (None, 오류 dict)
+    required=False면 빈 값은 '안 따짐'으로 보고 넘어감 (check_eligibility용)"""
+    p = {}
+    if gender:
+        if gender not in ("남성", "여성"):
+            return None, bad("gender는 남성 또는 여성")
+        p["gender"] = gender
+    if age is not None:
+        if not 15 <= age <= 49:
+            return None, bad("age는 만 15~49세")
+        p["age"] = age
+    if sido:
+        if sido not in SIDOS:
+            return None, bad(f"sido는 {', '.join(SIDOS)} 중 하나")
+        p["sido"] = sido
+    if status:
+        if status not in db.STATUSES:
+            return None, bad(f"status는 {', '.join(db.STATUSES)} 중 하나")
+        p["status"] = status
+    if income not in ("", None):
+        s = str(income).strip().rstrip("%")
+        if s == "unknown":
+            p["income"] = "unknown"
+        elif s.isdigit() and int(s) <= 300:
+            p["income"] = int(s)
+        else:
+            return None, bad("income은 중위소득 %(0~300 정수) 또는 unknown")
+    if required:
+        missing = [k for k in ("gender", "age", "sido", "status", "income") if k not in p]
+        if missing:
+            return None, bad(f"필수 조건 빠짐: {', '.join(missing)}")
+    return p, None
+
+
+def period_state(post, today=None):
+    """신청기간 → (open|ended|upcoming|unknown, 설명). 날짜형('2026.01.01 ~ 2026.12.31')과 '상시'만 판단함"""
+    text = post.get("apply_period") or ""
+    m = PERIOD_RE.search(text)
+    if not m:
+        return ("open", "상시 모집") if "상시" in text else ("unknown", text or "기간 없음")
+    start, end = m.groups()
+    t = (today or date.today()).strftime("%Y.%m.%d")
+    if end < t:
+        return "ended", f"{end} 마감"
+    if start > t:
+        return "upcoming", f"{start} 시작 예정"
+    return "open", f"{end}까지"
+
+
+def eligibility_checks(post, p, sigungu=""):
+    """조건별 판정 → [{item, result: ok|unknown|excluded, reason}]. 준 조건만 따짐"""
+    checks = []
+
+    def add(item, result, reason):
+        checks.append({"item": item, "result": result, "reason": reason})
+
+    if "age" in p:
+        lo, hi = post.get("age_min"), post.get("age_max")
+        ok = (lo is None or lo <= p["age"]) and (hi is None or p["age"] <= hi)
+        rng = f"{lo or ''}~{hi or ''}세" if lo or hi else "나이 제한 없음"
+        add("나이", "ok" if ok else "excluded", f"만 {p['age']}세, 대상 {rng}")
+    if "sido" in p:
+        psido = post.get("sido") or ""
+        if f"{p['sido']} 외 거주자" in (post.get("tags") or ""):
+            add("지역", "excluded", f"{p['sido']} 밖에 사는 사람 대상(이주 사업)")
+        else:
+            add("지역", "ok" if psido in (p["sido"], "전국") else "excluded", f"{p['sido']} 거주, 대상 {psido}")
+    if sigungu and post.get("sigungu"):          # 시군구 글일 때만 따짐 (시도 단위 글은 시군구 무관)
+        add("시군구", "ok" if post["sigungu"] == sigungu else "excluded", f"{sigungu} 거주, 대상 {post['sigungu']}")
+    if "gender" in p:
+        g = post.get("gender") or ""
+        add("성별", "ok" if g in ("", p["gender"]) else "excluded", f"대상 {g or '성별 무관'}")
+    if "status" in p:
+        r = db.match_status(post, p["status"])
+        st, ex = post.get("eligible_status") or "", post.get("exclude_status") or ""
+        if r == "eligible":
+            reason = f"대상: {st}"
+        elif r == "unknown":
+            reason = "대상 상태가 안 적혀 있음, 공고 확인 필요"
+        elif p["status"] in db._split(ex):
+            reason = f"제외 대상: {ex}"
+        elif p["status"] == "공무원" and post.get("category") == "창업":
+            reason = "공무원은 겸직 금지라 창업 정책 제외"
+        else:
+            reason = f"대상: {st} ({p['status']} 없음)"
+        add("현재 상태", "ok" if r == "eligible" else r, reason)
+    if "income" in p:
+        r = db.match_income(post, p["income"])
+        limit = post.get("income_limit")
+        if r == "ok":
+            reason = f"내 {p['income']}%, 기준 {limit}% 이하" if limit is not None else "소득 기준 없음"
+        elif r == "unknown":
+            reason = "소득 기준 있음, 상한 % 미기재 → 공고 확인" if limit is None else f"기준 {limit}% 이하, 내 소득 모름"
+        else:
+            reason = f"내 {p['income']}% > 기준 {limit}%"
+        add("소득", r, reason)
+    state, when = period_state(post)
+    add("신청 기간", {"open": "ok", "ended": "excluded"}.get(state, "unknown"), when)
+    return checks
+
+
+def verdict_of(checks):
+    results = {c["result"] for c in checks}
+    return "excluded" if "excluded" in results else "check" if "unknown" in results else "eligible"
+
+
+@mcp.tool()
+@logged
+def check_eligibility(post_id: int, gender: str = "", age: int | None = None, sido: str = "",
+                      sigungu: str = "", status: str = "", income: int | str = "") -> dict:
+    """정책 1개가 내 조건으로 되는지 판정하고 조건마다 이유를 돌려줌. 준 조건만 따짐(최소 1개).
+    verdict: eligible(모두 충족) | check(확인 필요 있음) | excluded(하나라도 불가)
+    gender: 남성|여성 / age: 만 나이 / sido: 서울·전남 등 / sigungu: 목포시 등
+    status: 구직·중소기업·대학생 등 / income: 중위소득 %(숫자) 또는 unknown"""
+    if post_id < 1:
+        return bad("post_id는 1 이상의 정수")
+    p, err = parse_profile(gender, age, sido, status, income, required=False)
+    if err:
+        return err
+    if not p and not sigungu:
+        return bad("조건을 최소 1개 줘야 함")
+    post = db.get_post(post_id)
+    if post is None:
+        return {"error": "NOT_FOUND", "message": f"{post_id}번 글이 없음"}
+    checks = eligibility_checks(post, p, sigungu)
+    return {"post_id": post_id, "title": post["title"], "verdict": verdict_of(checks),
+            "checks": checks, "apply_url": post.get("apply_url")}
+
+
+def brief(p):
+    """목록용 짧은 정책 정보 (본문 제외)"""
+    return {"id": p["id"], "title": p["title"], "amount": p.get("support_amount"),
+            "amount_check": bool(p.get("amount_check")),        # 금액이 본문에만 있어 합계 제외
+            "status_check": p.get("status_check"), "income_check": p.get("income_check")}
+
+
+@mcp.tool()
+@logged
+def estimate_benefit(gender: str, age: int, sido: str, status: str, income: int | str,
+                     sigungu: str = "", category: str = "", top_n: int = 5) -> dict:
+    """내 조건으로 받을 수 있는 금액 계산. '나 얼마 받아?' 화면(/api/estimate)과 같은 계산임.
+    auto(자동 지급)·apply(신청 시)는 1년 기준 최대액 합계, loan(대출)은 합산 없이 최대 한도만.
+    gender: 남성|여성 / age: 만 나이 / sido: 서울·전남 등 / status: 구직·중소기업·대학생 등
+    income: 중위소득 %(숫자) 또는 unknown / sigungu: 선택 / category: 주거·취업 등 선택 / top_n: 박스별 정책 수 1~10"""
+    p, err = parse_profile(gender, age, sido, status, income)
+    if err:
+        return err
+    if not 1 <= top_n <= MAX_RESULTS:
+        return bad(f"top_n은 1~{MAX_RESULTS}")
+    res = estimate.calc_estimate(p["age"], p["sido"], category or None, p["status"], p["income"],
+                                 p["gender"], sigungu or None)
+
+    def box(b):
+        return {"count": len(b["posts"]), "top": [brief(x) for x in b["posts"][:top_n]]}
+
+    every = res["auto"]["posts"] + res["apply"]["posts"] + res["loan"]["posts"]
+    return {
+        "profile": dict(p, sigungu=sigungu or "전체", category=category or "전체"),
+        "auto": dict(box(res["auto"]), total=res["auto"]["total"]),
+        "apply": dict(box(res["apply"]), total=res["apply"]["total"]),
+        "loan": dict(box(res["loan"]), max_limit=res["loan"]["max_limit"]),
+        "etc_count": len(res["etc"]["posts"]),                                     # 금액 없는 현물·교육 등
+        "unknown_count": sum(1 for x in every if "unknown" in (x.get("status_check"), x.get("income_check"))),
+        "note": "합계는 1년 기준 최대액이며 정책끼리 중복 수혜 제한은 반영하지 않음",
+    }
+
+
+@mcp.tool()
+@logged
+def recommend_policies(gender: str, age: int, sido: str, status: str, income: int | str,
+                       sigungu: str = "", category: str = "", k: int = 5) -> dict:
+    """내 조건으로 지금 신청할 정책 k개 추천 (신청형만, 자동 지급·대출 제외).
+    나이·지역·성별·상태·소득이 안 맞는 글과 신청기간이 끝난 글은 뺌.
+    순위: ① 시군구 일치 ② 내 상태가 대상에 명시됨 ③ 지금 신청 가능 → 동점이면 금액 큰 순
+    인자는 estimate_benefit과 같음 / k: 1~10"""
+    p, err = parse_profile(gender, age, sido, status, income)
+    if err:
+        return err
+    if not 1 <= k <= MAX_RESULTS:
+        return bad(f"k는 1~{MAX_RESULTS}")
+    posts = db.search_policies(p["age"], p["sido"], category or None, "apply", p["status"],
+                               p["income"], p["gender"], sigungu or None)
+    today = date.today()
+    ranked = []
+    for post in posts:
+        state, when = period_state(post, today)
+        if state == "ended":
+            continue
+        local = bool(sigungu) and post.get("sigungu") == sigungu
+        explicit = post.get("status_check") == "eligible" and "전체" not in db._split(post.get("eligible_status"))
+        key = (not local, not explicit, state != "open", -(post.get("support_amount") or 0))   # 작을수록 앞
+        why = ([f"시군구 일치({sigungu})"] if local else []) + \
+              ([f"대상에 {p['status']} 명시"] if explicit else []) + \
+              [f"지금 신청 가능({when})" if state == "open" else f"기간 확인 필요({when})"]
+        ranked.append((key, post, why))
+    ranked.sort(key=lambda x: x[0])
+
+    picks = []
+    for _, post, why in ranked[:k]:
+        checks = eligibility_checks(post, p, sigungu)
+        picks.append({"id": post["id"], "title": post["title"], "amount": post.get("support_amount"),
+                      "apply_period": post.get("apply_period"), "verdict": verdict_of(checks),
+                      "why": why, "to_check": [c for c in checks if c["result"] != "ok"],   # 확인 필요한 조건만
+                      "apply_url": post.get("apply_url")})
+    return {"profile": dict(p, sigungu=sigungu or "전체", category=category or "전체"),
+            "candidates": len(ranked), "count": len(picks), "policies": picks}
+
+
+@mcp.tool()
+@logged
+def get_policy_sources(post_id: int, include_pdf: bool = True) -> dict:
+    """정책 1개의 출처 모음: 신청 링크, 온통청년 상세 링크, 시행계획 PDF 파일·쪽.
+    PDF 쪽은 정책명으로 원문 조각을 검색해 찾으므로(임베딩 1회) 다른 사업이 섞일 수 있음.
+    include_pdf=false면 PDF 검색을 건너뜀. missing: 비어 있는 출처 칸"""
+    if post_id < 1:
+        return bad("post_id는 1 이상의 정수")
+    post = db.get_post(post_id)
+    if post is None:
+        return {"error": "NOT_FOUND", "message": f"{post_id}번 글이 없음"}
+
+    links, missing = [], []
+    if post.get("apply_url"):
+        links.append({"kind": "apply", "url": post["apply_url"]})
+    else:
+        missing.append("apply_url")
+    plcy_no = (post.get("source_id") or "").split(":")[0]          # 지역별로 나뉜 글은 'plcyNo:시도'
+    if plcy_no:
+        url = YOUTHCENTER_URL.format(plcy_no)
+        if url != post.get("apply_url"):                           # 신청 링크가 없어 온통청년 주소로 채운 글은 중복 표시 안 함
+            links.append({"kind": "youthcenter", "url": url})
+
+    documents, pdf_search = [], "skipped"
+    if include_pdf:
+        try:
+            import rag
+            sido = post.get("sido")
+            docs = rag.retrieve(post["title"], regions=[sido] if sido and sido != "전국" else [], k=5)
+            documents = [{"file": d["meta"].get("file"), "page": d["meta"].get("page"),
+                          "label": rag.source_label(d["meta"]), "distance": d["distance"]}
+                         for d in docs if d["meta"].get("source") != "post"][:3]
+            pdf_search = "ok" if documents else "not_found"
+        except Exception as e:          # 임베딩 API·Chroma가 죽어도 링크는 돌려줌
+            pdf_search = f"unavailable ({type(e).__name__})"
+    return {"post_id": post_id, "title": post["title"], "links": links,
+            "documents": documents, "pdf_search": pdf_search, "missing": missing}
 
 
 if __name__ == "__main__":
