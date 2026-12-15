@@ -570,9 +570,11 @@ function showCiteTip(el) {
 const ansBox = $("#ask-answer");
 ansBox.addEventListener("mouseover", (e) => { const c = e.target.closest(".cite"); if (c && !c.closest(".sources")) showCiteTip(c); });
 ansBox.addEventListener("mouseout", (e) => { if (e.target.closest(".cite")) citeTip.classList.add("hidden"); });
-ansBox.addEventListener("click", (e) => {  // 클릭(모바일 탭): 말풍선 + 아래 출처로 이동·강조
+ansBox.addEventListener("click", (e) => {  // 클릭: 게시판 글 출처면 그 글 상세, PDF 출처면 말풍선 + 아래 출처로 이동·강조
   const c = e.target.closest(".cite");
   if (!c || c.closest(".sources")) return;
+  const src = answerSources.find((x) => String(x.no) === c.textContent);
+  if (src && src.post_id) { citeTip.classList.add("hidden"); return openDetail(src.post_id); }
   showCiteTip(c);
   const li = document.getElementById(`src-${c.textContent}`);
   if (!li) return;

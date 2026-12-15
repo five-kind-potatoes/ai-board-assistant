@@ -180,7 +180,7 @@ def search(question, profile=None):
     regions, note = search_regions(question, sido)
     docs = retrieve(question, regions=regions)
     sources = [{"no": n, "label": source_label(d["meta"]), "distance": d["distance"],
-                "snippet": snippet(d["text"])}
+                "snippet": snippet(d["text"]), "post_id": d["meta"].get("post_id")}   # 게시판 글이면 번호 (PDF는 None)
                for n, d in enumerate(docs, start=1)]
     return {"note": note, "docs": docs, "sources": sources}
 

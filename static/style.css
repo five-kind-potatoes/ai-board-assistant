@@ -43,7 +43,7 @@ body { margin: 0; font-family: "Pretendard", "Malgun Gothic", sans-serif; backgr
 .answer-box.md th { background: #f4f6fa; }
 .answer-box.md a { color: #3b6cf6; }
 .answer-box.md .cite { display: inline-block; font-size: 11px; font-weight: 700; line-height: 1; padding: 2px 5px; margin: 0 1px; border-radius: 999px; background: #eef2ff; color: #3b4fb8; vertical-align: 2px; }
-.answer-box.md > p .cite, .answer-box.md li .cite, .answer-box.md td .cite, .answer-box.md blockquote .cite { cursor: pointer; }
+.answer-box.md > p .cite, .answer-box.md li .cite, .answer-box.md h3 .cite, .answer-box.md h4 .cite, .answer-box.md h5 .cite, .answer-box.md td .cite, .answer-box.md blockquote .cite { cursor: pointer; }
 /* 답변 아래 출처 목록 */
 .answer-box .sources { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #ccc; font-size: 13px; }
 .answer-box .sources-title { font-weight: 700; color: #555; margin-bottom: 6px; }
