@@ -413,7 +413,7 @@ main[data-view="concept"] { margin-top: 16px; }
 .concept-retry-box { margin: 6px 0 8px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-row-hover); }
 .concept-retry-close { margin-top: 6px; }
 .concept-answer { white-space: pre-wrap; }
-/* 관련 노트 그래프: 현재 노드를 가운데, 직접 연결만 둘레. 상태 점은 가이드의 .guide-status-mark를 그대로 쓴다. */
+/* 관련 노트 그래프: 현재 노드를 가운데, 직접 연결만 둘레. 점은 가이드와 같은 학습 점수 온도(.guide-temp-mark + 글로우). */
 .concept-graph { position: relative; height: 230px; background: radial-gradient(ellipse at 50% 50%, var(--color-cosmos-halo) 0%, transparent 70%); }
 .concept-graph.is-alone { height: 110px; }
 .concept-graph-note { margin: 4px 0 0; text-align: center; }
@@ -423,11 +423,14 @@ main[data-view="concept"] { margin-top: 16px; }
 .concept-graph-list li { transform: translate(-50%, -12px); } /* 점(16px) 중심: 노드 위 패딩 4px + 반지름 8px */
 .concept-graph-center { transform: translate(-50%, -15px); } /* 중앙 점(22px): 4px + 11px */
 .concept-graph-node { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 132px; padding: 4px; color: var(--muted); font: 400 12px/1.35 var(--font-ui); text-align: center; text-decoration: none; }
-.concept-graph-node .guide-status-mark { width: 16px; height: 16px; }
-.concept-graph-center .guide-status-mark { width: 22px; height: 22px; box-shadow: 0 0 14px 2px var(--color-cosmos-halo); }
+.concept-graph-node .guide-temp-mark { width: 16px; height: 16px; box-shadow: 0 0 9px var(--guide-temp); }
+.concept-graph-center .guide-temp-mark { width: 22px; height: 22px; box-shadow: 0 0 8px 2px color-mix(in srgb, var(--guide-temp) 45%, transparent), 0 0 24px 5px color-mix(in srgb, var(--guide-temp) 35%, transparent); }
 .concept-graph-center { color: var(--text); font-weight: 500; }
 .concept-graph-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 a.concept-graph-node:hover, a.concept-graph-node:focus-visible { color: var(--text); }
+/* 제목은 가운데(현재 노트)만 기본 표시, 이웃은 호버·키보드 포커스 때(학습 가이드와 같은 규칙). visibility라 노드 상자·터치 영역·점 위치는 그대로다. */
+.concept-graph-list .concept-graph-label { visibility: hidden; }
+.concept-graph-list .concept-graph-node:hover .concept-graph-label, .concept-graph-list .concept-graph-node:focus-visible .concept-graph-label { visibility: visible; }
 /* 이해도 칸에서 노트 보기로 옮긴 헤딩이 고정 헤더에 가리지 않게 한다. */
 main[data-view="detail"] .markdown :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: calc(var(--header-height) + 16px); }
 /* 관심사별 학습 방향(가이드 개선 6): 관심사마다 카드 하나. 헤더(이름·노트 수·상태 점) → 용어 칩 → 다음에 볼 노트 → 점선 위 AI 제안 → 접힌 매칭 노트. */
@@ -515,7 +518,7 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .guide-focus-map .node { position: relative; display: block; width: var(--guide-dot-size, 16px); height: var(--guide-dot-size, 16px); padding: 0; border-radius: 50%; }
 .guide-focus-map .node .dot { position: absolute; inset: 0; width: 100%; height: 100%; }
 .guide-node-caption { position: absolute; top: calc(100% + 6px); left: 50%; width: 112px; transform: translateX(-50%); pointer-events: none; }
-.guide-focus-map .node .label { box-sizing: border-box; width: fit-content; max-width: 100%; margin: 0 auto; padding: 0 4px; border-radius: 4px; background: var(--surface-translucent-overlay); font-size: 12px; -webkit-line-clamp: 1; } /* 연결선이 글자를 지나가도 읽히게 글자 폭만 어두운 반투명 바탕. 세로 여백 0이라 배치 높이는 그대로 */
+.guide-focus-map .node .label { box-sizing: border-box; width: fit-content; max-width: 100%; margin: 0 auto; padding: 0 4px; border-radius: 4px; background: var(--surface-translucent-overlay); font-size: 12px; -webkit-line-clamp: 1; } /* 연결선이 글자를 지나가도 읽히게 글자 폭만 어두운 반투명 바탕. 세로 여백 0이라 배치 높이는 그대로(흐림은 아래 공통 규칙) */
 .guide-node-caption[data-side="right"] .label { margin-left: 0; }
 .guide-node-caption[data-side="left"] .label { margin-right: 0; }
 /* 레이블 자리는 JS(placeLabels)가 다른 레이블·점과 겹치지 않게 고른다: 기본 아래, 그 밖에 위·오른쪽·왼쪽. */
@@ -523,12 +526,13 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .guide-node-caption[data-side="right"] { top: 50%; left: calc(100% + 6px); transform: translateY(-50%); text-align: left; }
 .guide-node-caption[data-side="left"] { top: 50%; right: calc(100% + 6px); left: auto; transform: translateY(-50%); text-align: right; }
 /* 노드 캡션: 제목 한 줄(말줄임) + 학습 점수 한 줄 = 두 줄(LABEL.height 36px 그대로). 점수는 제목과 같은 표시 규칙을 따른다. */
-.guide-focus-map .guide-node-score { display: block; width: fit-content; max-width: 100%; margin: 0 auto; padding: 0 4px; border-radius: 4px; background: var(--surface-translucent-overlay); color: var(--muted); font: 400 12px/1.5 var(--font-ui); font-variant-numeric: tabular-nums; }
+.guide-focus-map .guide-node-score { display: none; margin: 0 auto; color: var(--muted); font: 400 11px/1.5 var(--font-ui); font-variant-numeric: tabular-nums; } /* 점수 숫자는 호버·키보드 포커스 때만, 제목(12px)보다 작게 */
+.guide-focus-map .guide-map-node:hover .guide-node-score, .guide-focus-map .guide-map-node:focus-visible .guide-node-score { display: block; }
 .guide-node-caption[data-side="right"] .guide-node-score { margin-left: 0; }
 .guide-node-caption[data-side="left"] .guide-node-score { margin-right: 0; }
 .guide-map-order { position: absolute; bottom: 8px; left: 8px; color: var(--muted); font: 400 11px/1.4 var(--font-ui); pointer-events: none; }
-/* 점수 줄은 늘 보이고(색에만 의존하지 않음), 제목은 추천 1순위(점수 가장 낮은 첫 노드)만 기본 표시, 나머지는 호버·포커스 때. 상태와 무관.
-   숨길 때 자리를 비워 점수가 점 옆에 붙는다(배치는 두 줄 상자 기준). */
+/* 제목은 추천 1순위(점수 가장 낮은 첫 노드)만 기본 표시, 나머지는 호버·포커스 때. 상태와 무관. 점수 줄도 호버·포커스 때만 보인다
+   (위 .guide-node-score, 읽기 이름에는 늘 있음). 숨길 때 자리를 비워 점수가 점 옆에 붙는다(배치는 두 줄 상자 기준). */
 .guide-focus-map li:not(:first-child) .guide-map-node .label { display: none; }
 .guide-focus-map li:not(:first-child) .guide-map-node:hover .label, .guide-focus-map li:not(:first-child) .guide-map-node:focus-visible .label { display: -webkit-box; }
 .guide-focus-map .guide-map-node:hover, .guide-focus-map .guide-map-node:focus-visible { position: relative; z-index: 1; }
@@ -580,6 +584,7 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .graph-fit { width: 100%; height: 100%; }
 .graph-canvas { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; } /* 화면 전체에 그리고 가장자리에서만 잘린다 */
 .graph-canvas .node { pointer-events: auto; }
+.graph-canvas .node:focus-visible { outline: none; } /* 홈 노드 포커스는 네모 윤곽 대신 호버와 같은 점 확대·글로우·레이블 강조로 보인다 */
 .graph-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .graph-links line { stroke: var(--graph-link); stroke-width: 1; stroke-linecap: round; }
 .graph-area { position: absolute; inset: 0; list-style: none; margin: 0; padding: 0; }
@@ -589,8 +594,11 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .node .label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 6px; overflow-wrap: anywhere; transition: color .3s ease, text-shadow .3s ease; }
 .node:hover .dot, .node:focus-visible .dot { transform: scale(1.25); border-color: var(--node-accent); background: radial-gradient(circle at center, var(--color-ghost-white) 0%, var(--color-ghost-white) 52%, color-mix(in srgb, var(--color-ghost-white) 55%, var(--node-accent)) 72%, var(--node-accent) 90%, transparent 100%); box-shadow: 0 0 7px 2px var(--node-accent-soft), 0 0 22px 6px var(--node-accent-soft); }
 .node:hover .label, .node:focus-visible .label { color: var(--node-accent); text-shadow: 0 0 10px var(--node-accent-soft); }
+/* 그래프 레이블 공통(홈·학습 가이드·개념 상세): 레이블은 간선 위에 그리고 자리를 옮기지 않는 대신, 글자 폭만 흐릿한 검은 바탕
+   (반투명 검정 + 4px 흐림 + 같은 색으로 번진 가장자리)으로 지나가는 선과 분리한다. 세로 여백 0이라 배치 높이는 그대로다. */
+.graph-canvas .node .label, .guide-focus-map .node .label, .guide-focus-map .guide-node-score, .concept-graph-label { box-sizing: border-box; width: fit-content; max-width: 100%; padding: 0 4px; border-radius: 4px; background: var(--surface-translucent-overlay); box-shadow: 0 0 6px 2px var(--surface-translucent-overlay); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 /* 행성 온도: 점 색 = 그 노트 학습 점수의 온도(--guide-temp, JS가 넣음). 상태별 점 모양·색은 쓰지 않는다. */
-.guide-focus-map .guide-map-node .dot { border-color: var(--guide-temp); background: radial-gradient(circle, var(--color-ghost-white), var(--guide-temp)); box-shadow: 0 0 9px var(--guide-temp); }
+.guide-focus-map .guide-map-node .dot, .graph-canvas .node.has-temp .dot { border-color: var(--guide-temp); background: radial-gradient(circle, var(--color-ghost-white), var(--guide-temp)); box-shadow: 0 0 9px var(--guide-temp); }
 .guide-focus-map li:first-child .guide-map-node .dot { box-shadow: 0 0 8px 2px color-mix(in srgb, var(--guide-temp) 45%, transparent), 0 0 24px 5px color-mix(in srgb, var(--guide-temp) 35%, transparent); }
 @media (min-width: 901px) and (max-height: 620px) {
   main[data-view="assistant"] { margin-top: 20px; }
@@ -649,6 +657,7 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
   .guide-next-link { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 6px; }
   .guide-map-canvas { height: 290px; }
   .guide-focus-map .node .label { font-size: 11px; }
+  .guide-focus-map .guide-node-score { font-size: var(--text-caption); }
   .guide-share-ring { width: 112px; height: 112px; }
   .guide-hero h1 { font-size: 29px; }
   h1 { font-size: 1.3rem; }

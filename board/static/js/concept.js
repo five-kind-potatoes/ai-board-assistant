@@ -5,7 +5,7 @@
 // 노트의 그 위치로 이동·이 구간 새 퀴즈(POST /api/study/quiz {section_index})를 한다. 제출은 모두 기존 /api/study/checks로 새 기록을 추가한다.
 import { api } from "./api.js";
 import { app, el, tags } from "./dom.js";
-import { EDITED, STATUS, VERDICT, alert, conceptHref, scoreText, settingsLink, showQuiz } from "./guide.js";
+import { EDITED, STATUS, VERDICT, alert, conceptHref, scoreColor, scoreText, settingsLink, showQuiz } from "./guide.js";
 import { markdownBlock } from "./posts.js";
 import { isCurrent, rememberNoteHeading } from "./view.js";
 
@@ -350,16 +350,18 @@ function drawEvidence(box, questions, cards, empty) {
       : el("p", { className: "meta", textContent: empty }));
 }
 
-// 관련 노트: 현재 노드를 항상 가운데 두고 홈 그래프의 내용 유사도 연결로 직접 이어진 노트만 둘레에 놓는다. 상태 점은 가이드와 같은 표식.
-function graphNode(tag, props, title, status) {
+// 관련 노트: 현재 노드를 항상 가운데 두고 홈 그래프의 내용 유사도 연결로 직접 이어진 노트만 둘레에 놓는다.
+// 점 색은 학습 가이드와 같은 학습 점수 온도(숫자는 보이지 않는다). 상태는 읽기 이름(aria-label)에 남는다.
+function graphNode(tag, props, title, score) {
+  const mark = hidden(el("span", { className: "guide-temp-mark" }));
+  if (typeof score === "number") mark.style.setProperty("--guide-temp", scoreColor(score));
   return el(tag, { ...props, className: `concept-graph-node ${props.className ?? ""}`.trim() },
-    hidden(el("span", { className: `guide-status-mark status-${status}` })),
-    el("span", { className: "concept-graph-label", textContent: title }));
+    mark, el("span", { className: "concept-graph-label", textContent: title }));
 }
 
 function drawRelated(box, data) {
   const heading = el("h2", { textContent: "관련 노트" });
-  const center = graphNode("span", { className: "concept-graph-center" }, data.concept.title, data.concept.status);
+  const center = graphNode("span", { className: "concept-graph-center" }, data.concept.title, data.concept.score);
   const empty = !data.links_available ? "내용 유사도 연결을 계산할 수 없습니다. 홈 그래프 연결이 준비되면 보입니다."
     : !data.neighbors.length ? "내용 유사도로 직접 연결된 노트가 없습니다." : null;
   if (empty) {
@@ -382,7 +384,7 @@ function drawRelated(box, data) {
   svg.setAttribute("preserveAspectRatio", "none");
   svg.append(...lines);
   const items = data.neighbors.map((n, i) => {
-    const link = graphNode("a", { href: conceptHref(n.id) }, n.title, n.status);
+    const link = graphNode("a", { href: conceptHref(n.id) }, n.title, n.learning_score);
     link.setAttribute("aria-label", `${n.title}, ${STATUS[n.status]}${n.updated_after_check ? `, ${EDITED}` : ""}`);
     const item = el("li", {}, link);
     item.style.left = `${points[i].x.toFixed(1)}%`;

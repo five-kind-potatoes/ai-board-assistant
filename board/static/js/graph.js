@@ -1,4 +1,5 @@
 // 홈 노트 그래프: 저장된 글을 점으로 보여 주고 점에서 상세로 이동한다. AI 추천 연결(시험 적용)에 따라 배치한다.
+// 점 색은 학습 가이드와 같은 학습 점수 온도다(점수 숫자는 홈에 보이지 않는다).
 import { api } from "./api.js";
 import { app, el } from "./dom.js";
 import { fitScale, layoutGraph, pivotPoint, zoomBy } from "./graph_layout.js";
@@ -16,6 +17,13 @@ function svgEl(tag, attrs, ...children) {
 
 const px = (v) => `${v.toFixed(1)}px`;
 
+// 학습 온도(실제 온도 아님): 학습 점수 0 붉음 → 50 중간색 → 100 푸름. 색 토큰은 :root(--color-score-*), 구간마다 선형 혼합.
+const pct = (n) => Number(n.toFixed(2));
+export function scoreColor(score) {
+  const s = Math.max(0, Math.min(100, score));
+  return `color-mix(in srgb, color-mix(in srgb, var(--color-score-low), var(--color-score-mid) ${pct(Math.min(100, s * 2))}%), var(--color-score-high) ${pct(Math.max(0, (s - 50) * 2))}%)`;
+}
+
 export function validLinks(data) {
   if (!Array.isArray(data?.links) || typeof data.min_score !== "number") throw new Error("invalid links");
   return data;
@@ -26,8 +34,11 @@ export async function renderGraph(token) {
   // 연결을 못 받으면 선 없이 밀어내기만으로 펼친다.
   const postsRequest = api("/api/posts");
   const linksRequest = api("/api/graph/links").then(validLinks).catch(() => null);
+  // 학습 점수를 못 받으면 점만 온도 없이 그린다.
+  const scoresRequest = api("/api/study/status").then((d) => new Map(d.notes.map((n) => [n.id, n.score]))).catch(() => new Map());
   const { posts } = await postsRequest;
   const linkData = await linksRequest;
+  const scores = await scoresRequest;
   if (!isCurrent(token)) return;
   const intro = el("div", { className: "graph-intro" },
     el("h1", { className: "home-title", textContent: "Note it. Own it." }),
@@ -49,9 +60,12 @@ export async function renderGraph(token) {
 
   // 목록 순서(=Tab 순서)는 그대로 두고 위치만 정한다. 점 중심이 (left, top)에 온다.
   const nodes = posts.map((p) => {
-    const link = el("a", { className: "node", href: `#/posts/${encodeURIComponent(p.id)}`, title: `${p.title} — ${p.author}` },
+    const score = scores.get(p.id);
+    const link = el("a", { className: typeof score === "number" ? "node has-temp" : "node", href: `#/posts/${encodeURIComponent(p.id)}`, title: `${p.title} — ${p.author}` },
       el("span", { className: "dot" }),
       el("span", { className: "label", textContent: p.title }));
+    if (typeof score === "number") link.style.setProperty("--guide-temp", scoreColor(score));
+    link.setAttribute("aria-label", p.title); // 첫 노드 밖 제목은 호버·포커스 때만 보여(visibility) 읽기 이름을 따로 둔다
     return { id: p.id, link, item: el("li", {}, link) };
   });
   const list = el("ul", { className: "graph-area" }, ...nodes.map((n) => n.item));

@@ -71,7 +71,7 @@ test("노트 0개면 평균 온도를 0이나 50으로 만들지 않고 빈 상�
   assert.equal(byClass(overview, "guide-temp-marker").length, 0);
 });
 
-test("추천 행성 노드는 각 노트 점수의 온도 색과 항상 보이는 점수 숫자, 읽기 이름에 점수를 가진다", async () => {
+test("추천 행성 노드는 각 노트 점수의 온도 색과 점수 숫자(호버·포커스 때 표시), 읽기 이름에 점수를 가진다", async () => {
   const env = await guide([row("a", "A", "review", 10), row("b", "B", "unchecked", 50), row("c", "C", "checked", 90)]);
   const { scoreColor } = env.module("guide.js");
   const nodes = byClass(env.root, "guide-map-node");
@@ -79,9 +79,8 @@ test("추천 행성 노드는 각 노트 점수의 온도 색과 항상 보이�
   assert.deepEqual(nodes.map((n) => byClass(n, "guide-node-score")[0].textContent), ["10점", "50점", "90점"]);
   assert.match(nodes[2].getAttribute("aria-label"), /C, .*학습 점수 90점/);
   const css = fs.readFileSync("board/static/style.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  assert.match(css, /\.guide-focus-map \.guide-map-node \.dot\s*\{[^}]*var\(--guide-temp\)/);
+  assert.match(css, /\.guide-focus-map \.guide-map-node \.dot\s*[,{][^}]*var\(--guide-temp\)/);
   assert.doesNotMatch(css, /\.guide-map-node\.status-(review|checked|unchecked) \.dot/); // 상태별 점 모양·색 없음
-  assert.doesNotMatch(css, /guide-node-score\s*\{[^}]*visibility:\s*hidden/); // 숫자는 색 없이도 늘 읽힌다
 });
 
 test("같은 가이드의 다음 학습·나머지 목록·관심사 카드 점도 점수 온도이고, 관심사 머리는 평균 온도, 각주는 학습 점수 온도를 설명한다", async () => {
@@ -118,4 +117,45 @@ test("행성 제목 기본 표시는 상태가 아니라 추천 순서로만 정
   const show = rules.find(([, sel, body]) => /:hover/.test(sel) && /:focus-visible/.test(sel) && !/display:\s*none/.test(body));
   assert.match(show[1], /li:not\(:first-child\)\s+\.guide-map-node:hover\s+\.label/);
   assert.match(show[1], /li:not\(:first-child\)\s+\.guide-map-node:focus-visible\s+\.label/);
+});
+
+// 2026-12-15 사용자 확정(그래프 노드·레이블 통일): 그래프의 점수 숫자는 학습 가이드에서만, 호버·키보드 포커스 때만 보인다.
+// 노트 제목이 점수보다 글꼴이 크다(데스크톱·모바일 모두).
+const cssRules = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .map(([, sel, body]) => ({ sels: sel.split(",").map((x) => x.trim()), body }));
+// @media 블록을 중괄호 짝으로 나눈다: 바깥(기본) 규칙과 지정한 미디어 블록 안 규칙.
+function mediaSplit(css, query) {
+  let base = "", inside = "";
+  for (let i = 0; i < css.length;) {
+    const at = css.indexOf("@media", i);
+    if (at < 0) { base += css.slice(i); break; }
+    base += css.slice(i, at);
+    const open = css.indexOf("{", at);
+    let depth = 1, j = open + 1;
+    for (; depth; j++) depth += css[j] === "{" ? 1 : css[j] === "}" ? -1 : 0;
+    if (css.slice(at, open).trim() === `@media ${query}`) inside += css.slice(open + 1, j - 1);
+    i = j;
+  }
+  return { base, inside };
+}
+const pxOf = (css) => (body) => {
+  const value = body.match(/font(?:-size)?:\s*(?:\d{3}\s+)?([^\s;/]+)/)?.[1] ?? "";
+  const ref = value.match(/^var\((--[\w-]+)\)$/)?.[1];
+  return Number((ref ? css.match(new RegExp(`${ref}:\\s*([\\d.]+)px`))[1] : value).replace("px", ""));
+};
+test("추천 노드 점수 숫자는 평소 숨고 그 노드 호버·키보드 포커스 때만 보이며, 제목보다 작은 글꼴이다", () => {
+  const css = fs.readFileSync("board/static/style.css", "utf8");
+  const rules = cssRules(css);
+  const hide = rules.find((r) => r.sels.includes(".guide-focus-map .guide-node-score") && /display:\s*none/.test(r.body));
+  assert.ok(hide, "점수 기본 숨김");
+  const show = rules.find((r) => r.sels.some((x) => /\.guide-map-node:hover\s+\.guide-node-score$/.test(x))
+    && r.sels.some((x) => /\.guide-map-node:focus-visible\s+\.guide-node-score$/.test(x)) && /display:\s*block/.test(r.body));
+  assert.ok(show, "호버·포커스 때 표시");
+  const px = pxOf(css);
+  const size = (list, sel) => px(list.filter((r) => r.sels.includes(sel) && /font/.test(r.body)).at(-1)?.body ?? "");
+  const { base, inside } = mediaSplit(css, "(max-width: 720px)");
+  const desktop = cssRules(base);
+  assert.ok(size(desktop, ".guide-focus-map .guide-node-score") < size(desktop, ".guide-focus-map .node .label"), "데스크톱 제목 > 점수");
+  const mobile = [...desktop, ...cssRules(inside)]; // 모바일은 기본 규칙 위에 덮는다
+  assert.ok(size(mobile, ".guide-focus-map .guide-node-score") < size(mobile, ".guide-focus-map .node .label"), "모바일 제목 > 점수");
 });

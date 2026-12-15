@@ -63,7 +63,7 @@ async function setup(hash = "#/") {
     },
     console, Date, encodeURIComponent, decodeURIComponent,
   });
-  return { root, navLinks, pending, observers, location, route: module("main.js").route };
+  return { root, navLinks, pending, observers, location, module, route: module("main.js").route };
 }
 const ok = (data) => ({ ok: true, status: 200, json: async () => data });
 const post = (i, extra = {}) => ({
@@ -71,13 +71,15 @@ const post = (i, extra = {}) => ({
   created_at: "2026-12-11T00:00:00.000Z", ...extra,
 });
 
-// 글 목록과 연결을 함께 요청하고, 둘 다 받은 뒤 한 번만 배치한다.
-async function renderHome(posts, links = ok({ links: [], min_score: 0.8 })) {
+// 글 목록·연결·학습 점수(점 온도)를 함께 요청하고, 모두 받은 뒤 한 번만 배치한다.
+async function renderHome(posts, links = ok({ links: [], min_score: 0.8 }), status = ok({ goal: null, notes: [] })) {
   const env = await setup("#/");
   assert.equal(env.pending[0].url, "/api/posts");
   assert.equal(env.pending[1].url, "/api/graph/links");
+  assert.equal(env.pending[2].url, "/api/study/status");
   env.pending[0].resolve(ok({ posts }));
   env.pending[1].resolve(links);
+  env.pending[2].resolve(status);
   await tick(); await tick();
   return env;
 }
@@ -313,8 +315,69 @@ test("응답이 늦게 오면 이후 화면에 그래프를 그리지 않는다"
   await env.route();
   env.pending[0].resolve(ok({ posts }));
   env.pending[1].resolve(linksOk([{ source: posts[0].id, target: posts[1].id, score: 0.9 }]));
+  env.pending.find((p) => p.url === "/api/study/status").resolve(ok({ goal: null, notes: [] }));
   await tick(); await tick();
   assert.equal(all(env.root, (n) => n.tag === "svg").length, 0);
   assert.equal(byClass(env.root, "node").length, 0);
   assert.equal(env.root.children[0].textContent, "글 작성");
+});
+
+// --- 학습 점수 온도(2026-12-15 사용자 확정: 학습 가이드 노드·레이블 방식 통일) ---
+const fs = require("node:fs");
+const studyRow = (p, score) => ({ id: p.id, title: p.title, status: "unchecked", score, last_checked_at: null, updated_after_check: false, quiz_available: true });
+
+test("홈 점 색은 학습 가이드와 같은 학습 점수 온도이고, 점수 숫자는 글자·읽기 이름·툴팁 어디에도 없다", async () => {
+  const posts = [post(1), post(2), post(3)];
+  const env = await renderHome(posts, undefined, ok({ goal: "interview", notes: [studyRow(posts[1], 90), studyRow(posts[0], 10)] }));
+  const { scoreColor } = env.module("guide.js");
+  const nodes = byClass(env.root, "node");
+  assert.deepEqual(nodes.map((n) => n.style.vars["--guide-temp"] ?? null), [scoreColor(10), scoreColor(90), null]); // 점수 없는 글은 온도 없음
+  assert.deepEqual(nodes.map((n) => n.className.split(" ").includes("has-temp")), [true, true, false]);
+  assert.doesNotMatch(text(env.root), /\d+\s*점/);
+  for (const n of nodes) {
+    assert.doesNotMatch(`${n.title} ${n.attrs["aria-label"] ?? ""}`, /점수|\d+\s*점/);
+  }
+});
+
+test("학습 점수 요청이 실패해도 홈 그래프는 그대로 그리고 점만 온도 없이 둔다", async () => {
+  const posts = [post(1), post(2)];
+  const env = await renderHome(posts, undefined, { ok: false, status: 503, json: async () => ({ error: { message: "꺼짐" } }) });
+  const nodes = byClass(env.root, "node");
+  assert.equal(nodes.length, 2);
+  assert.ok(nodes.every((n) => !n.className.split(" ").includes("has-temp") && !n.style.vars["--guide-temp"]));
+  assert.doesNotMatch(text(env.root), /꺼짐/);
+});
+
+test("홈 레이블은 간선 SVG 뒤(위 레이어)에 그려지고, 휠 확대·축소는 그대로다", async () => {
+  const posts = [post(1), post(2)];
+  const env = await renderHome(posts, linksOk([{ source: posts[0].id, target: posts[1].id, score: 0.9 }]), ok({ goal: null, notes: posts.map((p) => studyRow(p, 50)) }));
+  const [canvas] = byClass(env.root, "graph-canvas");
+  assert.deepEqual(canvas.children.map((n) => n.tag), ["svg", "ul"]);
+  const [stage] = byClass(env.root, "home-stage");
+  assert.equal(stage.listeners.wheel.options.passive, false);
+});
+
+test("홈 온도 점 CSS: 호버·포커스 때도 온도 색을 유지하고(흰 위치 글로우로 바뀌지 않음) 상태 모양은 쓰지 않는다", () => {
+  const css = fs.readFileSync("board/static/style.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, sel]) => sel.split(",").some((x) => x.trim() === ".graph-canvas .node.has-temp .dot"));
+  assert.ok(rule, "홈 온도 점 규칙");
+  assert.match(rule[2], /border-color:\s*var\(--guide-temp\)/);
+  assert.match(rule[2], /background:[^;]*var\(--guide-temp\)/);
+});
+
+test("제목이 호버·포커스 때만 보이는 노드도 읽기 이름은 제목이다(점수·작성자 없음)", async () => {
+  const posts = [post(1), post(2)];
+  const { root } = await renderHome(posts);
+  assert.deepEqual(byClass(root, "node").map((n) => n.attrs["aria-label"]), ["노트 1", "노트 2"]);
+});
+
+test("홈 노드 키보드 포커스는 네모 윤곽 없이 호버와 같은 점 확대·글로우·레이블 효과만 보인다(다른 포커스 윤곽은 그대로)", () => {
+  const css = fs.readFileSync("board/static/style.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sels: sel.split(",").map((x) => x.trim()), body }));
+  assert.ok(rules.some((r) => r.sels.includes(".graph-canvas .node:focus-visible") && /outline:\s*none/.test(r.body)), "홈 노드 포커스 윤곽 없음");
+  for (const part of [".dot", ".label"]) { // 호버와 포커스가 같은 규칙을 공유한다
+    assert.ok(rules.some((r) => r.sels.includes(`.node:hover ${part}`) && r.sels.includes(`.node:focus-visible ${part}`)), part);
+  }
+  assert.ok(rules.some((r) => r.sels.includes(":focus-visible") && /outline:\s*2px solid/.test(r.body)), "전역 포커스 윤곽 유지");
+  assert.ok(!rules.some((r) => r.sels.some((s) => /^(\.node|\.guide-focus-map[^,]*|\.concept-graph[^,]*):focus-visible$/.test(s)) && /outline:\s*none/.test(r.body)), "다른 그래프 포커스 윤곽 유지");
 });

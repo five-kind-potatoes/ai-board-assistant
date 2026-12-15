@@ -1104,9 +1104,18 @@ def test_linked_notes_are_only_direct_content_links_of_the_concept():
     links = [{"source": "b", "target": "me", "score": 0.8}, {"source": "me", "target": "a", "score": 0.9},
              {"source": "b", "target": "c", "score": 0.95}]
     assert linked_notes("me", rows, links) == [
-        {"id": "a", "title": "노트 a", "status": "checked", "updated_after_check": False, "score": 0.9},
-        {"id": "b", "title": "노트 b", "status": "unchecked", "updated_after_check": False, "score": 0.8}]
+        {"id": "a", "title": "노트 a", "status": "checked", "updated_after_check": False, "score": 0.9, "learning_score": 50},
+        {"id": "b", "title": "노트 b", "status": "unchecked", "updated_after_check": False, "score": 0.8, "learning_score": 50}]
     assert linked_notes("me", rows, None) == []
+
+
+def test_linked_notes_carry_each_neighbors_learning_score_apart_from_link_score():
+    # 개념 상세 그래프 점의 학습 온도: score(내용 유사도)와 섞지 않고 그 노트의 학습 점수를 따로 준다.
+    from board.study import linked_notes
+    rows = [srow("me", score=40), srow("a", score=12), srow("b", score=87)]
+    links = [{"source": "me", "target": "a", "score": 0.9}, {"source": "b", "target": "me", "score": 0.8}]
+    found = linked_notes("me", rows, links)
+    assert [(n["id"], n["score"], n["learning_score"]) for n in found] == [("a", 0.9, 12), ("b", 0.8, 87)]
 
 
 @needs_mongo

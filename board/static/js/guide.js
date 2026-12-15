@@ -2,7 +2,7 @@
 // 서버의 학습 우선순위(점수 낮은 순)를 그대로 사용해 다음 행동과 상태 근거를 보여 준다.
 import { api } from "./api.js";
 import { app, el } from "./dom.js";
-import { validLinks } from "./graph.js";
+import { scoreColor, validLinks } from "./graph.js";
 import { fitScale, layoutGraph, placeLabels } from "./graph_layout.js";
 import { markdownBlock } from "./posts.js";
 import { GOALS } from "./settings.js";
@@ -14,12 +14,8 @@ export const VERDICT = { understood: "이해함", partial: "부분 이해", not_
 export const EDITED = "확인 후 수정됨";
 // 서버 점수는 정밀 값이고 화면은 정수로 반올림한다(.5는 올림, Math.round). 상태 라벨과 섞지 않는다.
 export const scoreText = (score) => `${Math.round(score)}점`;
-// 학습 온도(실제 온도 아님): 학습 점수 0 붉음 → 50 중간색 → 100 푸름. 색 토큰은 :root(--color-score-*), 구간마다 선형 혼합.
+export { scoreColor }; // 학습 온도 색(graph.js): 홈·가이드·개념 상세 그래프가 같은 색을 쓴다
 const pct = (n) => Number(n.toFixed(2));
-export function scoreColor(score) {
-  const s = Math.max(0, Math.min(100, score));
-  return `color-mix(in srgb, color-mix(in srgb, var(--color-score-low), var(--color-score-mid) ${pct(Math.min(100, s * 2))}%), var(--color-score-high) ${pct(Math.max(0, (s - 50) * 2))}%)`;
-}
 const tempMark = (score) => {
   const node = el("span", { className: "guide-temp-mark", "aria-hidden": "true" });
   node.style.setProperty("--guide-temp", scoreColor(score));

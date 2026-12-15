@@ -22,7 +22,7 @@ const S1 = { index: 1, total: 2, title: "흐름" };
 const detail = (over = {}) => { const d = {
   goal: "interview",
   concept: { id: A, title: "TCP", tags: ["네트워크", "RAG"], status: "review", last_checked_at: "2026-12-10T00:00:00.000Z",
-    updated_after_check: true, quiz_available: true },
+    updated_after_check: true, quiz_available: true, score: 30 },
   checks: [
     { id: "k1", question: "연결 순서는?", answer: "SYN", verdict: "partial", feedback_html: "<p>ACK가 빠졌다</p>\n",
       created_at: "2026-12-10T00:00:00.000Z", same_version: false },
@@ -34,8 +34,8 @@ const detail = (over = {}) => { const d = {
     { id: C, title: "UDP", status: "unchecked", updated_after_check: false, shared_tags: [], linked: true },
   ],
   neighbors: [
-    { id: B, title: "소켓", status: "review", updated_after_check: false, score: 0.9 },
-    { id: C, title: "UDP", status: "unchecked", updated_after_check: false, score: 0.8 },
+    { id: B, title: "소켓", status: "review", updated_after_check: false, score: 0.9, learning_score: 20 },
+    { id: C, title: "UDP", status: "unchecked", updated_after_check: false, score: 0.8, learning_score: 80 },
   ],
   sections: [{ index: 0, title: "연결", verdict: "partial", heading: 0, score: 50 }, { index: 1, title: "흐름", verdict: null, heading: 1, score: 50 }],
   score: { value: 50, checked: 1, total: 2 },
@@ -302,7 +302,7 @@ test("관련 노트 SVG 연결선은 점과 제목 묶음이 아닌 상태 점 �
   assert.match(css, /\.concept-graph-center\s*\{[^}]*transform:\s*translate\(-50%,\s*-15px\)/);
 });
 
-test("관련 노트는 현재 노드를 가운데 둔 그래프로 직접 연결된 노트만 상태 점과 함께 보이고 AI 추천과 섞이지 않는다", async () => {
+test("관련 노트는 현재 노드를 가운데 둔 그래프로 직접 연결된 노트만 학습 점수 온도 점과 함께 보이고 AI 추천과 섞이지 않는다", async () => {
   const env = await concept();
   const [related] = byClass(env.root, "concept-related");
   assert.deepEqual(links(related).map((a) => a.href), [B, C].map((id) => `#/assistant/concepts/${id}`));
@@ -310,8 +310,14 @@ test("관련 노트는 현재 노드를 가운데 둔 그래프로 직접 연결
   assert.equal(center.tag, "span");
   assert.match(center.textContent, /TCP/);
   const nodes = byClass(related, "concept-graph-node").filter((n) => n.tag === "a");
-  assert.deepEqual(nodes.map((n) => byClass(n, "guide-status-mark")[0].className.split(" ").find((c) => c.startsWith("status-"))),
-    ["status-review", "status-unchecked"]);
+  // 2026-12-15 사용자 확정: 점 색은 학습 가이드와 같은 학습 점수 온도(상태 점 모양 대신), 그래프에 점수 숫자는 없다.
+  const { scoreColor } = env.module("guide.js");
+  assert.deepEqual(nodes.map((n) => byClass(n, "guide-temp-mark")[0].style.vars["--guide-temp"]), [scoreColor(20), scoreColor(80)]);
+  assert.equal(byClass(center, "guide-temp-mark")[0].style.vars["--guide-temp"], scoreColor(30));
+  assert.equal(byClass(related, "guide-status-mark").length, 0);
+  assert.doesNotMatch(related.textContent, /\d+\s*점/);
+  // 레이블이 간선보다 위 레이어: SVG가 먼저, 노드가 뒤에 그려진다.
+  assert.deepEqual(byClass(related, "concept-graph")[0].children.map((n) => n.tag), ["svg", "span", "ol"]);
   assert.deepEqual(nodes.map((n) => n.attrs["aria-label"]), ["소켓, 다시 볼 것", "UDP, 미확인"]);
   assert.equal(all(related, (n) => n.tag === "line").length, 2);
   assert.doesNotMatch(related.textContent, /AI 추론|같은 태그/);

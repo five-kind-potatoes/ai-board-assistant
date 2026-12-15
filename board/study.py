@@ -209,11 +209,12 @@ def concept_board(checks, sections, version):
 
 
 def linked_notes(concept_id, rows, links):
-    """홈 그래프 내용 유사도 연결 중 이 개념에 직접 닿은 노트(점수 높은 순). links가 None이면 빈 목록."""
+    """홈 그래프 내용 유사도 연결 중 이 개념에 직접 닿은 노트(연결 score 높은 순). links가 None이면 빈 목록.
+    learning_score는 그 노트의 학습 점수(그래프 점 온도), score는 내용 유사도다."""
     score = {l["target"] if l["source"] == concept_id else l["source"]: l["score"]
              for l in links or [] if concept_id in (l["source"], l["target"])}
     found = [{"id": r["id"], "title": r["title"], "status": r["status"], "updated_after_check": r["updated_after_check"],
-              "score": score[r["id"]]} for r in rows if r["id"] in score]
+              "score": score[r["id"]], "learning_score": r["score"]} for r in rows if r["id"] in score]
     return sorted(found, key=lambda n: -n["score"])
 
 
