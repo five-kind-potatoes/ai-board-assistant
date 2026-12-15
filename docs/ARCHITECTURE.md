@@ -32,13 +32,14 @@ MongoDB 선택은 RAG의 필수 조건이 아니라, 게시판을 빠르게 만�
 |---|---|
 | `run.py`, `board/__init__.py` | `.env` 로드·서버 실행 / Flask 앱 생성, DB·AI 의존성 연결, 오류 처리·라우트 등록, CLI 명령 |
 | `posts_api.py`, `posts_validation.py`, `posts_store.py` | 게시글·댓글 HTTP 경로 / 입력·상한 검사 / MongoDB 저장·조회·직렬화 |
+| `posts_service.py` | 글 작성·수정의 검증 → 저장 → RAG 갱신 흐름(HTTP 없음). HTTP API와 향후 문서→게시글 MCP 도구가 함께 쓸 경계이며, 문서 파싱·중복·실패 정책은 미정 |
 | `uploads_api.py`, `image_store.py` | 이미지 업로드·제공 HTTP 경로 / 이미지 형식·크기 검사 및 파일 저장 |
 | `rendering.py`, `sections.py` | 안전한 Markdown·코드·수식 HTML 변환과 헤딩 위치 / 퀴즈·RAG가 공유하는 노트 구간 분할 |
 | `rag_api.py`, `rag_answer.py` | RAG 질문·일반 설명·노트 초안 HTTP 경로 / Gemini 설명·출처 있는 답변·근거 부족 처리 |
 | `note_draft.py` | AI 설명을 Markdown note 초안으로 만들고 원문 내 중복 위치 확인(저장은 별도) |
 | `rag_documents.py`, `rag_index.py` | 게시글·댓글의 검색 문서·조각·지문 / Gemini embedding, Chroma 검색·색인·저장 후 갱신 |
 | `graph_api.py`, `graph_links.py` | 연결선 API / 저장된 게시글 벡터의 내용 유사도로 추천 연결 계산 |
-| `editor_ai_api.py`, `editor_ai.py` | 작성 화면 AI 제안 API / 제목·태그·오류 가능성 제안 생성(원문 자동 변경 없음) |
+| `editor_ai_api.py`, `editor_ai.py` | 작성 화면 AI 제안 API / 제목·태그·오류 가능성 제안 생성(원문 자동 변경 없음). 태그는 모델이 본문 근거 구절을 함께 내야 하며, 근거가 본문에 없으면 그 태그만 뺀다(0개 허용). 남은 태그의 근거는 응답 `tag_evidence`로 화면에 보인다. 근거 구절의 실재만 확인하므로 태그와의 의미 관련성은 보장하지 않는다 |
 | `study_api.py`, `study.py`, `study_store.py` | 학습 HTTP 경로·서명 확인 / 상태·점수·관심사 매칭·퀴즈·AI 방향 계산 / 목적·관심사·질문·확인 기록 MongoDB 저장 |
 | `term_vectors.py` | 관심사 용어 embedding을 별도 Chroma 컬렉션에 캐시 |
 

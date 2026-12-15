@@ -1,8 +1,8 @@
 """게시글 HTTP API: 요청 JSON을 받아 검증·저장소에 넘기고 상태 코드와 JSON으로 답한다."""
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from .posts_validation import (ValidationError, validate_comment, validate_comment_update, validate_post,
-                               validate_post_update)
+from .posts_service import create_post as create_post_record, update_post as update_post_record
+from .posts_validation import ValidationError, validate_comment, validate_comment_update
 
 bp = Blueprint("posts", __name__, url_prefix="/api/posts")
 
@@ -50,18 +50,15 @@ def get_post(post_id):
 
 @bp.post("")
 def create_post():
-    post = _store().create(_validated(validate_post))
-    _sync_rag(post["id"])
+    post = _validated(lambda data: create_post_record(_store(), current_app.extensions.get("rag_sync"), data))
     return jsonify(post), 201
 
 
 @bp.put("/<post_id>")
 def update_post(post_id):
     # 로그인이 없는 로컬 데모: ID를 아는 누구나 수정할 수 있다(README 제약 참고).
-    fields = _validated(validate_post_update)
-    post = _found(_store().update(post_id, fields))
-    _sync_rag(post_id)
-    return jsonify(post)
+    post = _validated(lambda data: update_post_record(_store(), current_app.extensions.get("rag_sync"), post_id, data))
+    return jsonify(_found(post))
 
 
 @bp.delete("/<post_id>")

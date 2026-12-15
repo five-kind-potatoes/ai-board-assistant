@@ -64,6 +64,68 @@ function openSection(env, which = 0) {
 
 // --- 시안 구조 ---
 
+test("관련 노트 유사도 점수가 높을수록 중심과 가까운 반경이다", async () => {
+  const neighbors = [
+    { id: B, title: "MCP", status: "review", updated_after_check: false, score: 0.8682, learning_score: 20 },
+    { id: C, title: "RAG", status: "review", updated_after_check: false, score: 0.8294, learning_score: 40 },
+    { id: "d".repeat(24), title: "약한 연결", status: "review", updated_after_check: false, score: 0.7752, learning_score: 60 },
+  ];
+  const env = await concept(detail({ neighbors, link_min_score: 0.77 }));
+  const box = byClass(env.root, "concept-related")[0];
+  const items = byClass(box, "concept-graph-list")[0].children;
+  const r = items.map((li) => Math.hypot(parseFloat(li.style.left) - 50, (parseFloat(li.style.top) - 50) * 36 / 34));
+  assert.ok(r[0] < r[1] && r[1] < r[2], r.join(" "));
+  const lines = all(box, (n) => n.tag === "line");
+  items.forEach((li, i) => {
+    assert.equal(lines[i].getAttribute("x2"), parseFloat(li.style.left).toFixed(1));
+    assert.equal(lines[i].getAttribute("y2"), parseFloat(li.style.top).toFixed(1));
+  });
+});
+
+// 개념 그래프 좌표(%)는 가로 36·세로 34 비율의 영역이라 화면 비율에 가깝게 세로를 36/34배 해 각도를 잰다.
+const graphPoint = (li) => ({ x: parseFloat(li.style.left), y: (parseFloat(li.style.top) - 50) * 36 / 34 + 50 });
+function triangleMinAngle(P) {
+  return Math.min(...P.map((A, i) => {
+    const B = P[(i + 1) % 3], C = P[(i + 2) % 3];
+    const u = [B.x - A.x, B.y - A.y], v = [C.x - A.x, C.y - A.y];
+    return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / Math.hypot(...u) / Math.hypot(...v)))) * 180 / Math.PI;
+  }));
+}
+
+test("이웃이 둘이면 중심과 두 이웃이 일직선(반대 방향)이 아닌 삼각형이고 선은 중심에서만 나간다", async () => {
+  const neighbors = [
+    { id: B, title: "LLM", status: "review", updated_after_check: false, score: 0.8682, learning_score: 20 },
+    { id: C, title: "RAG", status: "review", updated_after_check: false, score: 0.7752, learning_score: 40 },
+  ];
+  const env = await concept(detail({ neighbors, link_min_score: 0.77 }));
+  const box = byClass(env.root, "concept-related")[0];
+  const items = byClass(box, "concept-graph-list")[0].children;
+  const [a, b] = items.map(graphPoint);
+  assert.ok(triangleMinAngle([{ x: 50, y: 50 }, a, b]) >= 30, triangleMinAngle([{ x: 50, y: 50 }, a, b]).toFixed(1));
+  const r = items.map((li) => Math.hypot(parseFloat(li.style.left) - 50, (parseFloat(li.style.top) - 50) * 36 / 34));
+  assert.ok(r[0] < r[1]); // 점수 높은 이웃이 더 가깝다
+  const lines = all(box, (n) => n.tag === "line");
+  assert.equal(lines.length, 2);
+  assert.ok(lines.every((l) => l.getAttribute("x1") === "50.0" && l.getAttribute("y1") === "50.0")); // 이웃끼리 선 없음
+});
+
+test("이웃이 하나면 위쪽 한 점, 셋 이상이면 고르게 둘러싸며 각 점은 영역 안에 있다", async () => {
+  const make = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1).repeat(24), title: `N${i}`, status: "review",
+    updated_after_check: false, score: 0.9 - i * 0.03, learning_score: 50 }));
+  for (const n of [1, 3, 5]) {
+    const env = await concept(detail({ neighbors: make(n), link_min_score: 0.77 }));
+    const items = byClass(byClass(env.root, "concept-related")[0], "concept-graph-list")[0].children;
+    assert.equal(items.length, n);
+    const pts = items.map((li) => ({ x: parseFloat(li.style.left), y: parseFloat(li.style.top) }));
+    assert.ok(pts.every((p) => p.x >= 14 && p.x <= 86 && p.y >= 14 && p.y <= 86), JSON.stringify(pts));
+    if (n === 1) assert.ok(Math.abs(pts[0].x - 50) < 0.05 && pts[0].y < 50);
+    if (n >= 3) { // 이웃 간 각도 간격이 같다(360/n)
+      const angles = pts.map((p) => Math.atan2((p.y - 50) * 36 / 34, p.x - 50)).map((t) => (t * 180 / Math.PI + 360) % 360).sort((x, y) => x - y);
+      angles.forEach((t, i) => assert.ok(Math.abs(((angles[(i + 1) % n] - t + 360) % 360) - 360 / n) < 0.5, angles.join(" ")));
+    }
+  }
+});
+
 test("데스크톱은 제목·태그(왼쪽 위)와 오른쪽 열을 고정하고 왼쪽 구간 리스트만 세로 스크롤, 모바일은 한 열 페이지 흐름", () => {
   const css = require("node:fs").readFileSync("board/static/style.css", "utf8");
   const desktop = css.match(/@media \(min-width: 901px\) \{([\s\S]*?)\n\}/)[1];

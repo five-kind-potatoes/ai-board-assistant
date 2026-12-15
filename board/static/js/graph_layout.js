@@ -16,12 +16,12 @@ const ITERATIONS = 300;
 export function layoutGraph(ids, links, minScore) {
   const n = ids.length;
   const { width: bw, height: bh, dotY } = NODE_BOX;
-  // 노드 수에 맞춰 상자 면적의 3배를 확보한 정사각형(가로 영역·세로 영역 어디에나 맞추기 쉽게).
-  const W = Math.max(REF_SIZE, Math.ceil(Math.sqrt(n * bw * bh * 3))), H = W;
+  // 노드 수에 맞춰 상자 면적의 6배를 확보한 정사각형(가로 영역·세로 영역 어디에나 맞추기 쉽게).
+  const W = Math.max(REF_SIZE, Math.ceil(Math.sqrt(n * bw * bh * 6))), H = W;
   const index = new Map(ids.map((id, i) => [id, i]));
   const edges = links.filter((l) => index.has(l.source) && index.has(l.target) && l.source !== l.target)
-    // 당기는 힘: 밀어내기보다 충분히 세게(×6) 해야 연결된 점이 실제로 붙는다. 점수가 높을수록 최대 4배 더 세다.
-    .map((l) => [index.get(l.source), index.get(l.target), 6 * (1 + 3 * Math.max(0, Math.min(1, (l.score - minScore) / (1 - minScore))))]);
+    // 당기는 힘: 기준값이면 1, 점수가 높을수록 최대 9배 세다. 밀어내기·상자 충돌 제약은 유지한다.
+    .map((l) => [index.get(l.source), index.get(l.target), 1 + 8 * Math.max(0, Math.min(1, (l.score - minScore) / (1 - minScore)))]);
   const minX = bw / 2, maxX = W - bw / 2, minY = dotY, maxY = H - (bh - dotY);
   const clamp = (p) => {
     p.x = Math.max(minX, Math.min(maxX, p.x));

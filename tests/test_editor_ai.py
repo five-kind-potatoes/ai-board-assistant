@@ -27,9 +27,10 @@ class FakeChat:
 
 
 def test_suggestion_uses_existing_tags_and_returns_review_without_rewriting():
-    chat = FakeChat('{"title":"TCP 연결","tags":["네트워크","핸드셰이크"],"issues":[{"excerpt":"세 번의 패킷","reason":"표현을 확인해야 합니다","suggestion":"세 단계의 교환"}]}')
+    chat = FakeChat('{"title":"TCP 연결","tags":[{"name":"네트워크","evidence":"패킷을 교환"},{"name":"핸드셰이크","evidence":"세 번의 패킷"}],"issues":[{"excerpt":"세 번의 패킷","reason":"표현을 확인해야 합니다","suggestion":"세 단계의 교환"}]}')
     result = EditorSuggester(chat).suggest("기존 제목", "세 번의 패킷을 교환한다", ["네트워크", "Python"])
     assert result == {"title": "TCP 연결", "tags": ["네트워크", "핸드셰이크"],
+                      "tag_evidence": {"네트워크": "패킷을 교환", "핸드셰이크": "세 번의 패킷"},
                       "issues": [{"excerpt": "세 번의 패킷", "reason": "표현을 확인해야 합니다", "suggestion": "세 단계의 교환"}]}
     assert "네트워크" in chat.calls[0][1] and "Python" in chat.calls[0][1]
     assert "기존 제목" in chat.calls[0][1] and "세 번의 패킷을 교환한다" in chat.calls[0][1]
@@ -37,9 +38,9 @@ def test_suggestion_uses_existing_tags_and_returns_review_without_rewriting():
 
 
 def test_gemini_json_code_fence_is_parsed_without_changing_suggestion():
-    chat = FakeChat('```json\n{"title":"TCP 연결","tags":["네트워크"],"issues":[]}\n```')
+    chat = FakeChat('```json\n{"title":"TCP 연결","tags":[{"name":"네트워크","evidence":"TCP 연결"}],"issues":[]}\n```')
     assert EditorSuggester(chat).suggest("", "TCP 연결을 설명한다", ["네트워크"]) == {
-        "title": "TCP 연결", "tags": ["네트워크"], "issues": []}
+        "title": "TCP 연결", "tags": ["네트워크"], "tag_evidence": {"네트워크": "TCP 연결"}, "issues": []}
 
 
 def test_overlong_model_title_gets_one_correction_request():
@@ -52,7 +53,7 @@ def test_overlong_model_title_gets_one_correction_request():
 
     chat = CorrectingChat("")
     assert EditorSuggester(chat).suggest("", "TCP 연결을 설명한다", []) == {
-        "title": "TCP 연결", "tags": [], "issues": []}
+        "title": "TCP 연결", "tags": [], "tag_evidence": {}, "issues": []}
     assert len(chat.calls) == 2
     assert "8자" in chat.calls[1][0]
 
@@ -61,7 +62,8 @@ def test_over_three_ai_tags_get_one_correction_request():
     class CorrectingChat(FakeChat):
         def generate(self, instruction, prompt):
             self.calls.append((instruction, prompt))
-            tags = '["a","b","c","d"]' if len(self.calls) == 1 else '["a","b","c"]'
+            names = "abcd" if len(self.calls) == 1 else "abc"
+            tags = json.dumps([{"name": n, "evidence": "본문"} for n in names])
             return '{"title":"짧은제목","tags":' + tags + ',"issues":[]}'
 
     chat = CorrectingChat("")
@@ -71,7 +73,7 @@ def test_over_three_ai_tags_get_one_correction_request():
 
 
 def test_ai_still_rejects_more_than_three_tags_after_correction():
-    chat = FakeChat('{"title":"짧은제목","tags":["a","b","c","d"],"issues":[]}')
+    chat = FakeChat(json.dumps({"title": "짧은제목", "tags": [{"name": n, "evidence": "본문"} for n in "abcd"], "issues": []}))
     with pytest.raises(SuggestionUnavailable):
         EditorSuggester(chat).suggest("", "본문", [])
     assert len(chat.calls) == 2
@@ -204,3 +206,65 @@ def test_excerpt_absent_after_normalizing_is_still_rejected_whole_response(body,
         suggest_with_excerpts(body, excerpt)
     with pytest.raises(SuggestionUnavailable):  # 맞는 지적이 함께 있어도 전체가 실패한다(기존 동작 유지)
         suggest_with_excerpts(body + "\n\n맞는 문장", "맞는 문장", excerpt)
+
+
+# --- 태그 관련성: 기존 태그 목록에 있다는 이유만으로 무관한 태그를 추천하지 않는다 ---
+
+INDEX_BODY = "## 인덱스와 B+ 트리\n\n인덱스는 **B+ 트리**로 행 위치를 찾는다. 리프 노드에만 데이터가 있다."
+
+
+def suggest_tags(body, tags, existing=("네트워크", "데이터베이스")):
+    chat = FakeChat(json.dumps({"title": "인덱스", "tags": tags, "issues": []}, ensure_ascii=False))
+    return EditorSuggester(chat).suggest("인덱스와 B+ 트리", body, list(existing)), chat
+
+
+def test_prompt_forbids_tags_chosen_only_because_they_exist_and_allows_new_or_none():
+    _, chat = suggest_tags(INDEX_BODY, [])
+    instruction = chat.calls[0][0]
+    assert "목록에 있다는 이유만으로" in instruction
+    assert "새 태그" in instruction and "빈 배열" in instruction
+    assert "evidence" in instruction
+
+
+def test_existing_tag_without_body_evidence_is_dropped_but_related_tags_stay():
+    result, _ = suggest_tags(INDEX_BODY, [
+        {"name": "네트워크", "evidence": "TCP 3-way handshake"},  # 본문에 없는 근거: 무관한 기존 태그
+        {"name": "데이터베이스", "evidence": "인덱스는 B+ 트리로 행 위치를 찾는다"},  # 강조 표시는 무시
+        {"name": "B+ 트리", "evidence": "리프 노드에만 데이터"},  # 새 태그도 근거가 있으면 허용
+    ])
+    assert result["tags"] == ["데이터베이스", "B+ 트리"]
+
+
+@pytest.mark.parametrize("evidence", ["", "   ", "**"])
+def test_tag_with_empty_evidence_is_dropped(evidence):
+    result, _ = suggest_tags(INDEX_BODY, [{"name": "네트워크", "evidence": evidence}])
+    assert result["tags"] == []
+
+
+def test_zero_relevant_tags_is_a_valid_suggestion():
+    result, chat = suggest_tags(INDEX_BODY, [])
+    assert result == {"title": "인덱스", "tags": [], "tag_evidence": {}, "issues": []}
+    assert len(chat.calls) == 1
+
+
+@pytest.mark.parametrize("tag", ["네트워크", {"name": "네트워크"}, {"name": "", "evidence": "인덱스"},
+                                 {"name": "x" * 31, "evidence": "인덱스"}, {"name": "a", "evidence": "인덱스", "extra": 1},
+                                 {"name": "a", "evidence": 3}])
+def test_malformed_tag_object_rejects_whole_suggestion(tag):
+    with pytest.raises(SuggestionUnavailable):
+        suggest_tags(INDEX_BODY, [tag])
+
+
+def test_kept_tags_expose_their_body_evidence_for_the_writer_to_judge():
+    # 근거 구절이 본문에 있어도 태그와 맞는지는 코드가 보장하지 못한다: 사람이 볼 수 있게 근거를 함께 돌려준다.
+    result, _ = suggest_tags(INDEX_BODY, [{"name": "네트워크", "evidence": "인덱스"},
+                                          {"name": "데이터베이스", "evidence": "**B+ 트리**로 행 위치"}])
+    assert result["tags"] == ["네트워크", "데이터베이스"]
+    assert result["tag_evidence"] == {"네트워크": "인덱스", "데이터베이스": "**B+ 트리**로 행 위치"}
+
+
+def test_prompt_requires_evidence_naming_the_tag_concept_not_filler_tags():
+    _, chat = suggest_tags(INDEX_BODY, [])
+    instruction = chat.calls[0][0]
+    assert "태그의 개념이 직접 드러나는" in instruction
+    assert "개수를 채우려고" in instruction

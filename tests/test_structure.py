@@ -10,7 +10,7 @@ JS = BOARD / "static" / "js"
 API_MODULES = ["posts_api.py", "uploads_api.py", "rag_api.py", "graph_api.py", "study_api.py"]
 LOWER_MODULES = ["posts_store.py", "posts_validation.py", "rendering.py", "image_store.py",
                  "rag_documents.py", "rag_index.py", "rag_answer.py", "graph_links.py",
-                 "study.py", "study_store.py", "term_vectors.py", "sections.py"]
+                 "study.py", "study_store.py", "term_vectors.py", "sections.py", "posts_service.py"]
 
 
 def imported_modules(path):
@@ -42,6 +42,13 @@ def test_lower_modules_do_not_depend_on_flask():
         mods = imported_modules(BOARD / name)
         assert not mods & {"flask", "werkzeug"}, (name, mods)
         assert not any(m.endswith("_api") for m in mods), (name, mods)
+
+
+def test_post_http_api_uses_shared_post_service_boundary():
+    # 향후 MCP 도구가 같은 검증·저장·RAG 갱신을 재사용하도록 HTTP 라우트는 posts_service를 거친다.
+    mods = imported_modules(BOARD / "posts_api.py")
+    assert ".posts_service" in mods, mods
+    assert "post_changed" not in (BOARD / "posts_api.py").read_text().split("def create_post")[1].split("def delete_post")[0]
 
 
 def test_syntax_highlighting_lives_in_rendering_only():

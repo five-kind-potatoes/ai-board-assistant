@@ -2,8 +2,8 @@
 Flask·DB를 모르며 결과를 저장하지 않는다. 연결 이유 설명이나 LLM 판단은 없다."""
 import math
 
-# 시험 기준값: 가장 비슷한 글과의 cosine 점수가 이보다 낮으면 잇지 않는다. 기준을 바꿀 때는 이 값만 고친다.
-MIN_SCORE = 0.80
+# 임시 기준값(글 5개 샘플): 데이터 30개 이후 재평가.
+MIN_SCORE = 0.77
 
 
 def post_vectors(rows):
@@ -21,18 +21,16 @@ def _unit(vector):
 
 
 def recommend_links(post_ids, vectors, min_score=MIN_SCORE):
-    """각 글을 가장 비슷한 글 하나와 잇고, 양쪽에서 같은 쌍이 나오면 하나로 합친다.
+    """기준 이상인 모든 글 쌍을 한 번씩 잇는다.
 
     post_ids에 있고 벡터가 있는 글만 쓴다. 점수 높은 순 [{source, target, score}].
+    shortcut: 모든 쌍 비교(n²), 글이 수천 개로 늘면 근접 이웃 검색으로 바꾼다.
     """
-    units = {pid: u for pid in dict.fromkeys(post_ids) if pid in vectors and (u := _unit(vectors[pid]))}
-    links = {}
-    for a, ua in units.items():
-        best, best_score = None, -math.inf
-        for b, ub in units.items():
-            if b != a and (score := sum(x * y for x, y in zip(ua, ub))) > best_score:
-                best, best_score = b, score
-        if best is not None and best_score >= min_score:
-            links.setdefault(frozenset((a, best)), (a, best, best_score))
+    units = [(pid, u) for pid in dict.fromkeys(post_ids) if pid in vectors and (u := _unit(vectors[pid]))]
+    links = []
+    for i, (a, ua) in enumerate(units):
+        for b, ub in units[i + 1:]:
+            if (score := sum(x * y for x, y in zip(ua, ub))) >= min_score:
+                links.append((a, b, score))
     return [{"source": a, "target": b, "score": round(s, 4)}
-            for a, b, s in sorted(links.values(), key=lambda link: -link[2])]
+            for a, b, s in sorted(links, key=lambda link: -link[2])]

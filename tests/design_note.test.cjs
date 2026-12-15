@@ -18,6 +18,7 @@ test("새 글 작성 화면에 작성자 입력이 없고 저장 요청에도 au
   const env = await setup("#/new");
   assert.equal(byName(env.root, "author"), undefined);
   assert.doesNotMatch(visible(env.root), /작성자/);
+  all(env.root, (n) => n.tag === "button" && n.textContent === "직접 입력")[0].listeners.click(); // 새 글은 AI 점검 또는 직접 입력 뒤 저장
   byName(env.root, "title").value = "t";
   byName(env.root, "body").value = "b";
   byName(env.root, "tags").value = "";

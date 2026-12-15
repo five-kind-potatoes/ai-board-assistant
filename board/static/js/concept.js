@@ -369,9 +369,13 @@ function drawRelated(box, data) {
       el("p", { className: "meta concept-graph-note", textContent: empty }));
     return;
   }
-  const points = data.neighbors.map((_, i, all) => {
-    const angle = -Math.PI / 2 + (2 * Math.PI * i) / all.length;
-    return { x: 50 + 36 * Math.cos(angle), y: 50 + 34 * Math.sin(angle) };
+  const min = data.link_min_score ?? 0;
+  const points = data.neighbors.map((n, i, all) => {
+    // 이웃이 둘이면 반대 방향(일직선) 대신 위쪽 좌우로 90° 벌린다: 반지름 22~36%에서 가장 작은 내각이 30° 이상이다.
+    const angle = all.length === 2 ? -Math.PI / 2 + (i ? 1 : -1) * Math.PI / 4 : -Math.PI / 2 + (2 * Math.PI * i) / all.length;
+    // 기준값에서는 바깥쪽, 가장 높은 점수에서는 안쪽. 중심 레이블과 점은 닿지 않는다.
+    const radius = 36 - 14 * Math.max(0, Math.min(1, (n.score - min) / Math.max(0.001, 1 - min)));
+    return { x: 50 + radius * Math.cos(angle), y: 50 + radius * 34 / 36 * Math.sin(angle) };
   });
   const lines = points.map((p) => {
     const line = document.createElementNS(SVG_NS, "line");

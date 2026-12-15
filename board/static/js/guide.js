@@ -100,7 +100,10 @@ function noteList(notes, linkData, token) {
   const hidden = notes.slice(GUIDE_PREVIEW_COUNT);
   const visible = new Set(preview.map((note) => note.id));
   const links = (linkData?.links ?? []).filter((link) => visible.has(link.source) && visible.has(link.target));
-  const { positions } = layoutGraph(preview.map((note) => note.id), links, linkData?.min_score ?? 1);
+  // 가이드는 연결 기준값보다 낮은 바닥(0.6)으로 당기는 힘을 정한다: 점수 순 거리는 그대로 두되 차이를 줄여
+  // 서로 연결된 세 노트가 일직선이 아니라 삼각형으로 읽히게 한다(홈은 기준값 그대로).
+  // shortcut: 실제 5개 노트(0.8682·0.8294·0.7752)로 고른 값, 노트 30개 이후 재평가.
+  const { positions } = layoutGraph(preview.map((note) => note.id), links, Math.min(linkData?.min_score ?? 1, 0.6));
   const items = preview.map((note, index) => {
     const size = DOT_SIZES[index]; // 서버 학습 우선순위의 강조(점 크기는 점수 값을 나타내지 않는다).
     const link = el("a", { className: `node guide-map-node status-${note.status}${note.updated_after_check ? " is-edited" : ""}`,
@@ -119,7 +122,8 @@ function noteList(notes, linkData, token) {
   map.setAttribute("aria-label", `학습 점수 낮은 순 상위 ${preview.length}개`);
   const lineEls = links.map(({ source, target, score }) => {
     const strength = Math.max(0, Math.min(1, (score - (linkData?.min_score ?? 0)) / Math.max(0.001, 1 - (linkData?.min_score ?? 0))));
-    return { source, target, line: svgEl("line", { "stroke-opacity": (0.3 + 0.3 * strength).toFixed(2) }) };
+    // 가이드는 발광하는 큰 점 사이의 짧은 선이라 홈(0.30~0.60)보다 진하게 둔다.
+    return { source, target, line: svgEl("line", { "stroke-opacity": (0.55 + 0.3 * strength).toFixed(2) }) };
   });
   const canvas = el("div", { className: "guide-map-canvas" },
     lineEls.length ? svgEl("svg", { class: "graph-links", "aria-hidden": "true", focusable: "false" }, ...lineEls.map((edge) => edge.line)) : null,
@@ -142,11 +146,20 @@ function noteList(notes, linkData, token) {
   function arrange(rect, label) {
     const area = { width: rect.width, height: rect.height };
     const order = [{ left: 0, top: rect.height - ORDER_BOX.height, right: ORDER_BOX.width, bottom: rect.height }];
-    const base = fitScale(positions, rect.width, rect.height);
-    for (const m of rect.width < 450 ? [0.74, 0.86, 0.62, 1, 0.5] : [0.62, 0.74, 0.86, 1, 0.5]) {
+    // 회전(15° 간격)과 배율 후보 중 레이블을 모두 놓을 수 있는 가장 큰 그림을 고른다. 회전·같은 배율은 거리·각도를
+    // 바꾸지 않아 관련성 거리 의미와 삼각형 모양이 그대로다. 칸 배치(관계 없음)는 정말 놓을 수 없을 때만 쓴다.
+    const candidates = [];
+    for (let deg = 0; deg < 180; deg += 15) {
+      const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+      const turned = new Map([...positions].map(([id, { x, y }]) => [id, { x: x * c - y * s, y: x * s + y * c }]));
+      const base = fitScale(turned, rect.width, rect.height);
+      for (const m of [1, 0.86, 0.74, 0.62, 0.5]) candidates.push({ turned, scale: base * m });
+    }
+    candidates.sort((a, b) => b.scale - a.scale); // 같은 크기면 먼저 넣은(회전이 작은) 후보
+    for (const { turned, scale } of candidates) {
       const points = items.map(({ id, size }) => {
-        const p = positions.get(id);
-        return { x: rect.width / 2 + base * m * p.x, y: rect.height / 2 + base * m * p.y, r: size / 2 };
+        const p = turned.get(id);
+        return { x: rect.width / 2 + scale * p.x, y: rect.height / 2 + scale * p.y, r: size / 2 };
       });
       const placed = placeLabels(points, label, area, order);
       if (placed) return { points, placed };

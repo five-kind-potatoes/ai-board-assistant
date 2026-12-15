@@ -228,6 +228,96 @@ test('히어로 제목은 관심사 이름을 · 로 잇고, 4개 이상이면 �
   assert.doesNotMatch((await hero(named('네트워크'))).textContent, /어디부터 다시 볼까요/);
 });
 
+test('실제 다섯 노트의 가이드 부분 그래프도 관련성 순서로 배치한다', async () => {
+  const ids = ['llm', 'mcp', 'rag', 'tcp', 'btree'];
+  const list = ids.map((name, i) => ({ id: name.padEnd(24, 'x'), title: name, status: 'review', updated_after_check: false, score: i * 10 }));
+  const links = [['mcp', 'llm', 0.8682], ['rag', 'llm', 0.8294], ['rag', 'mcp', 0.7752]]
+    .map(([source, target, score]) => ({ source: source.padEnd(24, 'x'), target: target.padEnd(24, 'x'), score }));
+  const { observers, ResizeObserver } = resizeObserver();
+  const env = await setup('#/assistant', { ResizeObserver });
+  await render(env, { goal: 'interview', notes: list }, ok({ links, min_score: 0.77 }));
+  byClass(env.root, 'guide-map-canvas')[0].rect = { left: 0, top: 0, width: 560, height: 270 };
+  observers.forEach((o) => o.cb());
+  const p = new Map(byClass(env.root, 'guide-focus-map')[0].children.map((li, i) => [ids[i],
+    { x: parseFloat(li.style.left), y: parseFloat(li.style.top) }]));
+  const d = (a, b) => Math.hypot(p.get(a).x - p.get(b).x, p.get(a).y - p.get(b).y);
+  assert.ok(d('mcp', 'llm') < d('rag', 'llm') && d('rag', 'llm') < d('rag', 'mcp'));
+  assert.equal(byClass(env.root, 'guide-map-node').length, 5);
+  assert.equal(all(env.root, (n) => n.tag === 'line').length, 3);
+});
+
+test('가이드 연결선은 발광하는 점 사이에서도 보이게 홈보다 진하고 굵으며, 점수 높은 연결이 더 진하다', async () => {
+  const env = await setup('#/assistant');
+  await render(env, { goal: 'interview', notes }, ok({ min_score: 0.77, links: [
+    { source: notes[0].id, target: notes[1].id, score: 0.8682 }, { source: notes[1].id, target: notes[2].id, score: 0.7752 }] }));
+  const [strong, weak] = all(byClass(env.root, 'guide-map-canvas')[0], (n) => n.tag === 'line').map((l) => Number(l.getAttribute('stroke-opacity')));
+  assert.ok(weak >= 0.55 && strong > weak && strong <= 0.9, `${strong} ${weak}`);
+  const css = require('node:fs').readFileSync('board/static/style.css', 'utf8');
+  assert.match(css, /\.guide-map-canvas \.graph-links line\s*\{[^}]*stroke-width:\s*1\.5/);
+  assert.match(css, /\n\.graph-links line\s*\{[^}]*stroke-width:\s*1;/); // 홈·개념 상세 공통 규칙은 그대로
+});
+
+// 실제 가이드 순서(점수 낮은 순 MCP·RAG·LLM·TCP·B+트리)에서 세 연결이 점 밖으로 보이는 선 길이를 가져야 삼각형으로 읽힌다.
+for (const area of [{ width: 533, height: 270 }, { width: 358, height: 290 }]) {
+  test(`가이드 ${area.width}×${area.height}: RAG–MCP–LLM 세 연결선이 점 밖으로 24px 이상 보이고 레이블은 겹치지 않는다`, async () => {
+    const ids = ['mcp', 'rag', 'llm', 'tcp', 'btree'];
+    const list = ids.map((name, i) => ({ id: name.padEnd(24, 'x'), title: name, status: 'review', updated_after_check: false, score: 40 + i }));
+    const links = [['mcp', 'llm', 0.8682], ['rag', 'llm', 0.8294], ['rag', 'mcp', 0.7752]]
+      .map(([source, target, score]) => ({ source: source.padEnd(24, 'x'), target: target.padEnd(24, 'x'), score }));
+    const { observers, ResizeObserver } = resizeObserver();
+    const env = await setup('#/assistant', { ResizeObserver });
+    await render(env, { goal: 'interview', notes: list }, ok({ links, min_score: 0.77 }));
+    byClass(env.root, 'guide-map-canvas')[0].rect = { left: 0, top: 0, ...area };
+    observers.forEach((o) => o.cb());
+    const items = byClass(env.root, 'guide-focus-map')[0].children;
+    const points = items.map((li) => ({ x: parseFloat(li.style.left), y: parseFloat(li.style.top),
+      r: parseFloat(li.children[0].style.vars['--guide-dot-size']) / 2 }));
+    const p = new Map(ids.map((id, i) => [id, points[i]]));
+    const gap = (a, b) => Math.hypot(p.get(a).x - p.get(b).x, p.get(a).y - p.get(b).y) - p.get(a).r - p.get(b).r;
+    for (const [a, b] of [['mcp', 'llm'], ['rag', 'llm'], ['rag', 'mcp']]) assert.ok(gap(a, b) >= 24, `${a}-${b} ${gap(a, b).toFixed(1)}px`);
+    const d = (a, b) => Math.hypot(p.get(a).x - p.get(b).x, p.get(a).y - p.get(b).y);
+    assert.ok(d('mcp', 'llm') < d('rag', 'llm') && d('rag', 'llm') < d('rag', 'mcp')); // 회전·배율은 거리 순서를 바꾸지 않는다
+    const { labelBox } = env.module('graph_layout.js');
+    const captions = items.map((li) => byClass(li, 'guide-node-caption')[0]);
+    assertClear(points, captions.map((c) => ({ side: c.dataset.side })), area, labelBox, { ...LABEL, width: parseFloat(captions[0].style.width) });
+  });
+}
+
+// 세 점이 이루는 삼각형의 가장 작은 내각(도). 0에 가까우면 일직선으로 읽힌다.
+function minAngle(P) {
+  return Math.min(...P.map((A, i) => {
+    const B = P[(i + 1) % 3], C = P[(i + 2) % 3];
+    const u = [B.x - A.x, B.y - A.y], v = [C.x - A.x, C.y - A.y];
+    return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / Math.hypot(...u) / Math.hypot(...v)))) * 180 / Math.PI;
+  }));
+}
+
+// 실제 제목·순서(점수 낮은 순 MCP·RAG·LLM·TCP·B+트리). 짧은 데스크톱(190px)·기본(210~270px)·모바일(290px) 높이.
+for (const area of [{ width: 533, height: 270 }, { width: 600, height: 210 }, { width: 600, height: 190 }, { width: 358, height: 290 }]) {
+  test(`가이드 ${area.width}×${area.height}: 서로 연결된 MCP·RAG·LLM은 일직선이 아닌 삼각형(최소 내각 30° 이상)이고 거리·레이블 규칙을 지킨다`, async () => {
+    const titles = { mcp: 'MCP 개요', rag: 'RAG 개념', llm: 'LLM 기초 + Function Calling', tcp: 'TCP', btree: '인덱스와 B+ 트리' };
+    const ids = Object.keys(titles);
+    const list = ids.map((name) => ({ id: name.padEnd(24, 'x'), title: titles[name], status: 'unchecked', updated_after_check: false, score: 50 }));
+    const links = [['mcp', 'llm', 0.8682], ['rag', 'llm', 0.8294], ['rag', 'mcp', 0.7752]]
+      .map(([source, target, score]) => ({ source: source.padEnd(24, 'x'), target: target.padEnd(24, 'x'), score }));
+    const { observers, ResizeObserver } = resizeObserver();
+    const env = await setup('#/assistant', { ResizeObserver });
+    await render(env, { goal: 'interview', notes: list }, ok({ links, min_score: 0.77 }));
+    byClass(env.root, 'guide-map-canvas')[0].rect = { left: 0, top: 0, ...area };
+    observers.forEach((o) => o.cb());
+    const items = byClass(env.root, 'guide-focus-map')[0].children;
+    const points = items.map((li) => ({ x: parseFloat(li.style.left), y: parseFloat(li.style.top),
+      r: parseFloat(li.children[0].style.vars['--guide-dot-size']) / 2 }));
+    const [mcp, rag, llm] = points;
+    assert.ok(minAngle([mcp, rag, llm]) >= 30, `최소 내각 ${minAngle([mcp, rag, llm]).toFixed(1)}°`);
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    assert.ok(d(mcp, llm) < d(rag, llm) && d(rag, llm) < d(rag, mcp), [d(mcp, llm), d(rag, llm), d(rag, mcp)].join(' '));
+    const { labelBox } = env.module('graph_layout.js');
+    const captions = items.map((li) => byClass(li, 'guide-node-caption')[0]);
+    assertClear(points, captions.map((c) => ({ side: c.dataset.side })), area, labelBox, { ...LABEL, width: parseFloat(captions[0].style.width) });
+  });
+}
+
 test('관심사가 없으면 "관심사를 정해 주세요"와 설정 링크, 프로필을 못 읽으면 일반 제목으로 화면을 그린다', async () => {
   const empty = await hero(named());
   assert.equal(h1(empty).textContent, '관심사를 정해 주세요');

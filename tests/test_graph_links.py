@@ -23,30 +23,29 @@ def pairs(links):
 
 # --- 연결 규칙 ---
 
-def test_each_post_links_to_its_most_similar_post_and_mutual_pairs_merge():
+def test_every_pair_above_threshold_links_once_even_if_not_the_closest():
     vectors = {"a": unit(0), "b": unit(10), "c": unit(30), "d": unit(80), "e": unit(85)}
-    links = recommend_links(["a", "b", "c", "d", "e"], vectors, min_score=0)
-    # a↔b는 서로 가장 비슷해 선 하나, c→b, d↔e
-    assert pairs(links) == {frozenset("ab"), frozenset("bc"), frozenset("de")}
-    assert len(links) == 3
+    links = recommend_links(["a", "b", "c", "d", "e"], vectors, min_score=0.85)
+    assert pairs(links) == {frozenset("ab"), frozenset("bc"), frozenset("ac"), frozenset("de")}
+    assert len(links) == 4
     ab = next(link for link in links if pairs([link]) == {frozenset("ab")})
     assert ab["score"] == pytest.approx(math.cos(math.radians(10)), abs=1e-4)
     assert [link["score"] for link in links] == sorted((link["score"] for link in links), reverse=True)
 
 
-def test_best_match_below_threshold_is_not_linked_and_threshold_itself_is_included():
+def test_pair_below_threshold_is_not_linked_and_threshold_itself_is_included():
     vectors = {"a": unit(0), "b": unit(deg_for(0.70) - 0.01), "c": unit(180)}
     links = recommend_links(["a", "b", "c"], vectors, min_score=0.70)
-    assert pairs(links) == {frozenset("ab")}  # c의 가장 비슷한 글도 기준 미만이라 선 없음
+    assert pairs(links) == {frozenset("ab")}  # c는 어느 글과도 기준 이상 연결이 없음
     assert recommend_links(["a", "b"], {"a": unit(0), "b": unit(deg_for(0.69))}, min_score=0.70) == []
 
 
-def test_default_threshold_is_080_so_weak_best_matches_stay_apart():
-    # 실제 점수 분포(LLM–RAG 0.83, 나머지 0.69~0.75)에서 강한 쌍 하나만 남는다.
-    assert MIN_SCORE == 0.80
-    vectors = {"llm": unit(0), "rag": unit(deg_for(0.83)), "tcp": unit(-deg_for(0.75)), "btree": unit(-deg_for(0.75) - deg_for(0.79))}
-    assert pairs(recommend_links(["llm", "rag", "tcp", "btree"], vectors)) == {frozenset(("llm", "rag"))}
-    assert pairs(recommend_links(["a", "b"], {"a": unit(0), "b": unit(deg_for(0.80) - 0.01)})) == {frozenset("ab")}
+def test_default_threshold_includes_rag_mcp_but_excludes_mcp_tcp():
+    assert MIN_SCORE == 0.77  # 실제 저장 벡터 복사본의 0.7752와 0.7698 사이 임시 경계
+    for score, included in [(0.7752, True), (0.7698, False)]:
+        vectors = {"a": unit(0), "b": unit(deg_for(score))}
+        assert bool(recommend_links(["a", "b"], vectors)) is included
+    assert pairs(recommend_links(["a", "b"], {"a": unit(0), "b": unit(deg_for(0.77) - 0.01)})) == {frozenset("ab")}
 
 
 def test_posts_without_vectors_or_missing_from_post_list_are_excluded():

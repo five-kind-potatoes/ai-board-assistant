@@ -8,7 +8,7 @@ from .posts_validation import (ValidationError, validate_check, validate_goal, v
                                validate_quiz_request)
 from .rag_answer import RagUnavailable
 from .rag_api import NOT_CONFIGURED, UNAVAILABLE
-from .graph_links import post_vectors, recommend_links
+from .graph_links import MIN_SCORE, post_vectors, recommend_links
 from .study import (GuideUnavailable, QUIZ_ATTEMPTS, SESSION_QUESTIONS, concept_board, exclude_known_topics, interest_analysis,
                     question_key,
                     linked_notes, similarity_texts,
@@ -129,7 +129,7 @@ def concept(post_id):
                    checks=board["questions"][:5],  # 질문별 최신 1건의 최근 5개
                    **board,
                    related=related_notes(post["id"], notes, tags, links), neighbors=linked_notes(post["id"], notes, links),
-                   links_available=links is not None)
+                   links_available=links is not None, link_min_score=MIN_SCORE)
 
 
 @bp.get("/status")

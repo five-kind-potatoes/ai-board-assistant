@@ -753,7 +753,8 @@ def test_g24_concept_api_returns_concept_recent_checks_of_goal_related_and_links
     assert client.post("/api/study/checks", json=answer_payload(get_quiz(client, tcp), answer="답 5")).status_code == 201
 
     data = client.get(f"/api/study/concepts/{tcp['id']}").get_json()
-    assert set(data) == {"goal", "concept", "checks", "related", "links_available", "sections", "score", "questions", "neighbors"}
+    assert data["link_min_score"] == 0.77  # 관련 그래프의 점수→반경 변환 기준
+    assert set(data) == {"goal", "concept", "checks", "related", "links_available", "link_min_score", "sections", "score", "questions", "neighbors"}
     assert data["goal"] == "interview"
     assert data["concept"] == {"id": tcp["id"], "title": "TCP", "tags": ["RAG"], "status": "review",
                                "last_checked_at": data["checks"][0]["created_at"], "updated_after_check": False,
