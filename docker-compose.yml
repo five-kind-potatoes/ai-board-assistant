@@ -40,6 +40,29 @@ services:
       - db-data:/data/db
       - chroma-data:/data/chroma
 
+  # MCP 서버 (mcp_server/server.py): 게시판 tool 6개를 Streamable HTTP로 제공합니다.
+  # 다른 컨테이너(web의 Agent)는 http://mcp:8000/mcp 로 접속합니다.
+  # PC에서는 http://localhost:8000/mcp (MCP Inspector 등). 127.0.0.1에만 열어서 같은 네트워크의 다른 기기는 못 들어옵니다.
+  # 호출 로그: logs/mcp_tools.jsonl
+  mcp:
+    build: .
+    image: coin-feed-assistant:dev
+    container_name: coin-feed-mcp
+    command: ["python", "-m", "mcp_server.server", "--port", "8000"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/db/coin_feed.db
+      CHROMA_PATH: /data/chroma
+    volumes:
+      - .:/app
+      - db-data:/data/db
+      - chroma-data:/data/chroma
+
 volumes:
   db-data:
   chroma-data:

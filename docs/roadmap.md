@@ -45,9 +45,9 @@
 
 ## Day 4: MCP tool 구현
 
-- [ ] `search_posts`, `get_post`, `suggest_tags` (+ `get_price`, `get_sentiment_stats`, `detect_duplicate`)
-- [ ] 입력값 검증, 오류 응답, 호출 로그
-- [ ] tool 테스트 코드 또는 로컬 스크립트
+- [x] `search_posts`, `get_post`, `suggest_tags` (+ `get_price`, `get_sentiment_stats`, `detect_duplicate`)
+- [x] 입력값 검증, 오류 응답, 호출 로그
+- [x] tool 테스트 코드(`tests/test_mcp_tools.py`)와 로컬 스크립트(`python -m mcp_server.try_tools`)
 - 확인: 게시글 검색, 상세 조회, 태그 추천 등 tool 3개가 동작한다
 
 ## Day 5: Agent와 통합 시나리오 구현

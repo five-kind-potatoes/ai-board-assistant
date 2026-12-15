@@ -95,7 +95,18 @@ TODO ([rag/](rag/))
 
 ## 8. MCP tool 목록
 
-TODO ([mcp_server/](mcp_server/))
+공식 MCP Python SDK(v2, `MCPServer`)로 만든 서버가 docker compose의 `mcp` 서비스(`http://mcp:8000/mcp`, Streamable HTTP)로 뜹니다. 모두 읽기 전용입니다.
+
+| Tool | 역할 |
+| --- | --- |
+| `search_posts` | 키워드, 코인, 태그, 감성, 기간으로 글 목록 |
+| `get_post` | ID로 본문, 감성 이유, 댓글 |
+| `get_sentiment_stats` | 기간별 호재/악재/중립 비율, 많이 나온 코인·태그 |
+| `get_price` | 업비트 원화 현재가, 등락률 |
+| `detect_duplicate` | 초안과 비슷한 글 + 중복 가능성 (RAG 검색 재사용) |
+| `suggest_tags` | 기존 태그와 코인 추천 |
+
+입력 검증(스키마 + 업무 규칙), 오류 응답(`{"error", "message"}`), 호출 로그(`logs/mcp_tools.jsonl`)는 [docs/mcp/README.md](docs/mcp/README.md), 파일 구성과 실행 방법은 [mcp_server/](mcp_server/README.md)를 보세요.
 
 ## 9. Agent 처리 흐름
 
