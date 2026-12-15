@@ -1,9 +1,10 @@
-// 회고 상세: 본문, 댓글
+// 회고 상세: 본문, 댓글, AI 요약 (에이전트가 get_post로 글을 열어 본문과 댓글 흐름을 정리해요)
 
 const postBox = document.getElementById("post");
 const postId = postBox.dataset.postId;
 const commentList = document.getElementById("comment-list");
 const commentForm = document.getElementById("comment-form");
+const summaryBox = document.getElementById("ai-summary");
 let memberOf = null;
 let post = null;
 let sprintNumbers = {};
@@ -18,13 +19,37 @@ function renderPost() {
       el("div", { class: "post-meta" },
         sprintBadge(sprintNumbers, post.sprint_id),
         authorChip(memberOf(post.author_id)),
-        el("span", { class: "muted" }, formatDateTime(post.created_at) + (edited ? " (수정됨)" : ""))),
+        el("span", { class: "muted" }, formatDateTime(post.created_at) + (edited ? " (수정됨)" : "")),
+        tagList(post.tags)),
     ),
     el("div", { class: "post-content" }, post.content),
-    mine ? el("div", { class: "row post-actions" },
-      el("a", { href: `/posts/${postId}/edit`, class: "btn" }, "고치기"),
-      el("button", { type: "button", class: "btn danger", onclick: deletePost }, "삭제")) : null,
+    el("div", { class: "row post-actions" },
+      el("button", { type: "button", class: "btn", id: "summary-btn", onclick: summarize }, "🤖 AI 요약"),
+      mine ? el("a", { href: `/posts/${postId}/edit`, class: "btn" }, "고치기") : null,
+      mine ? el("button", { type: "button", class: "btn danger", onclick: deletePost }, "삭제") : null),
   );
+}
+
+async function summarize() {
+  const button = document.getElementById("summary-btn");
+  button.disabled = true;
+  summaryBox.hidden = false;
+  setChildren(summaryBox, el("p", { class: "muted" }, "AI 매니저가 글과 댓글을 읽는 중이에요…"));
+  try {
+    const res = await api("/api/agent/run", {
+      method: "POST",
+      body: { message: "이 글의 본문과 댓글 흐름을 정리해 줘", post_id: postId },
+    });
+    setChildren(summaryBox,
+      el("h2", {}, "🤖 AI 요약"),
+      el("p", { class: "answer-text" }, res.answer),
+      toolList(res),
+      failureList(res));
+  } catch (err) {
+    setChildren(summaryBox, el("p", { class: "error-text" }, err.message));
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function renderComments() {

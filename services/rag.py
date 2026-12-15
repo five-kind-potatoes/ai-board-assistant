@@ -3,7 +3,7 @@
 흐름
   원본(글, 댓글, 팀 회고, 코어타임) → 조각 텍스트 만들기 → OpenAI 임베딩 → chunks 컬렉션
 
-- 조각마다 앞머리(종류, 제목, 작성자, 날짜, 스프린트 기간)를 붙여서 조각만 봐도 맥락을 알 수 있게 해요.
+- 조각마다 앞머리(종류, 제목, 작성자, 날짜, 스프린트 기간, 글이면 태그)를 붙여서 조각만 봐도 맥락을 알 수 있게 해요.
 - 스프린트 번호는 바뀔 수 있어서 "S2" 대신 기간(12/17~12/20)을 적어요.
 - 키가 없거나 임베딩 API가 실패해도 조각은 저장해요. 이때 embedding은 None이고,
   나중에 reindex_failed()로 채워요.
@@ -159,8 +159,10 @@ def _header(source_type, *parts):
 def build_post_chunks(post, author_name, sprint=None):
     date = _local_date(post.get("created_at"))
     period = sprint_period(sprint)
+    tags = post.get("tags") or []
     header = _header("post", post.get("title", ""), author_name, date,
-                     f"스프린트 {period}" if period else "")
+                     f"스프린트 {period}" if period else "",
+                     "태그 " + ", ".join(f"#{t}" for t in tags) if tags else "")
     return _make_chunks("post", post["_id"], header, post.get("content", ""),
                         f"/posts/{post['_id']}", date, post_id=post["_id"])
 
@@ -375,15 +377,34 @@ def _cosine(a, b):
     return dot / norm if norm else 0.0
 
 
+def _embed_query(text):
+    _require_openai()
+    vectors = embed_texts([text])
+    if not vectors:
+        raise RagError("질문을 임베딩하지 못했어요. 잠시 뒤에 다시 해 주세요.")
+    return vectors[0]
+
+
+def similar_posts(title, content, k=TOP_K, exclude_post_oid=None):
+    """글 초안과 비슷한 회고 글 k개 (비슷한 순). [(글 ObjectId, 점수)]
+    글 조각(댓글은 빼요)과 비교해서, 한 글에서는 가장 비슷한 조각의 점수를 그 글의 점수로 써요.
+    초안도 글 조각처럼 "[회고 글] 제목" 앞머리를 붙여 임베딩해요. 키가 없거나 API가 실패하면 RagError."""
+    vector = _embed_query(f"{_header('post', title)}\n{content}")
+    best = {}
+    for c in chunks_repo.list_with_embedding(source_types=["post"]):
+        if c["post_id"] == exclude_post_oid:
+            continue
+        score = _cosine(vector, c["embedding"])
+        if score > best.get(c["post_id"], -1):
+            best[c["post_id"]] = score
+    ranked = sorted(best.items(), key=lambda pair: pair[1], reverse=True)
+    return [(post_oid, round(score, 3)) for post_oid, score in ranked[:k]]
+
+
 def search(query, k=TOP_K):
     """질문과 가장 비슷한 조각 k개 (비슷한 순). 각 결과는 종류, 텍스트, 링크, 날짜, 유사도 점수를 담아요.
     키가 없거나 임베딩 API가 실패하면 RagError를 내요."""
-    _require_openai()
-    vectors = embed_texts([query])
-    if not vectors:
-        raise RagError("질문을 임베딩하지 못했어요. 잠시 뒤에 다시 해 주세요.")
-    query_vector = vectors[0]
-
+    query_vector = _embed_query(query)
     scored = [(_cosine(query_vector, c["embedding"]), c) for c in chunks_repo.list_with_embedding()]
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [{

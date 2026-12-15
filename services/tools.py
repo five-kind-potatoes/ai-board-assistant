@@ -7,16 +7,22 @@ mcp_server.py는 여기 함수들을 tool로 등록하고, 호출마다 로그�
 - 입력 타입(문자열, 숫자, 필수 값)은 SDK가 JSON Schema로 먼저 검사해요. 여기서는 값의 규칙
   (날짜 형식, 번호 범위, 텍스트 길이)을 검사하고, 실패하면 ToolFailure(코드, 안내 문장)를 내요.
 - 쓰기 tool은 오늘 할 일만 고쳐요.
+- 게시판 tool(get_post, detect_duplicate, suggest_tags)은 9-2에서 더했어요. 회고 글을 읽기만 하고 고치지 않아요.
 - search_records는 7단계 RAG 검색(rag.search)을 감싸요. 근거 링크는 POTATO_BASE_URL을 붙여 바로 열 수 있는 주소로 줘요.
 - 결과는 JSON으로 보낼 수 있는 dict로 돌려줘요 (ObjectId, datetime 없이).
 """
 import os
+import re
+from collections import Counter
 from datetime import date
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from db import to_object_id
 from repositories import members as members_repo
+from repositories import posts as posts_repo
 from repositories import sprints as sprints_repo
+from services import posts as posts_service
 from services import rag
 from services import records as records_service
 
@@ -26,6 +32,12 @@ DEFAULT_BASE_URL = "http://localhost:5001"  # app.py가 뜨는 주소
 
 QUERY_MAX = 200
 SEARCH_K_MIN, SEARCH_K_MAX, SEARCH_K_DEFAULT = 1, 10, rag.TOP_K
+
+# 중복 점검 기준 (초안과 가장 비슷한 글의 유사도). 노트북 9-2에서 샘플 초안으로 정했어요
+SAME_SCORE = 0.75      # 이 이상이면 거의 같은 글 (같은 내용 초안은 0.75~0.83이었어요)
+SIMILAR_SCORE = 0.5    # 이 이상이면 비슷한 글 (새 주제 초안은 0.41 이하였어요)
+SIMILAR_POSTS_K = 5
+PREVIEW_LENGTH = 150
 
 # 오류 코드
 NO_MEMBER = "NO_MEMBER"            # POTATO_MEMBER가 없거나 그런 팀원이 없을 때
@@ -175,11 +187,126 @@ def search_records(query, k=SEARCH_K_DEFAULT):
     except rag.RagError as e:
         raise ToolFailure(AI_UNAVAILABLE, str(e)) from None
 
-    base = os.getenv(BASE_URL_ENV, DEFAULT_BASE_URL).rstrip("/")
+    base = _base_url()
     return {
         "query": query,
         "results": [{"rank": i, "type": r["label"], "date": r["date"], "score": r["score"],
                      "url": base + r["url"], "text": r["text"]}
                     for i, r in enumerate(results, 1)],
         "note": "score는 질문과의 비슷한 정도(코사인 유사도)예요. 결과가 질문과 관련 없어 보이면 기록에 없는 내용일 수 있어요.",
+    }
+
+
+# ---------- 게시판 (회고 글) ----------
+
+def _base_url():
+    return os.getenv(BASE_URL_ENV, DEFAULT_BASE_URL).rstrip("/")
+
+
+def _post_url(post_oid):
+    return f"{_base_url()}/posts/{post_oid}"
+
+
+def _check_draft(title, content):
+    """글 초안(제목, 본문)을 검사해요. 제목은 비어도 돼요."""
+    title = title.strip() if isinstance(title, str) else ""
+    content = content.strip() if isinstance(content, str) else ""
+    if not content:
+        raise ToolFailure(INVALID_INPUT, "글 본문(content)을 적어 주세요.")
+    if len(title) > posts_service.TITLE_MAX:
+        raise ToolFailure(INVALID_INPUT, f"제목은 {posts_service.TITLE_MAX}자 이내여야 해요.")
+    if len(content) > posts_service.CONTENT_MAX:
+        raise ToolFailure(INVALID_INPUT, f"본문은 {posts_service.CONTENT_MAX}자 이내여야 해요.")
+    return title, content
+
+
+def _similar_posts(title, content):
+    """초안과 비슷한 글 [(글 문서, 점수)]. 키가 없거나 API가 실패하면 AI_UNAVAILABLE."""
+    try:
+        ranked = rag.similar_posts(title, content, SIMILAR_POSTS_K)
+    except rag.RagError as e:
+        raise ToolFailure(AI_UNAVAILABLE, str(e)) from None
+    posts = posts_repo.get_many(oid for oid, _ in ranked)
+    return [(posts[oid], score) for oid, score in ranked if oid in posts]
+
+
+def _post_brief(post, score=None):
+    brief = {
+        "post_id": str(post["_id"]),
+        "title": post.get("title", ""),
+        "author": _member_name(post.get("author_id")),
+        "date": rag._local_date(post.get("created_at")),
+        "tags": post.get("tags") or [],
+        "url": _post_url(post["_id"]),
+        "preview": post.get("content", "")[:PREVIEW_LENGTH],
+    }
+    if score is not None:
+        brief["score"] = score
+    return brief
+
+
+def get_post(post_id):
+    """회고 글 하나의 본문과 댓글."""
+    post_id = post_id.strip() if isinstance(post_id, str) else ""
+    if not re.fullmatch(r"[0-9a-f]{24}", post_id):
+        raise ToolFailure(INVALID_INPUT, "post_id는 24자리 글 id예요. 글 링크(/posts/<id>)의 마지막 부분이에요.")
+    post = posts_repo.get(to_object_id(post_id))
+    if post is None:
+        raise ToolFailure(NOT_FOUND, f"{post_id} 글이 없어요. 지워졌을 수 있어요.")
+
+    sprint = sprints_repo.get(post["sprint_id"]) if post.get("sprint_id") else None
+    comments = posts_repo.list_comments(post["_id"])
+    return {
+        "post_id": post_id,
+        "title": post.get("title", ""),
+        "author": _member_name(post.get("author_id")),
+        "date": rag._local_date(post.get("created_at")),
+        "sprint_period": rag.sprint_period(sprint),
+        "tags": post.get("tags") or [],
+        "url": _post_url(post["_id"]),
+        "content": post.get("content", ""),
+        "comments": [{"author": _member_name(c.get("author_id")), "date": rag._local_date(c.get("created_at")),
+                      "content": c.get("content", "")} for c in comments],
+    }
+
+
+def detect_duplicate(title, content):
+    """초안과 비슷한 기존 회고 글과, 점수로 본 중복 판단."""
+    title, content = _check_draft(title, content)
+    similar = _similar_posts(title, content)
+    top = similar[0][1] if similar else 0.0
+    if top >= SAME_SCORE:
+        verdict = "same"
+        verdict_text = "거의 같은 내용의 글이 있어요. 새 글보다 그 글에 댓글로 남기는 게 나을 수 있어요."
+    elif top >= SIMILAR_SCORE:
+        verdict = "similar"
+        verdict_text = "비슷한 주제의 글이 있어요. 내용을 보고 새 글로 쓸지 정해 보세요."
+    else:
+        verdict = "new"
+        verdict_text = "비슷한 글이 없어요. 새 주제예요."
+    return {
+        "verdict": verdict,
+        "verdict_text": verdict_text,
+        "top_score": top,
+        "thresholds": {"same": SAME_SCORE, "similar": SIMILAR_SCORE},
+        "similar_posts": [_post_brief(post, score) for post, score in similar],
+        "note": "score는 초안과 글의 비슷한 정도(코사인 유사도)예요. 판단이 애매하면 get_post로 글을 열어 확인하세요.",
+    }
+
+
+def suggest_tags(title, content):
+    """초안에 붙일 태그 후보: 비슷한 글들이 쓴 태그와 팀이 자주 쓰는 태그."""
+    title, content = _check_draft(title, content)
+    note = "비슷한 글의 태그를 먼저 보고, 맞는 게 없으면 새 태그를 만들어도 돼요."
+    from_similar = Counter()
+    try:
+        for post, _ in _similar_posts(title, content):
+            from_similar.update(post.get("tags") or [])
+    except ToolFailure:  # 임베딩을 못 해도 자주 쓰는 태그는 줄 수 있어요
+        note = "비슷한 글을 찾지 못해서(OpenAI 키 또는 API 문제) 자주 쓰는 태그만 줘요."
+    return {
+        "from_similar_posts": [{"tag": t, "count": n} for t, n in from_similar.most_common(10)],
+        "popular": posts_repo.tag_counts(15),
+        "rule": f"태그는 {posts_service.TAGS_MAX}개까지, 하나에 {posts_service.TAG_LENGTH_MAX}자 이내, # 없이 써요.",
+        "note": note,
     }

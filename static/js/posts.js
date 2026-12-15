@@ -42,7 +42,8 @@ async function loadPosts(members) {
         el("div", { class: "post-meta" },
           sprintBadge(sprintNumbers, post.sprint_id),
           authorChip(memberOf(post.author_id)),
-          el("span", { class: "muted" }, formatDateTime(post.created_at))),
+          el("span", { class: "muted" }, formatDateTime(post.created_at)),
+          tagList(post.tags)),
       ))));
 }
 

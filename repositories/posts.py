@@ -42,6 +42,22 @@ def get(post_id):
     return get_db().posts.find_one({"_id": oid}) if oid else None
 
 
+def tag_counts(limit=20):
+    """자주 쓴 태그 (많이 쓴 순). [{"tag", "count"}]"""
+    pipeline = [
+        {"$unwind": "$tags"},
+        {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1, "_id": 1}},
+        {"$limit": limit},
+    ]
+    return [{"tag": row["_id"], "count": row["count"]} for row in get_db().posts.aggregate(pipeline)]
+
+
+def get_many(post_oids):
+    """id 목록의 글들 ({id: 글})."""
+    return {p["_id"]: p for p in get_db().posts.find({"_id": {"$in": list(post_oids)}})}
+
+
 def exists(post_oid):
     return get_db().posts.count_documents({"_id": post_oid}, limit=1) > 0
 

@@ -14,6 +14,9 @@
 - tool은 MCP로 불러서 8단계의 검증, 오류 응답, tool_logs를 그대로 거쳐요.
   에이전트 실행 하나는 tool_logs에 kind="agent_run"으로 따로 남기고, 같은 run_id로 tool 호출 로그와 이어요.
 - 할 일 tool(본인용)은 에이전트에게 주지 않아요. 서버도 POTATO_MEMBER 없이 띄워요.
+- 화면에서 함께 보내는 맥락(context)이 있어요. 글쓰기 화면의 "AI로 점검"은 글 초안(draft)을, 글 상세 화면의 "AI 요약"은
+  보고 있는 글 id(post_id)를 보내요. 요청 문장과 함께 LLM에게 넘겨요.
+- 초안 점검(draft_check)은 화면에서 버튼으로 쓰기 좋게 최종 답을 JSON(DRAFT_FORMAT)으로 받아요.
 """
 import asyncio
 import json
@@ -30,6 +33,7 @@ from openai import OpenAIError
 
 from repositories import tool_logs
 from services import mcp_client, rag
+from services import posts as posts_service
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +41,30 @@ MAX_STEPS = 5            # LLM이 tool을 고르는 횟수 한도
 MAX_CALLS_PER_TOOL = 3   # 한 실행에서 tool 하나를 부를 수 있는 횟수
 NOT_FOUND = rag.NOT_FOUND
 
-# 요청 유형. tools는 이 유형에서 LLM에게 보여 줄 MCP tool이에요 (나머지 유형은 9-2부터 더해요)
+# 초안 점검(draft_check)의 최종 답 형식
+DRAFT_VERDICTS = {"same": "거의 같은 글 있음", "similar": "비슷한 글 있음", "new": "새 주제", "unknown": "확인하지 못함"}
+DRAFT_FORMAT = {
+    "type": "json_schema",
+    "name": "draft_review",
+    "strict": True,
+    "schema": {
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": list(DRAFT_VERDICTS)},
+            "summary": {"type": "string"},
+            "recommendation": {"type": "string", "enum": ["new_post", "comment"]},
+            "comment_post_id": {"type": "string"},
+            "related_post_ids": {"type": "array", "items": {"type": "string"}},
+            "suggested_title": {"type": "string"},
+            "suggested_tags": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["verdict", "summary", "recommendation", "comment_post_id",
+                     "related_post_ids", "suggested_title", "suggested_tags"],
+        "additionalProperties": False,
+    },
+}
+
+# 요청 유형. tools는 이 유형에서 LLM에게 보여 줄 MCP tool이에요 (나머지 유형은 9-3부터 더해요)
 REQUEST_TYPES = {
     "question": {
         "label": "기록 질문",
@@ -52,11 +79,39 @@ REQUEST_TYPES = {
         "guide": ("get_current_sprint로 이번 스프린트를 보고 답해. "
                   "Try를 실천했는지처럼 회고 기록이 더 필요할 때만 search_records로 찾아."),
     },
+    "draft_check": {
+        "label": "초안 점검",
+        "when": ("새 회고 글 초안을 올려도 될지, 비슷한 글이 이미 있는지 점검하거나 초안의 제목·태그를 추천해 달라는 요청 "
+                 "(글 초안이 함께 오는 경우가 많아요)"),
+        "tools": ["detect_duplicate", "get_post", "suggest_tags"],
+        "guide": ("1) detect_duplicate로 비슷한 글을 찾아. "
+                  "2) verdict가 same이나 similar면 가장 비슷한 글 1~2개를 get_post로 열어서 초안과 정말 겹치는지 확인해. "
+                  "3) suggest_tags로 태그 후보를 봐. 4) JSON으로 답해. "
+                  "글 초안이 따로 없으면 요청 문장에서 제목과 본문을 뽑아 tool에 넣어.\n"
+                  "JSON 항목: verdict는 tool의 판단을 글을 열어 본 결과로 고쳐도 돼 (tool이 실패해서 모르면 unknown). "
+                  "summary는 판단과 이유를 해요체 2~4문장으로 (tool이 실패했으면 그 이유도). "
+                  "recommendation은 거의 같은 글이 있어 그 글에 댓글로 남기는 게 나으면 comment(그 글 id를 comment_post_id에), "
+                  "아니면 new_post(comment_post_id는 빈 문자열). related_post_ids는 실제로 관련 있는 글 id만 3개까지. "
+                  "suggested_title은 초안 내용이 잘 드러나는 30자 안팎의 제목. "
+                  "suggested_tags는 초안 주제를 드러내는 태그 1~4개, # 없이. 후보에 맞는 태그가 있으면 그걸 쓰고, "
+                  "없으면 새로 만들어 (예: 운영체제). summary에는 태그 이야기를 쓰지 마."),
+        "output": DRAFT_FORMAT,
+    },
+    "summary": {
+        "label": "글 요약",
+        "when": "회고 글 하나의 내용이나 댓글 흐름을 정리해 달라는 요청",
+        "tools": ["get_post", "search_records"],
+        "guide": ("지금 보고 있는 글 id가 있으면 get_post로 그 글을 열어. 없으면 search_records로 글을 찾고, "
+                  "결과 링크 /posts/<id>의 id로 get_post를 불러. "
+                  "본문의 요지를 1~2문장, 댓글 흐름(어떤 의견이 나왔고 어떻게 정리됐는지)을 2~3문장으로 정리해. "
+                  "댓글이 없으면 없다고 말해. 누가 잘했는지 같은 평가는 하지 마."),
+    },
     "other": {
         "label": "그 밖",
-        "when": "위 유형에 맞지 않는 요청 (내 할 일 보기나 체크, 글쓰기, 잡담, 특정 팀원을 평가해 달라는 요청 등)",
+        "when": "위 유형에 맞지 않는 요청 (내 할 일 보기나 체크, 글을 대신 저장해 달라는 요청, 잡담, 특정 팀원을 평가해 달라는 요청 등)",
         "tools": [],
-        "guide": ("tool 없이 짧게 답해. 지금 AI 매니저가 도울 수 있는 일(팀 기록 질문, 스프린트 현황)을 알려 줘. "
+        "guide": ("tool 없이 짧게 답해. 지금 AI 매니저가 도울 수 있는 일(팀 기록 질문, 스프린트 현황, "
+                  "회고 초안 점검, 글과 댓글 요약)을 알려 줘. "
                   "할 일 보기나 체크는 각자 MCP 클라이언트(Claude Desktop 등)에 연결한 감자밭 할 일 tool로 하라고 안내해. "
                   "특정 팀원을 평가해 달라는 요청에는 평가하지 않는다고 말하고, 팀이 함께 이야기해 볼 질문을 하나 제안해."),
     },
@@ -118,9 +173,25 @@ def _respond(**kwargs):
         raise AgentError("AI 매니저가 답을 만들지 못했어요. 잠시 뒤에 다시 해 주세요.") from e
 
 
-def classify(message):
-    """요청 유형 분류. {"type", "reason"}"""
-    res = _respond(instructions=CLASSIFY_INSTRUCTIONS, input=message, text={"format": CLASSIFY_FORMAT})
+def _user_input(message, context, draft_limit=None):
+    """요청 문장과 화면이 보낸 맥락(보고 있는 글 id, 글 초안)을 LLM에게 줄 글로 합쳐요."""
+    context = context or {}
+    parts = [message]
+    if context.get("post_id"):
+        parts.append(f"[지금 보고 있는 글 id] {context['post_id']}")
+    draft = context.get("draft")
+    if draft:
+        content = draft.get("content", "")
+        if draft_limit and len(content) > draft_limit:
+            content = content[:draft_limit] + "…"
+        parts.append(f"[글 초안]\n제목: {draft.get('title') or '(없음)'}\n본문:\n{content}")
+    return "\n\n".join(parts)
+
+
+def classify(message, context=None):
+    """요청 유형 분류. {"type", "reason"} (초안은 앞부분만 보여 줘요)"""
+    res = _respond(instructions=CLASSIFY_INSTRUCTIONS, input=_user_input(message, context, draft_limit=300),
+                   text={"format": CLASSIFY_FORMAT})
     data = mcp_client.parse_json(res.output_text) or {}
     if data.get("type") not in REQUEST_TYPES:
         log.warning("분류 결과를 읽지 못했어요: %s", res.output_text)
@@ -142,6 +213,8 @@ class _Run:
         self.failures = []   # {"tool", "code", "message"}
         self.sources = []    # search_records 결과. number가 LLM에게 보여 준 ref 번호예요
         self.seen = set()    # (tool, 입력)
+        self.posts = {}      # detect_duplicate, get_post로 본 글 {id: 짧은 정보}
+        self.opened = []     # get_post로 연 글 id (순서대로)
         self.hit_limit = False
 
     # --- tool 실행 ---
@@ -181,7 +254,22 @@ class _Run:
         step["ok"] = True
         if call.name == "search_records":
             text = self._number_sources(text)
+        else:
+            self._remember_posts(call.name, mcp_client.parse_json(text))
         return text
+
+    def _remember_posts(self, name, data):
+        """화면에 링크로 보여 주려고, tool 결과에 나온 글을 모아 둬요."""
+        if not isinstance(data, dict):
+            return
+        found = data.get("similar_posts", []) if name == "detect_duplicate" else [data] if name == "get_post" else []
+        for p in found:
+            known = self.posts.setdefault(p["post_id"], {})
+            known.update({k: p[k] for k in ("post_id", "title", "author", "date", "tags", "url") if k in p})
+            if "score" in p:
+                known["score"] = p["score"]
+        if name == "get_post" and data.get("post_id") not in self.opened:
+            self.opened.append(data["post_id"])
 
     def _check(self, name, arguments):
         """막아야 하면 이유, 아니면 None."""
@@ -212,19 +300,21 @@ class _Run:
 
     # --- 반복 루프 ---
 
-    async def loop(self, instructions, message, tools):
-        """LLM이 tool을 고르면 부르고 결과를 돌려주기를 반복해요. 최종 답변 텍스트를 돌려줘요."""
-        inputs = [{"role": "user", "content": message}]
+    async def loop(self, instructions, user_input, tools, output_format=None):
+        """LLM이 tool을 고르면 부르고 결과를 돌려주기를 반복해요. 최종 답변 텍스트를 돌려줘요.
+        output_format이 있으면 최종 답을 그 JSON 형식으로 받아요."""
+        extra = {"text": {"format": output_format}} if output_format else {}
+        inputs = [{"role": "user", "content": user_input}]
         if self.failures:  # 서버에 못 붙었으면 LLM도 알게 해요
             inputs.append({"role": "developer", "content": "tool 서버에 연결하지 못했어요: "
                            + "; ".join(f["message"] for f in self.failures)})
         if not tools:
-            return _respond(instructions=instructions, input=inputs).output_text.strip()
+            return _respond(instructions=instructions, input=inputs, **extra).output_text.strip()
 
         for round_no in range(1, MAX_STEPS + 1):
             # 첫 번째는 tool을 꼭 하나 부르게 해요 (기록을 보지 않고 답하지 않게)
             res = _respond(instructions=instructions, input=inputs, tools=tools,
-                           tool_choice="required" if round_no == 1 else "auto")
+                           tool_choice="required" if round_no == 1 else "auto", **extra)
             calls = [item for item in res.output if item.type == "function_call"]
             if not calls:
                 return res.output_text.strip()
@@ -235,7 +325,8 @@ class _Run:
 
         self.hit_limit = True
         inputs.append({"role": "developer", "content": LIMIT_NOTE})
-        return _respond(instructions=instructions, input=inputs, tools=tools, tool_choice="none").output_text.strip()
+        return _respond(instructions=instructions, input=inputs, tools=tools, tool_choice="none",
+                        **extra).output_text.strip()
 
     # --- 결과 ---
 
@@ -250,6 +341,24 @@ class _Run:
             entry["failed"] += 0 if s["ok"] else 1
         return list(used.values())
 
+    def draft_review(self, raw):
+        """초안 점검의 JSON 답을 화면용으로 바꿔요. (답변 문장, 점검 결과). JSON이 아니면 (원문, None)."""
+        data = mcp_client.parse_json(raw)
+        if not isinstance(data, dict) or "summary" not in data:
+            return raw, None
+        tags, _ = posts_service.clean_tags([t for t in data.get("suggested_tags", []) if isinstance(t, str)][:posts_service.TAGS_MAX])
+        comment_post = self.posts.get(data.get("comment_post_id", ""))
+        return data["summary"], {
+            "verdict": data.get("verdict", "unknown"),
+            "verdict_label": DRAFT_VERDICTS.get(data.get("verdict"), DRAFT_VERDICTS["unknown"]),
+            "recommendation": "comment" if comment_post and data.get("recommendation") == "comment" else "new_post",
+            "comment_post": comment_post,
+            # LLM이 고른 관련 글 중, 이번 실행에서 tool로 실제로 본 글만 (지어낸 id는 빼요)
+            "related": [self.posts[i] for i in dict.fromkeys(data.get("related_post_ids", [])) if i in self.posts][:3],
+            "suggested_title": data.get("suggested_title", "").strip()[:posts_service.TITLE_MAX],
+            "suggested_tags": tags or [],
+        }
+
     def cited_sources(self, answer):
         numbers = {int(n) for n in re.findall(r"\[(\d+)\]", answer)}
         return [s for s in self.sources if s["number"] in numbers]
@@ -261,16 +370,18 @@ def _server_env(run_id, extra=None):
     return {"POTATO_CALLER": "agent", "POTATO_RUN_ID": run_id, "POTATO_BASE_URL": "", **(extra or {})}
 
 
-async def run_async(message, server_env=None):
+async def run_async(message, context=None, server_env=None):
     """요청 하나를 처리해요. 노트북에서는 await run_async(...)로, Flask에서는 run(...)으로 불러요.
+    context: 화면이 함께 보내는 맥락 {"post_id": 보고 있는 글 id, "draft": {"title", "content"}} (둘 다 없어도 돼요)
     server_env: 감자밭 서버에 더 넘길 환경 변수 (노트북에서 서버 쪽 키만 비워 실패를 확인할 때 써요).
     키가 없거나 채팅 API가 실패하면 AgentError."""
     run_id = uuid.uuid4().hex[:12]
     started = time.perf_counter()
-    log_entry = {"source": "agent", "kind": "agent_run", "run_id": run_id, "message": message}
+    log_entry = {"source": "agent", "kind": "agent_run", "run_id": run_id, "message": message,
+                 "context": _context_summary(context)}
     run = None
     try:
-        kind = classify(message)
+        kind = classify(message, context)
         rtype = REQUEST_TYPES[kind["type"]]
         run = _Run(run_id, kind["type"])
         log_entry.update(type=kind["type"], reason=kind["reason"])
@@ -289,7 +400,11 @@ async def run_async(message, server_env=None):
                     log.exception("감자밭 MCP 서버에 붙지 못했어요")
                     run.failures.append({"tool": "감자밭 MCP 서버", "code": "UNAVAILABLE",
                                          "message": "감자밭 tool 서버를 켜지 못했어요."})
-            answer = await run.loop(instructions, message, tools)
+            answer = await run.loop(instructions, _user_input(message, context), tools, rtype.get("output"))
+
+        review = None
+        if kind["type"] == "draft_check":
+            answer, review = run.draft_review(answer)
 
         result = {
             "run_id": run_id,
@@ -302,6 +417,8 @@ async def run_async(message, server_env=None):
             "sources": run.cited_sources(answer),
             "steps": run.steps,
             "hit_limit": run.hit_limit,
+            "draft_review": review,
+            "opened_posts": [run.posts[i] for i in run.opened if i in run.posts],
         }
         log_entry.update(ok=True, answer=answer[:300])
         return result
@@ -316,8 +433,18 @@ async def run_async(message, server_env=None):
         _write_log(log_entry)
 
 
-def run(message, server_env=None):
-    return asyncio.run(run_async(message, server_env))
+def run(message, context=None, server_env=None):
+    return asyncio.run(run_async(message, context, server_env))
+
+
+def _context_summary(context):
+    """로그에는 초안 전문 대신 제목과 길이만 남겨요."""
+    if not context:
+        return None
+    summary = {"post_id": context.get("post_id")} if context.get("post_id") else {}
+    if context.get("draft"):
+        summary["draft"] = {"title": context["draft"].get("title", ""), "length": len(context["draft"].get("content", ""))}
+    return summary or None
 
 
 def _write_log(entry):

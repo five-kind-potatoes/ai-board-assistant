@@ -6,7 +6,7 @@ const EXAMPLES = [
   "로그인 방식 뭐로 정했지?",
   "PR 리뷰 규칙이 어떻게 바뀌었어?",
   "이번 스프린트 목표랑 지난 Try 뭐였지?",
-  "배포할 때 지키기로 한 규칙은?",
+  "PR 리뷰 규칙 바꾼 글 댓글 흐름 정리해 줘",
 ];
 
 const form = document.getElementById("ask-form");
@@ -23,10 +23,10 @@ function sourceItem(source) {
     el("p", { class: "muted clamp" }, body.join(" ")));
 }
 
-function toolBadge(tool) {
-  const label = tool.calls > 1 ? `${tool.name} ×${tool.calls}` : tool.name;
-  return el("span", { class: `tool-badge${tool.failed ? " failed" : ""}`, title: tool.failed ? `${tool.failed}번 실패` : "성공" },
-    `${tool.failed ? "✗" : "✓"} ${label}`);
+function postLink(post) {
+  return el("li", { class: "source" },
+    el("a", { href: post.url, class: "source-head" }, post.title),
+    el("span", { class: "muted small" }, `${post.author} · ${post.date}`, post.score ? ` · 유사도 ${post.score}` : ""));
 }
 
 function answerCard(question) {
@@ -45,15 +45,15 @@ function showResult(view, res) {
   view.body.textContent = res.answer;
   view.body.classList.remove("muted");
 
-  const parts = [];
-  parts.push(el("div", { class: "tool-list" },
-    el("span", { class: "source-title" }, "사용한 도구"),
-    ...(res.tools_used.length ? res.tools_used.map(toolBadge) : [el("span", { class: "muted" }, "없음")]),
-    res.hit_limit ? el("span", { class: "muted" }, "(반복 한도에 닿아서 멈췄어요)") : null));
-  if (res.failures.length) {
-    parts.push(el("p", { class: "source-title" }, "확인하지 못한 것"),
-      el("ul", { class: "failure-list error-text" },
-        ...res.failures.map((f) => el("li", {}, `${f.tool}: [${f.code}] ${f.message}`))));
+  const parts = [toolList(res), failureList(res)];
+  const review = res.draft_review;
+  if (review) {
+    parts.push(el("p", { class: "muted" }, `판단: ${review.verdict_label} · 추천 제목: ${review.suggested_title} · 추천 태그: ${review.suggested_tags.map((t) => "#" + t).join(" ")}`));
+  }
+  const posts = review ? review.related : res.opened_posts;
+  if (posts.length) {
+    parts.push(el("p", { class: "source-title" }, review ? "관련 글" : "열어 본 글"),
+      el("ul", { class: "source-list" }, ...posts.map(postLink)));
   }
   if (res.sources.length) {
     parts.push(el("p", { class: "source-title" }, "근거"),

@@ -134,6 +134,7 @@ mcp = PotatoMCPServer(
     name="potato-field",
     instructions=("감자밭: 팀 협업 기록 서비스. 내 할 일을 보고, 더하고, 체크할 수 있고, 이번 스프린트 정보와 "
                   "팀 기록(회고 글, 댓글, 팀 회고, 코어타임)을 찾아볼 수 있어요. "
+                  "회고 게시판의 글을 열어 보고, 새 글 초안과 비슷한 글을 찾고, 태그 후보를 받을 수도 있어요. "
                   "팀 기록으로 답할 때는 근거 링크를 같이 보여 주고, 특정 팀원을 평가하지 말고 팀 단위의 사실로 말해 주세요."),
 )
 
@@ -188,6 +189,37 @@ def search_records(
     "로그인 방식 뭐로 정했지?", "배포 관련해서 회고에 뭐라고 했었지?"처럼 팀이 예전에 정하거나 이야기한 것을 물을 때 써요.
     결과를 근거로 답할 때는 링크를 같이 알려 주고, 결과에 없는 내용은 지어내지 마세요."""
     return tools.search_records(query, k)
+
+
+
+# ---------- 게시판 (회고 글) ----------
+
+DRAFT_TITLE = Annotated[str, Field(description="글 초안 제목 (100자 이내, 없으면 빈 문자열)")]
+DRAFT_CONTENT = Annotated[str, Field(description="글 초안 본문 (5000자 이내)")]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_post(
+    post_id: Annotated[str, Field(description="회고 글 id (24자리). 글 링크 /posts/<id>의 마지막 부분")],
+) -> dict:
+    """회고 글 하나를 열어 봐요. 제목, 작성자, 날짜, 스프린트 기간, 태그, 본문, 댓글 전체를 돌려줘요.
+    "이 글 댓글 흐름 정리해 줘"처럼 글 하나를 자세히 볼 때나, search_records·detect_duplicate로 찾은 글의 내용을 확인할 때 써요."""
+    return tools.get_post(post_id)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def detect_duplicate(title: DRAFT_TITLE = "", content: DRAFT_CONTENT = "") -> dict:
+    """새 회고 글 초안과 비슷한 기존 회고 글을 찾아요 (임베딩 검색, 글 단위).
+    글마다 유사도 점수와 미리보기를 주고, 가장 높은 점수로 판단한 결과(verdict: same 거의 같음 / similar 비슷함 / new 새 주제)를 돌려줘요.
+    "이 글 올려도 될까?", "비슷한 글 있어?"처럼 새 글을 쓰기 전에 겹치는 글이 있는지 볼 때 써요."""
+    return tools.detect_duplicate(title, content)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def suggest_tags(title: DRAFT_TITLE = "", content: DRAFT_CONTENT = "") -> dict:
+    """회고 글 초안에 붙일 태그 후보를 줘요. 비슷한 글들이 쓴 태그와, 팀이 자주 쓰는 태그를 개수와 함께 돌려줘요.
+    후보 중에서 초안에 맞는 것을 골라 추천하세요. 같은 뜻의 태그가 이미 있으면 새로 만들지 말고 있는 태그를 쓰세요."""
+    return tools.suggest_tags(title, content)
 
 
 if __name__ == "__main__":

@@ -9,8 +9,6 @@ from services import posts as posts_service
 
 bp = Blueprint("posts", __name__, url_prefix="/api")
 
-TITLE_MAX = 100
-CONTENT_MAX = 5000
 COMMENT_MAX = 1000
 
 
@@ -18,13 +16,16 @@ def validate_post(data):
     title, content = clean_text(data.get("title")), clean_text(data.get("content"))
     if not title:
         return None, "제목을 입력해 주세요."
-    if len(title) > TITLE_MAX:
-        return None, f"제목은 {TITLE_MAX}자 이내로 써 주세요."
+    if len(title) > posts_service.TITLE_MAX:
+        return None, f"제목은 {posts_service.TITLE_MAX}자 이내로 써 주세요."
     if not content:
         return None, "내용을 입력해 주세요."
-    if len(content) > CONTENT_MAX:
-        return None, f"내용은 {CONTENT_MAX}자 이내로 써 주세요."
-    return {"title": title, "content": content}, None
+    if len(content) > posts_service.CONTENT_MAX:
+        return None, f"내용은 {posts_service.CONTENT_MAX}자 이내로 써 주세요."
+    tags, message = posts_service.clean_tags(data.get("tags"))
+    if message:
+        return None, message
+    return {"title": title, "content": content, "tags": tags}, None
 
 
 def load_own_post(post_id, member_id):

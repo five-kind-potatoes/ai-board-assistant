@@ -13,12 +13,18 @@
       <textarea name="content" rows="14" maxlength="5000" required
         placeholder="잘한 점, 아쉬운 점, 다음에 해 보고 싶은 것 등 자유롭게 써 주세요"></textarea>
     </label>
+    <label>태그 <span class="muted small">쉼표로 나눠 5개까지 (예: 코드리뷰, 협업)</span>
+      <input name="tags" maxlength="120" placeholder="코드리뷰, 협업">
+    </label>
     <div class="row">
       <button type="submit" class="btn primary">저장</button>
+      <button type="button" class="btn" id="check-btn">🤖 AI로 점검</button>
       <span class="muted counter" id="content-count">0/5000</span>
     </div>
   </form>
 </section>
+
+<section class="card ai-panel" id="ai-review" hidden></section>
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/post_form.js') }}"></script>

@@ -37,9 +37,12 @@ def list_without_embedding():
     return list(get_db().chunks.find({"embedding": None}))
 
 
-def list_with_embedding():
-    """검색할 수 있는 조각 (임베딩이 있는 조각)."""
-    return list(get_db().chunks.find({"embedding": {"$ne": None}}, {"created_at": 0}))
+def list_with_embedding(source_types=None):
+    """검색할 수 있는 조각 (임베딩이 있는 조각). source_types를 주면 그 종류만."""
+    query = {"embedding": {"$ne": None}}
+    if source_types:
+        query["source_type"] = {"$in": list(source_types)}
+    return list(get_db().chunks.find(query, {"created_at": 0}))
 
 
 def set_embedding(chunk_oid, embedding):

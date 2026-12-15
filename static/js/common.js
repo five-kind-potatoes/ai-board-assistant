@@ -84,6 +84,32 @@ function sprintBadge(sprintNumbers, sprintId) {
   return number ? el("span", { class: "sprint-badge" }, `S${number}`) : null;
 }
 
+// 회고 글 태그 → "#태그" 칩들 (태그가 없으면 null)
+function tagList(tags) {
+  if (!tags || !tags.length) return null;
+  return el("span", { class: "tag-list" }, ...tags.map((t) => el("span", { class: "tag" }, `#${t}`)));
+}
+
+// 에이전트가 사용한 도구 → 배지 (✓ 성공 / ✗ 실패, 여러 번 부르면 ×횟수)
+function toolBadge(tool) {
+  const label = tool.calls > 1 ? `${tool.name} ×${tool.calls}` : tool.name;
+  return el("span", { class: `tool-badge${tool.failed ? " failed" : ""}`, title: tool.failed ? `${tool.failed}번 실패` : "성공" },
+    `${tool.failed ? "✗" : "✓"} ${label}`);
+}
+
+function toolList(res) {
+  return el("div", { class: "tool-list" },
+    el("span", { class: "source-title" }, "사용한 도구"),
+    ...(res.tools_used.length ? res.tools_used.map(toolBadge) : [el("span", { class: "muted" }, "없음")]),
+    res.hit_limit ? el("span", { class: "muted" }, "(반복 한도에 닿아서 멈췄어요)") : null);
+}
+
+function failureList(res) {
+  if (!res.failures.length) return null;
+  return el("ul", { class: "failure-list error-text" },
+    ...res.failures.map((f) => el("li", {}, `확인하지 못함 · ${f.tool}: [${f.code}] ${f.message}`)));
+}
+
 function achievementRate(todos) {
   if (!todos.length) return null;
   return Math.round((todos.filter((t) => t.done).length / todos.length) * 100);
