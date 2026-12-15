@@ -43,7 +43,7 @@ def summarize_result(result):
         return f"링크 {len(result['links'])}개, PDF {len(result['documents'])}건 ({result['pdf_search']})"
     if "candidates" in result:
         return f"verdict={result['verdict']}, 후보 {len(result['candidates'])}건, embedding={result['embedding']}"
-    if "summary" in result:
+    if "summary" in result and "comment_count" in result:   # get_post 결과에도 summary 칸이 있어 구분
         return f"요약 {len(result['summary'])}자 ({result['source']})"
     return f"{result.get('id')}번 글, 댓글 {len(result.get('comments', []))}개"   # get_post
 

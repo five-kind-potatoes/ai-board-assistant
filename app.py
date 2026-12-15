@@ -133,20 +133,53 @@ def estimate():
     return jsonify(calc_estimate(age, sido, category, status, income, gender, sigungu))
 
 
-@app.route("/api/agent/run", methods=["POST"])   # AI 질문 (RAG: 정책 자료 검색 → LLM 답변)
+MAX_QUESTION_LEN = 300  # 임베딩·LLM 비용과 입력 길이 상한 보호 (화면 maxlength는 우회 가능해서 서버에서도 막음)
+
+
+def read_question(data):
+    """질문·조건 입력 검증 → (message, profile, 오류 응답 또는 None)"""
+    message = (data.get("message") or "").strip()
+    if len(message) > MAX_QUESTION_LEN:
+        return None, None, (jsonify({"error": "질문은 300자 이내로 입력해 주세요"}), 400)
+    profile = data.get("profile")
+    if profile is not None and not isinstance(profile, dict):
+        return None, None, (jsonify({"error": "profile 형식이 잘못됨"}), 400)
+    return message, profile, None
+
+
+@app.route("/api/agent/run", methods=["POST"])   # AI 질문: Agent가 도구(MCP tool + RAG 검색)를 골라 써서 답함
 def agent_run():
     data = request.get_json() or {}
-    message = (data.get("message") or "").strip()
-    if not message:
+    message, profile, err = read_question(data)
+    if err:
+        return err
+    draft = data.get("draft")   # 작성 화면 'AI로 점검': {title, body, sido}
+    if draft is not None and not (isinstance(draft, dict) and (draft.get("title") or "").strip()):
+        return jsonify({"error": "점검할 글의 제목을 입력해 주세요"}), 400
+    if not message and not draft:
         return jsonify({"error": "질문을 입력해 주세요"}), 400
-    MAX_QUESTION_LEN = 300  # 임베딩·LLM 비용과 입력 길이 상한 보호 (화면 maxlength는 우회 가능해서 서버에서도 막음)
-    if len(message) > MAX_QUESTION_LEN:
-        return jsonify({"error": "질문은 300자 이내로 입력해 주세요"}), 400
     try:
-        from rag import ask  # 첫 질문 때 import: Chroma·API 클라이언트 준비가 서버 시작을 막지 않게 함
-        return jsonify(ask(message, data.get("profile")))   # {answer, sources}
+        import agent  # 첫 질문 때 import: Chroma·API 클라이언트 준비가 서버 시작을 막지 않게 함
+        r = agent.run(message, profile, draft)
+        return jsonify({k: r[k] for k in ("answer", "sources", "tools_used", "type", "stop")})
     except Exception as e:
         app.logger.exception("agent_run 실패")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/rag/ask", methods=["POST"])     # 과제 명세용: 도구 없이 RAG만 (검색 → LLM 답변)
+def rag_ask():
+    data = request.get_json() or {}
+    message, profile, err = read_question(data)
+    if err:
+        return err
+    if not message:
+        return jsonify({"error": "질문을 입력해 주세요"}), 400
+    try:
+        from rag import ask
+        return jsonify(ask(message, profile))   # {answer, sources}
+    except Exception as e:
+        app.logger.exception("rag_ask 실패")
         return jsonify({"error": str(e)}), 500
 
 

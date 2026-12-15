@@ -266,6 +266,24 @@ $("#new-form").addEventListener("submit", async (e) => {
   }
 });
 
+// 정책 등록 화면 'AI로 점검': 비슷한 기존 글·중복 판단·추천 제목·태그
+$("#new-check").addEventListener("click", async () => {
+  const f = new FormData($("#new-form"));
+  const out = $("#new-check-result");
+  out.classList.remove("hidden", "md");
+  if (!f.get("title").trim()) { out.textContent = "정책명을 먼저 입력해 주세요"; return; }
+  out.textContent = "점검 중...";
+  try {
+    const data = await api("/api/agent/run", { method: "POST", body: JSON.stringify({
+      message: "", draft: { title: f.get("title"), sido: f.get("sido"), body: f.get("body") } }) });
+    out.innerHTML = renderMarkdown(data.answer || "답을 받지 못함");
+    out.classList.add("md");
+    renderToolsUsed(out, data.tools_used);
+  } catch (err) {
+    out.textContent = err.detail || `점검 실패 (${err.message})`;
+  }
+});
+
 // 모달 닫기 (X 버튼, 바깥 클릭)
 document.querySelectorAll(".modal").forEach((m) => {
   m.addEventListener("click", (e) => {
@@ -565,7 +583,20 @@ ansBox.addEventListener("click", (e) => {  // 클릭(모바일 탭): 말풍선 +
 });
 document.addEventListener("click", (e) => { if (!e.target.closest(".cite")) citeTip.classList.add("hidden"); });
 
-// ===== 화면2: 프롬프트 (AI 연결은 Day2 이후 /api/agent/run) =====
+// Agent가 쓴 도구 이름을 답 아래에 한 줄로 보여줌
+const TOOL_NAMES = {
+  rag_search: "정책 자료 검색", search_posts: "게시글 검색", get_post: "글 조회", detect_duplicate: "중복 글 찾기",
+  summarize_thread: "글·댓글 요약", check_eligibility: "자격 판정", estimate_benefit: "금액 계산",
+  recommend_policies: "정책 추천", get_policy_sources: "출처·링크",
+};
+function renderToolsUsed(box, tools) {
+  const div = document.createElement("div");
+  div.className = "tools-used muted";
+  div.textContent = "사용한 도구: " + ((tools || []).map((t) => TOOL_NAMES[t] || t).join(", ") || "없음");
+  box.append(div);
+}
+
+// ===== 화면2: 프롬프트 → Agent (/api/agent/run) =====
 $("#ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = $("#ask-input").value.trim();
@@ -579,13 +610,14 @@ $("#ask-form").addEventListener("submit", async (e) => {
       out.innerHTML = renderMarkdown(data.answer);  // renderMarkdown이 먼저 이스케이프하므로 안전함
       out.classList.add("md");
       renderSources(out, data.sources || [], data.answer);
+      renderToolsUsed(out, data.tools_used);
     } else {
       out.textContent = data.result || JSON.stringify(data, null, 2);
     }
   } catch (err) {
     out.textContent = err.status === 400 && err.detail
       ? err.detail  // 입력 문제(빈 질문·300자 초과)는 서버 문구 그대로
-      : `답변을 받지 못함 (${err.message}). LLM 앱(freellmapi)이 켜져 있는지 확인 바람`;
+      : `답변을 받지 못함 (${err.detail || err.message})`;
   }
 });
 const askCount = $("#ask-count");  // 남은 글자 수 '0 / 300'

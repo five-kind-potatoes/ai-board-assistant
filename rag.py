@@ -173,11 +173,22 @@ def classify_question(question):
     return result
 
 
-def ask(question, profile=None):
-    """RAG 전체. 반환 {"answer", "sources"}. 근거가 0개면 LLM을 부르지 않음 (비용·환각 방지)"""
+def search(question, profile=None):
+    """검색만 함 (LLM 호출 X). Agent의 rag_search와 ask()가 같이 씀
+    반환 {"note", "docs": retrieve 결과, "sources": 화면용 출처}"""
     sido = (profile or {}).get("sido")
     regions, note = search_regions(question, sido)
     docs = retrieve(question, regions=regions)
+    sources = [{"no": n, "label": source_label(d["meta"]), "distance": d["distance"],
+                "snippet": snippet(d["text"])}
+               for n, d in enumerate(docs, start=1)]
+    return {"note": note, "docs": docs, "sources": sources}
+
+
+def ask(question, profile=None):
+    """RAG 전체. 반환 {"answer", "sources"}. 근거가 0개면 LLM을 부르지 않음 (비용·환각 방지)"""
+    found = search(question, profile)
+    docs, note = found["docs"], found["note"]
     if not docs:
         return {"answer": "제공된 자료에서 관련 정책을 찾지 못하였습니다. 질문을 바꾸거나 지역을 확인해 주길 바랍니다.",
                 "sources": []}
@@ -187,11 +198,8 @@ def ask(question, profile=None):
                   {"role": "user", "content": build_prompt(question, docs, profile)}],
         temperature=0.2,   # 낮을수록 자료에 충실하고 덜 지어냄
     )
-    sources = [{"no": n, "label": source_label(d["meta"]), "distance": d["distance"],
-                "snippet": snippet(d["text"])}
-               for n, d in enumerate(docs, start=1)]
     answer = resp.choices[0].message.content
-    return {"answer": f"{note}\n\n{answer}" if note else answer, "sources": sources}
+    return {"answer": f"{note}\n\n{answer}" if note else answer, "sources": found["sources"]}
 
 
 if __name__ == "__main__":
