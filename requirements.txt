@@ -22,7 +22,7 @@ pydantic>=2.14,<3
 # --- RAG: 직접 구현(LangChain 미사용). 벡터 저장소만 Chroma [사용 중] ---
 chromadb>=1.5,<2
 
-# --- MCP: tool 서버 [Day 4, 아직 안 씀] ---
+# --- MCP: tool 서버 (mcp_server/, 공식 SDK v2: MCPServer + Streamable HTTP) [Day 4, 사용 중] ---
 mcp>=2.3,<3
 
 # --- Agent [Day 5]: Gemini tool calling + 자체 루프 가드/로그 (추가 패키지 미정) ---

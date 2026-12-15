@@ -8,6 +8,7 @@
 *.sqlite3
 chroma/
 logs/*.log
+logs/*.jsonl*
 
 # python
 __pycache__/
