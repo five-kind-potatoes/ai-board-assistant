@@ -44,7 +44,12 @@ def most_commented_post_id() -> int | None:
     with SessionLocal() as s:
         row = s.execute(select(Comment.post_id, func.count()).group_by(Comment.post_id)
                         .order_by(func.count().desc()).limit(1)).first()
-    return row[0] if row else None
+    if row:
+        return row[0]
+    # 수집 뉴스에는 댓글이 없을 수 있음 → 가장 최근 글 (Agent가 "댓글 없음"이라고 답해야 정상)
+    from db.models import Post
+    with SessionLocal() as s:
+        return s.scalar(select(Post.id).order_by(Post.created_at.desc()).limit(1))
 
 
 def run_cases(svc, cases, pause: float, sleep=time.sleep) -> list[dict]:

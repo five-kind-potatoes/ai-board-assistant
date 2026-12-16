@@ -45,7 +45,7 @@ CHAT_GUIDE = """\
 반드시 tool을 한 번 이상 부른 뒤에 답한다. 글 ID가 필요한데 모르면 지어내지 말고 search_posts로 찾는다.
 
 [최종 답변 형식] tool이 더 필요 없으면 아래 JSON 하나만 출력한다 (코드 블록 표시 없이).
-{{"request_type": "위 유형 중 하나", "answer": "한국어 답변. 근거 글은 [#글ID]로 표시", "post_ids": [답변에 쓴 글 ID들]}}
+{"request_type": "위 유형 중 하나", "answer": "한국어 답변. 근거 글은 [#글ID]로 표시 (ask_board 답의 [#글ID] 표시는 그대로 유지)", "post_ids": [답변에 쓴 글 ID들]}
 """
 
 CHECK_DRAFT_GUIDE = """\
@@ -55,14 +55,16 @@ CHECK_DRAFT_GUIDE = """\
 3. 초안에 원화 가격(예: 1억 4천만 원)이 적혀 있으면 get_price로 현재 시세와 비교한다.
 
 [최종 답변 형식] 아래 JSON 하나만 출력한다 (코드 블록 표시 없이).
-{{"suggestion": "new_post 또는 comment", "suggestion_reason": "왜 새 글/기존 글 댓글을 권하는지 한두 문장",
+{"suggestion": "new_post 또는 comment", "suggestion_reason": "왜 새 글/기존 글 댓글을 권하는지 한두 문장",
   "improved_title": "더 구체적이고 짧은 제목 (60자 이하)", "tags": ["suggest_tags 결과와 코인 중에서 최대 5개"],
   "price_check": "초안의 가격이 현재 시세와 맞는지 한 문장. 가격이 없으면 빈 문자열",
-  "answer": "점검 결과 요약 2~3문장. 관련 글은 [#글ID]로 표시", "post_ids": [관련 글 ID들]}}
+  "answer": "점검 결과 요약 2~3문장. 관련 글은 [#글ID]로 표시", "post_ids": [관련 글 ID들]}
 """
 
 
 def system_prompt(mode: str, today: str) -> str:
+    # COMMON_RULES만 format(today)을 쓰므로 {{ }}로 적고, 아래 GUIDE는 format하지 않으므로 JSON 예시를 { }로 그대로 적습니다.
+    # (실제 실행에서 GUIDE에 {{ }}를 썼더니 Gemini가 {{ }}까지 따라 써서 JSON 파싱이 실패했음)
     guide = CHECK_DRAFT_GUIDE if mode == "check_draft" else CHAT_GUIDE
     return COMMON_RULES.format(today=today) + "\n" + guide
 

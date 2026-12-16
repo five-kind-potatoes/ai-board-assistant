@@ -91,6 +91,7 @@ class Run:
         self.answer = ""
         self.post_ids: list[int] = []
         self.check: dict | None = None
+        self.rejected_answer: str | None = None          # 검증에서 막힌 답변 원문 (로그에만, 화면에는 안 보임)
 
     def stop(self, reason: str, failure: dict | None = None, answer: str | None = None):
         self.status, self.reason = "stopped", reason
@@ -148,7 +149,7 @@ class Run:
             "request_type": self.request_type, "status": self.status, "reason": self.reason,
             "recovered": self.recovered, "failure": self.failure, "rounds": self.rounds,
             "used_tools": r["used_tools"], "llm_calls": self.llm_calls, "model": model_id,
-            "answer": self.answer, "duration_ms": r["duration_ms"],
+            "answer": self.answer, "rejected_answer": self.rejected_answer, "duration_ms": r["duration_ms"],
         }
 
 
@@ -282,6 +283,7 @@ def _finish(run: Run, req: AgentRequest, text: str, today: str):
     sources = [run.outcomes, req.question, req.draft or {}, req.history, today, req.post_id or 0]
     bad = verify.unsupported_numbers(checked_text, sources)
     if bad:
+        run.rejected_answer = checked_text                 # 왜 막혔는지 나중에 로그에서 확인할 수 있게
         run.stop("verification_failed")
         run.failure = {"tool": None, "error": "unsupported_number",
                        "message": "tool 결과에 없는 숫자: " + ", ".join(f"{b:g}" for b in bad[:5])}

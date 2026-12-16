@@ -15,13 +15,17 @@ import re
 def parse_final(text: str) -> dict | None:
     """'```json ... ```'으로 감싸거나 앞뒤에 말을 붙여도 첫 { 부터 마지막 } 까지를 JSON으로 읽어 봅니다."""
     start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        data = json.loads(text[start:end + 1])
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+    while 0 <= start < end:
+        try:
+            data = json.loads(text[start:end + 1])
+            return data if isinstance(data, dict) else None
+        except ValueError:
+            # "{{ ... }}"처럼 중괄호를 겹쳐 쓴 경우: 바깥 한 겹씩 벗겨 다시 시도
+            if text[start + 1:start + 2] == "{" and text[end - 1:end] == "}":
+                start, end = start + 1, end - 1
+                continue
+            return None
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +76,9 @@ def _collect(obj, out: list[float]) -> None:
 
 def _close(a: float, b: float) -> bool:
     """반올림·"약 1억 4천만"처럼 줄여 쓴 값을 허용: 1000 이상은 1% 이내, 작은 소수는 0.05 이내.
-    퍼센트는 1.234 → 1.2처럼 반올림하므로 절대 오차로 봅니다."""
+    퍼센트는 1.234 → 1.2처럼 반올림하므로 절대 오차로 봅니다.
+    부호는 보지 않습니다: tool은 -0.3(등락률)으로 주고 답변은 "0.3% 하락"으로 쓰기 때문 (실제 실행에서 발견)."""
+    a, b = abs(a), abs(b)
     if abs(a) >= 1000 or abs(b) >= 1000:
         return abs(a - b) <= 0.01 * max(abs(a), abs(b))
     return abs(a - b) <= 0.051

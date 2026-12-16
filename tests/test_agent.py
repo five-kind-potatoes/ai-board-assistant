@@ -334,3 +334,45 @@ def test_try_agent_runs_cases_with_post_id(make_service):
     out = run_cases(svc, [c for c in CASES if c["no"] == 4], pause=0, sleep=lambda s: None)
     assert out[0]["request"]["post_id"] and out[0]["result"]["status"] == "ok"
     assert sum(c["readme"] for c in CASES) == 5                  # README용 테스트 질문 5개
+
+
+# ---------- 실제 Gemini 실행(2026-12-16)에서 발견한 문제의 회귀 테스트 ----------
+
+def test_prompt_json_examples_use_single_braces():
+    from agent.prompts import system_prompt
+    for mode in ("chat", "check_draft"):
+        assert "{{" not in system_prompt(mode, "2026-12-16")
+
+
+def test_parse_final_accepts_doubled_braces():
+    assert verify.parse_final('{{"answer": "a", "post_ids": [1]}}') == {"answer": "a", "post_ids": [1]}
+    assert verify.parse_final("그냥 문장") is None
+
+
+def test_negative_change_written_as_drop_is_allowed():
+    src = {"prices": [{"change_pct": -0.3}, {"change_pct": -0.21}]}
+    assert verify.unsupported_numbers("BTC는 0.3% 하락, ETH는 0.21% 하락", [src]) == []
+
+
+def test_ask_board_citations_become_post_ids(make_service):
+    svc, llm = make_service(call("ask_board", question="ETF"),
+                            final(request_type="board_qa", answer="유입 [#1].", post_ids=[1]))
+    svc.run({"question": "ETF 뉴스"})
+    sent = llm.calls[1]["messages"][-1]["results"][0][1]["result"]
+    assert "[#1]" in sent["answer"] and "[1]" not in sent["answer"]
+
+
+def test_rejected_answer_is_logged(make_service, tmp_path):
+    svc, _ = make_service(call("get_price", symbols=["BTC"]),
+                          final(request_type="price", answer="BTC는 2억 원입니다.", post_ids=[]))
+    svc.run({"question": "BTC 얼마?"})
+    log = run_log(tmp_path)[-1]
+    assert log["reason"] == "verification_failed" and "2억" in log["rejected_answer"]
+
+
+def test_duplicate_candidates_get_dates(make_service):
+    draft = dup_draft()
+    svc, _ = make_service(call("detect_duplicate", **draft),
+                          final(request_type="duplicate_check", answer="비슷한 글 [#1]이 있습니다.", post_ids=[1]))
+    r = svc.run({"question": "이 글 올려도 돼? " + draft["title"]})
+    assert r["posts"] and r["posts"][0]["created_at"]

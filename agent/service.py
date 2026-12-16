@@ -10,6 +10,7 @@ MCP 연결은 요청마다 새로 엽니다. Flask는 동기, mcp.Client는 비�
 (연결을 계속 들고 있으려면 별도 스레드·이벤트 루프 관리가 필요해서, 학습용으로는 단순한 쪽을 골랐습니다.)
 """
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -111,6 +112,12 @@ class AgentService:
         if req.mode == "chat":
             req.history = self.store.get(session_id)
         result = anyio.run(self._run, req)
+        # 중복 후보처럼 작성일이 없는 참고 글에 DB의 작성일을 채움 (과거 글이라는 걸 화면에 보이려고)
+        missing = [p["id"] for p in result["posts"] if not p.get("created_at")]
+        if missing:
+            dates = self.post_dates(missing)
+            for p in result["posts"]:
+                p["created_at"] = p.get("created_at") or dates.get(p["id"])
         if req.mode == "chat" and result["status"] == "ok":
             self.store.add(session_id, req.question, result["answer"])     # 4. 대화 기록 (멈춘 실행은 넣지 않음)
         return result
@@ -153,9 +160,14 @@ class AgentService:
             code = "rate_limited" if e.code == 429 else "upstream_unavailable"
             raise LocalToolError(code, "게시판 검색(Gemini) 호출에 실패했습니다.") from None
         # RAG 답은 과거 글 기준 → 출처마다 작성일을 붙여서 Agent가 날짜와 함께 말하게 함
-        dates = self.post_dates([s["post_id"] for s in res.get("sources", [])])
+        sources = res.get("sources", [])
+        dates = self.post_dates([s["post_id"] for s in sources])
+        # RAG 답의 근거 번호 [1]을 글 ID [#12]로 바꿈. 그대로 두면 Agent가 [#1]처럼 번호를 글 ID로 착각함 (실제 실행에서 발견)
+        num_to_id = {s.get("number"): s["post_id"] for s in sources}
+        answer = re.sub(r"\[(\d+)\]", lambda m: f"[#{num_to_id[int(m.group(1))]}]" if int(m.group(1)) in num_to_id else "",
+                        res.get("answer") or "")
         return {
-            "answer": res.get("answer"),
+            "answer": answer,
             "insufficient_evidence": res.get("insufficient_evidence"),
             "sources": [{"number": s.get("number"), "post_id": s["post_id"], "title": s.get("title"),
                          "created_at": dates.get(s["post_id"])} for s in res.get("sources", [])],

@@ -48,7 +48,7 @@ class AgentRunLogger:
 def shorten_record(record: dict) -> dict:
     """질문·초안·인자의 긴 문자열을 줄입니다. 답변 전문은 남기지 않고 앞부분만 (로그가 커지지 않게)."""
     out = dict(record)
-    for key in ("question", "answer"):
+    for key in ("question", "answer", "rejected_answer"):
         if isinstance(out.get(key), str):
             out[key] = shorten(out[key])
     out["rounds"] = [
