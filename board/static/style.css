@@ -1,4 +1,11 @@
-/* Active Theory 색상·표면을 게시판에 적용한다. 글꼴과 메뉴 모양은 프로젝트 가이드를 따른다. */
+/* 독립 Agent 화면은 기존 폼 토큰과 읽기 폭을 공유한다. */
+main[data-view="agent"] { max-width: 50rem; }
+.agent-page { display: grid; gap: var(--spacing-16); }
+.agent-form, .agent-result { display: grid; gap: var(--spacing-12); }
+.agent-form select { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: var(--spacing-12); border-radius: var(--radius-md); }
+.agent-result { border-top: 1px solid var(--border); padding-top: var(--spacing-16); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-result a { color: var(--accent); }
+
 @font-face { font-family: Pretendard; src: url('/static/fonts/Pretendard-ExtraLight.woff2') format('woff2'); font-weight: 200; font-display: swap; }
 @font-face { font-family: Pretendard; src: url('/static/fonts/Pretendard-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: Pretendard; src: url('/static/fonts/Pretendard-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }

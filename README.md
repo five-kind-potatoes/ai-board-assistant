@@ -1,6 +1,6 @@
 # ai-board-assistant
 
-Markdown 학습 노트를 모아 읽고 연결하며, 학습 상태를 확인하는 로컬 웹앱이다. 화면 용어는 **Notebook**(게시글·노트), **Sticky Memo**(댓글 형식 추가 글), **Page Flags**(태그)다(내부 필드·API 이름은 `posts`·`comments`·`tags` 그대로). **현재 게시판·RAG(목록 의미 검색 포함)·학습 가이드와 MCP 도구 3개가 구현됐다. 과제 AI 도우미 화면(`#/ask` 제거 후 학습 가이드 통합 계획)·Agent·통합 시연은 아직 남아 있다.** 서비스 이름은 미정이다.
+Markdown 학습 노트를 모아 읽고 연결하며, 학습 상태를 확인하는 로컬 웹앱이다. 화면 용어는 **Notebook**(게시글·노트), **Sticky Memo**(댓글 형식 추가 글), **Page Flags**(태그)다(내부 필드·API 이름은 `posts`·`comments`·`tags` 그대로). **현재 게시판·RAG(목록 의미 검색 포함)·학습 가이드·MCP 도구 3개와 독립 Agent 미리보기(`#/agent`)를 구현했다. Agent의 기존 학습 가이드·작성 화면 통합 시연과 독립 검토는 남아 있다.** 서비스 이름은 미정이다.
 
 - [과제 요구사항](docs/ASSIGNMENT.md) · [서비스 기획](docs/PLAN.md) · [남은 작업](docs/TODO.md)
 - [아키텍처·페이지별 구조](docs/ARCHITECTURE.md) · [디자인 기준](docs/DESIGN.md) · [학습 가이드 UI](docs/LEARNING_GUIDE_UI.md) · [개념 상세](docs/CONCEPT_DETAIL_PLAN.md) · [RAG 테스트 기준](docs/RAG_TESTS.md)
@@ -71,6 +71,7 @@ MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [�
 | `#/new`, `#/posts/{id}/edit` | 화면 높이 안 2열 작성·수정(왼쪽 본문·첨부, 오른쪽 제목·태그·수정 제안 상자·저장, 문서 스크롤 없이 내부 스크롤, 좁은 화면은 본문/검토 전환), 이미지 첨부와 AI 내용 점검 **제안**(새 글은 점검 때 제목·태그도 입력칸에 채움, 수정 화면은 내용 제안만). 제안 상자의 변경 카드에서 명시적으로 선택한 항목만 저장 전 초안에 적용하고 한 건씩 되돌릴 수 있음. 새 글은 본문만 쓴 뒤 `AI 점검하기`로 오른쪽 제목·태그 자리를 채우고(아직 저장 안 함) 고친 뒤 `최종 저장`해야 생성, AI 없이 `직접 입력`도 가능. 수정은 수동 제안 |
 | `#/assistant` | 평균 학습 온도·다음 학습(기본은 전체 노트, 태그를 열면 그 태그의 노트만 기준), 태그 그래프(모든 태그가 노드, 같은 노트에 함께 붙은 태그만 선, 태그 온도 = 그 태그 노트 점수 평균). 태그를 누르면 같은 영역이 그 태그의 **전체 노트** 그래프로 바뀌고 `← 태그 그래프`로 돌아오면 전체 기준 복원. 점수는 호버·키보드 포커스 때만 표시 |
 | `#/assistant/concepts/{id}` | 노트 구간별 퀴즈·기록·구간 상태·점수, 현재 노드와 **직접 연결된 노트만** 그리는 관련 그래프 |
+| `#/agent` | 독립 Agent 미리보기: 요청 자동 분류 또는 5유형 선택, 질문·결과·참고 Notebook·도구·실행 로그·오류. 작성 화면과 별개이며 자동 저장하지 않음 |
 | ~~`#/ask`~~ | 2026-12-16 제거(주소는 홈으로 처리). 근거 답변 API는 유지. (`#/settings` 학습 목적·관심사 화면도 제거됨) |
 
 세 화면 공통 노드·레이블 기준은 [학습 가이드 UI](docs/LEARNING_GUIDE_UI.md#그래프-노드레이블-통일-2026-12-15), 페이지별 배치·데이터 기준은 [아키텍처 4절](docs/ARCHITECTURE.md#4-페이지별-구조와-기준)을 따른다.
@@ -86,9 +87,10 @@ MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [�
 | 노트 질문·설명·검색 | `/api/rag/ask` (POST, 호환 경로), `/api/rag/search` (POST, 목록 의미 검색), `/api/rag/posts/{id}` (GET, 글별 색인 상태),  `/api/study/ask` (POST, 화면 없음·통합 계획), `/api/explain` (POST), `/api/explain/note-draft` (POST) |
 | 그래프 | `/api/graph/links` (GET), `/api/graph/posts/<id>/links` (GET, 글 하나의 연결) |
 | 학습 상태·개념 | `/api/study/status` (GET, 노트별 `tags` 포함), `/api/study/concepts/{id}` (GET), `/api/study/concepts/{id}/related-topics` (POST, 화면 미사용), `/api/study/concepts/{id}/summary` (POST, Notebook·Sticky Memo AI 요약, 저장 안 함·MCP용) |
+| Agent 독립 미리보기 | `/api/agent/run` (POST, 질문·유형·선택적 Notebook ID; 결과·출처·사용 도구·단계 로그·실패; 저장 없음) |
 | 퀴즈·판단 | `/api/study/quiz` (POST), `/api/study/checks` (POST), `/api/study/concepts/{id}/checks/{check_id}/retry` (POST) |
 
-`/api/agent/run`은 **미구현**이다(MCP는 HTTP 경로가 아니라 stdio 프로세스). `GET /api/rag/posts/{id}`는 그 글의 현재 내용 색인 여부를 읽기 전용으로 알려 준다. 오류 응답은 `{"error": {"code", "message"}}` 형태다.
+`/api/agent/run`은 같은 앱의 RAG HTTP 경로와 MCP 읽기 도구의 서버 HTTP 계약을 사용한다(MCP stdio 서버를 브라우저가 직접 호출하지 않음). 실행 로그는 질문 본문 없이 `instance/agent-runs.jsonl`에 저장한다(`AGENT_LOG_PATH`로 변경 가능). 오류 응답은 `{"error": {"code", "message"}}` 형태다.
 
 ## 6. 데이터 구조
 

@@ -56,7 +56,7 @@ flowchart LR
 
 ## 3. 현재 소스 구조와 책임
 
-아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 3개(`save_markdown_note`·`search_notes`·`get_study_status`, 2026-12-16)이고 Agent 모듈은 아직 없다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
+아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 3개(`save_markdown_note`·`search_notes`·`get_study_status`, 2026-12-16)이고 독립 Agent 미리보기(`agent_api.py`)가 추가됐다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
 
 | 서버 스크립트 | 역할 |
 |---|---|
@@ -71,6 +71,7 @@ flowchart LR
 | `rag_documents.py`, `rag_index.py` | 게시글·댓글의 검색 문서·조각·지문 / Gemini embedding, Chroma 검색·색인·저장 후 갱신 |
 | `graph_api.py`, `graph_links.py` | 연결선 API(전체, 글 하나) / 저장된 게시글 벡터의 내용 유사도로 추천 연결 계산 |
 | `editor_ai_api.py`, `editor_ai.py` | 작성 화면 AI 제안 API / 제목·태그·오류 가능성 제안 생성(원문 자동 변경 없음). 태그는 모델이 본문 근거 구절을 함께 내야 하며, 근거가 본문에 없으면 그 태그만 뺀다(0개 허용). 남은 태그의 근거는 응답 `tag_evidence`로 화면에 보인다. 근거 구절의 실재만 확인하므로 태그와의 의미 관련성은 보장하지 않는다. 같은 호출에서 헤딩 없는 `본문` 구간 제목(`sections`)과 note의 구간 분류(`comment_sections`, 맞는 구간이 없으면 `[Note] ` 접두사 새 제목)를 선택 출력으로 받으며, 형식이 틀리면 그 항목만 버린다 |
+| `agent_api.py` | 독립 Agent 미리보기: Flask 내부 HTTP 경로로 RAG 검색·답변을, MCP 읽기 도구 함수를 같은 앱의 HTTP 계약으로 실행(별도 DB·Chroma 핸들 없음). 최대 3단계·중복 호출 방지·오류·출처·도구 목록을 응답하고 질문 본문 없이 실행 메타 로그를 파일로 남김. 기존 편집 화면과의 통합은 미완 |
 | `study_api.py`, `study.py`, `study_store.py` | 학습 HTTP 경로·서명 확인 / 상태·점수·퀴즈·가이드 질문 계산 / 질문·확인 기록 MongoDB 저장(기록 범위는 단일 `RECORD_GOAL='interview'`) |
 
 | 화면 스크립트 | 역할 |

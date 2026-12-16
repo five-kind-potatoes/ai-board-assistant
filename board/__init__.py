@@ -6,6 +6,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
+from .agent_api import bp as agent_bp
 from .image_store import ImageStore
 from .editor_ai import EditorSuggester
 from .editor_ai_api import bp as editor_ai_bp
@@ -90,6 +91,7 @@ def create_app(config=None):
     app.register_blueprint(editor_ai_bp)
     app.register_blueprint(graph_bp)
     app.register_blueprint(study_bp)
+    app.register_blueprint(agent_bp)
 
     @app.get("/")
     def index():
