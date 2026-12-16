@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { setup, byName, byClass, all, ok, tick } = require("./helpers/fake-dom.cjs");
+const { setup, byName, byClass, all, ok, tick, tagChips, tagField, addTag, removeTag } = require("./helpers/fake-dom.cjs");
 
 const button = (root, label) => all(root, n => n.tag === "button" && n.textContent === label)[0];
 // 제안 패널의 독립 섹션(내용 점검)
@@ -29,7 +29,7 @@ test("AI 요청은 현재 초안을 보내고, 제안은 확인 전에는 입력
   await done;
   assert.equal(title.value, "원제");
   assert.equal(body.value, "기존 본문");
-  assert.equal(byName(env.root, "tags").value, "C,C++");
+  assert.deepEqual(tagChips(env.root), ["C,C++"]);
   const panel = byClass(env.root, "editor-suggestions")[0];
   assert.match(section(panel, "내용 점검").textContent, /용어를 확인하세요/);
 });
@@ -49,7 +49,7 @@ test("수정 화면 제안 상자에는 제목·태그 비교·적용·추천 �
   assert.equal(all(panel, n => n.tag === "dt").length, 0);
   assert.doesNotMatch(panel.textContent, /TCP 연결|네트워크|새태그|기존 태그|새 태그|관련성은 직접 확인/);
   assert.equal(byName(env.root, "title").value, "원제");
-  assert.equal(byName(env.root, "tags").value, "C,C++");
+  assert.deepEqual(tagChips(env.root), ["C,C++"]);
 });
 
 test("수정 화면은 고정 AI 패널 대신 본문 바로 뒤에서 점검하고 제안을 검토한다", async () => {
@@ -115,19 +115,21 @@ test("제안은 내용 점검 한 섹션이고 적용 버튼은 그 섹션 안�
 // 3개 상한 경고는 제안 상자·제목·태그 영역에 행을 더하지 않고 하단 상태 줄(저장 버튼 위)에만 넘었을 때 보인다.
 const within = (node, cls) => { for (let p = node.parentElement; p; p = p.parentElement) if ((p.className || "").split(" ").includes(cls)) return true; return false; };
 for (const hash of ["#/posts/" + "a".repeat(24) + "/edit", "#/new"]) {
-  test(`${hash.includes("edit") ? "수정" : "새 글"} 태그가 3개를 넘으면 하단 상태 줄에만 상한 경고를 보이고 줄이면 지운다`, async () => {
+  // 수정 Task 8: 쉼표 입력 대신 칩이라 네 번째 태그는 들어가지 않고 경고만 보인다(경고 위치·aria-live 계약은 그대로).
+  test(`${hash.includes("edit") ? "수정" : "새 글"} 태그를 3개 넘게 넣으려 하면 하단 상태 줄에만 상한 경고를 보이고 하나를 지우면 지운다`, async () => {
     const env = await page(hash);
     if (hash === "#/new") button(env.root, "직접 입력").listeners.click();
     const preview = byClass(env.root, "editor-tag-preview")[0];
     assert.ok(within(preview, "editor-footer"));
     assert.ok(!within(preview, "editor-side"));
     assert.equal(preview.ariaLive, "polite");
-    const tagInput = byName(env.root, "tags");
-    tagInput.value = "a, b, c, d";
-    tagInput.listeners.input();
-    assert.match(preview.textContent, /태그 4개[\s\S]*최대 3개를 넘어 저장할 수 없습니다/);
-    tagInput.value = "a, b, c";
-    tagInput.listeners.input();
+    for (const tag of ["a", "b", "c"].slice(tagChips(env.root).length)) addTag(env.root, tag);
+    assert.equal(tagChips(env.root).length, 3);
+    assert.equal(preview.textContent, "");
+    addTag(env.root, "d");
+    assert.match(preview.textContent, /최대 3개/);
+    assert.equal(tagChips(env.root).length, 3);
+    removeTag(env.root, "c");
     assert.equal(preview.textContent, "");
   });
 }
@@ -151,15 +153,18 @@ test("입력 레이블은 이름과 보조 안내를 분리한다(태그 안내�
   assert.match(byClass(image, "field-hint")[0].textContent, /5MB/);
 });
 
-test("AI 요청 중 태그 입력을 바꾸면 낡은 비교를 버리고 다시 요청하게 한다", async () => {
+// 수정 Task 8: 태그는 칩이고 AI 대기 중에는 추가·제거가 막혀(editor_tags.test.cjs) 요청 시점 태그가 그대로 남는다.
+// 그래서 낡은 비교 대신 결과를 그대로 보이고, 막힌 동안 넣으려던 태그는 들어가지 않는다.
+test("AI 요청 중에는 태그를 바꿀 수 없어 요청 시점 태그로 받은 제안을 그대로 보인다", async () => {
   const env = await page("#/posts/" + "a".repeat(24) + "/edit");
   const done = button(env.root, "AI 제안 받기").listeners.click();
-  byName(env.root, "tags").value = "C,C++, 새로 쓴 태그";
+  addTag(env.root, "새로 쓴 태그");
+  removeTag(env.root, "C,C++");
   env.pending[1].resolve(ok(suggestion));
   await done;
-  assert.equal(byClass(env.root, "editor-suggestions")[0].children.length, 0);
-  assert.match(byClass(env.root, "editor-ai-status")[0].textContent, /초안이 바뀌었습니다/);
-  assert.equal(byName(env.root, "tags").value, "C,C++, 새로 쓴 태그");
+  assert.ok(byClass(env.root, "editor-suggestions")[0].children.length > 0);
+  assert.doesNotMatch(byClass(env.root, "editor-ai-status")[0].textContent, /초안이 바뀌었습니다/);
+  assert.deepEqual(tagChips(env.root), ["C,C++"]);
 });
 
 test("작성 화면은 고정 AI 패널을 쓰지 않고 한 폼 안 작업 공간을 쓴다", () => {
@@ -378,7 +383,7 @@ for (const [name, newline] of [["LF", "\n"], ["CRLF", "\r\n"], ["단독 CR", "\r
 }
 
 // 제안을 기다리는 동안 초안을 고칠 수 없다(제안은 요청 시점 초안 기준). 텍스트는 readOnly(포커스·제출 유지), 첨부는 disabled.
-const lockState = (root) => [byName(root, "title").readOnly, byName(root, "body").readOnly, byName(root, "tags").readOnly,
+const lockState = (root) => [byName(root, "title").readOnly, byName(root, "body").readOnly, tagField(root).readOnly,
   all(root, n => n.id === "p-image")[0].disabled].map(Boolean);
 
 test("수정 화면은 AI 제안을 기다리는 동안 제목·본문·태그·첨부를 막고 이유를 알리며, 응답 뒤 다시 편집할 수 있다", async () => {

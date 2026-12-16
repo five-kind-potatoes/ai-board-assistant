@@ -104,4 +104,56 @@
 
 ---
 ## Agent 루프
-#### 루프의 기본
+#### Agent 루프의 기본
+- **Agent 루프** : Function Calling의 왕복을 `while` 반복으로 바꾼 코드
+- 루프 한 바퀴의 단계
+  - LLM 호출 : 지금까지 쌓인 messages를 바탕으로 호출
+  - LLM 응답 확인 : tool 호출 요청이 있는지
+  - 결과 추가 : tool 실행 결과를 messages에 붙인 후 다시 LLM 호출로 돌아감
+  - 루프 종료 : LLM이 tool 요청 없이 글로만 답하면 최종 답변이 되고 루프가 끝남
+- **루프 구조**
+  ```mermaid
+  flowchart TB
+      S[/"요청: messages = system + user"/] --> L
+      subgraph LOOP["한 바퀴 (코드)"]
+          L["① LLM 호출<br/>messages + tool 정의 전체 전송"] --> J{"② tool_calls 있음?"}
+          J -- "있음" --> X["③ tool 실행<br/>(실패도 결과로)"]
+          X --> M["④ assistant 메시지 + tool 메시지를<br/>messages에 추가"]
+          M --> L
+      end
+      J -- "없음" --> F(["최종 답변"])
+  ```
+- 코드 예시
+  ``` python
+  messages = [system_msg, user_msg]
+  while True:                                    # 위험: 끝이 없을 수 있음 → 03-3b
+      reply = llm(messages, tools)               # ① LLM 호출
+      messages.append(reply)                     # assistant 메시지 기록
+      if not reply.tool_calls:                   # ② 종료 판정
+          return reply.content                   #    최종 답변
+      for call in reply.tool_calls:              # ③ 요청마다 실행
+          result = run_tool(call.name, call.arguments)   # 실패도 결과(오류 응답)로 받음
+          messages.append({"role": "tool",       # ④ 관찰을 기록
+                          "tool_call_id": call.id,
+                          "content": result})
+  ```
+- 역할 경계
+  - ReAct : 루프 한 바퀴 안의 내용 (생각 → 행동 → 관찰)
+  - Agent 루프 : 루프를 돌리는 코드 (호출 → 판정 → 실행 → 기록)
+  - 루프가 하지 않는 일 : 어떤 tool을 어떤 인자로 부를지 고르기 (LLM의 몫)
+#### 최대 반복과 중복 호출 차단
+- 루프가 끝나지 않을 때를 대비해서 코드가 거는 제한 장치
+  - **최대 반복 횟수** : 바퀴 수가 한도에 닿으면 tool 실행을 멈추고, 지금까지 얻은 결과로 답하게 함
+  - **중복 호출 차단** : 이미 실행한 것과 같은 tool, 같은 인자의 같은 호출이 오면 다시 실행하지 않고 "이미 한 호출"이라고 알려줌
+  - 둘은 보통 함께 사용됨 (배타적인 관계가 아님)
+- 최대 반복 횟수 동작
+  - 더이상 tool을 실행하지 않음
+  - 마지막으로 LLM 한 번 더 호출 → tool을 쓸 수 없게 하고, "지금까지의 결과로 답하고 반복 한도에 닿았다는 사실을 밝히라"는 지시를 붙임
+  - LLM의 마지막 답을 최종 답변으로 돌려줌
+  - 장점 : 루프를 그냥 끊고 "실패"를 돌려주는 것과 달리, 이전에 모은 검색 결과가 버려지지 않음
+  - 한도 설정 : 정답 값은 없지만, 처리할 요청 유형에 보통 필요한 단계 수에 여유를 좀 더 정함
+- 중복 호출 차단 동작
+  - 인자는 키 순서만 다른 경우 같은 호출로 봐야 하기 때문에, 키를 정렬한 문자열로 바꿔 비교함
+  - 각 `tool_call_id`의 tool 메시지에 "같은 인자로 이미 호출했습니다. 이전 결과를 사용하세요"라는 문구 추가
+  - 이것도 실패를 관찰로 넘기는 전략의 일종. LLM은 이 관찰을 통해 다른 인자나 다른 tool을 고르거나, 바로 답할 수 있음
+#### 사용한 tool 목록 표시 · 실행 로그

@@ -7,6 +7,7 @@ import { api } from "./api.js";
 import { app, el, setLoading, tags } from "./dom.js";
 import { EDITED, STATUS, VERDICT, alert, conceptHref, questionText, scoreColor, scoreText, showQuiz } from "./guide.js";
 import { svgEl } from "./graph.js";
+import { spreadAngles } from "./graph_layout.js";
 import { markdownBlock } from "./posts.js";
 import { isCurrent, rememberNoteHeading } from "./view.js";
 
@@ -376,9 +377,12 @@ function drawRelated(box, data) {
     return;
   }
   const min = data.link_min_score ?? 0;
-  const points = data.neighbors.map((n, i, all) => {
-    // 이웃이 둘이면 반대 방향(일직선) 대신 위쪽 좌우로 90° 벌린다: 반지름 22~36%에서 가장 작은 내각이 30° 이상이다.
-    const angle = all.length === 2 ? -Math.PI / 2 + (i ? 1 : -1) * Math.PI / 4 : -Math.PI / 2 + (2 * Math.PI * i) / all.length;
+  // 방향: 위에서 시작해 이웃 순서대로 고르게 두고, 홈·가이드와 같은 중심 둘레 퍼뜨리기(spreadAngles)를 거친다(고른 각도는 그대로다).
+  // 이웃이 둘이면 반대 방향(일직선) 대신 위쪽 좌우로 90° 벌린다: 반지름 22~36%에서 가장 작은 내각이 30° 이상이다(spreadAngles도 2개는 그대로).
+  const count = data.neighbors.length;
+  const angles = spreadAngles(data.neighbors.map((_, i) => (count === 2 ? -Math.PI / 2 + (i ? 1 : -1) * Math.PI / 4 : -Math.PI / 2 + (2 * Math.PI * i) / count)));
+  const points = data.neighbors.map((n, i) => {
+    const angle = angles[i];
     // 기준값에서는 바깥쪽, 가장 높은 점수에서는 안쪽. 중심 레이블과 점은 닿지 않는다.
     const radius = 36 - 14 * Math.max(0, Math.min(1, (n.score - min) / Math.max(0.001, 1 - min)));
     return { x: 50 + radius * Math.cos(angle), y: 50 + radius * 34 / 36 * Math.sin(angle) };

@@ -23,7 +23,9 @@ function fieldLabel(id, name, hint) {
 
 // 제목·태그 한 행: 레이블과 입력칸(점검 전에는 같은 레이블과 자리표시)을 나란히 둬 점검 전후 높이가 같다.
 // 입력칸 아래 보조 안내도 점검 전후 같은 자리에 둔다.
-const TAG_NOTE = "최대 3개, 쉼표로 구분";
+// 태그(수정 Task 8): 쉼표 입력 대신 칩·기존 태그 드롭다운·새 태그 입력. 서버 검사(posts_validation LIMITS)와 같은 한도.
+const TAG_MAX = 3, TAG_LEN = 30;
+const TAG_NOTE = `최대 ${TAG_MAX}개, ${TAG_LEN}자 이하 · Enter나 추가로 넣기`;
 const fieldNote = (props = {}) => el("p", { className: "editor-field-note", textContent: TAG_NOTE, ...props });
 const metaRow = (label, ...controls) => el("div", { className: "editor-meta-row" }, label, el("div", { className: "editor-meta-control" }, ...controls));
 const metaLabel = (id, name) => el("label", { htmlFor: id, className: "editor-meta-label" }, ...labelParts(name));
@@ -124,28 +126,74 @@ function sectionReview(result) {
 // 작성과 수정이 같은 폼을 쓴다. save(values)는 저장된 글을 돌려준다.
 // twoStep(새 글): 본문만 받고, 첫 저장 동작은 AI 점검만 한다. 제목·태그를 채운 뒤 다시 저장해야 save를 부른다.
 function postForm({ initial = {}, postId = null, submitLabel, save, token, twoStep = false }) {
-  // 태그 입력이 이 문자열 그대로면 baseTags 배열을 쓴다: 쉼표가 든 태그(예: "C,C++")가 쪼개지지 않는다.
-  let baseTags = initial.tags ?? [];
-  let initialTags = baseTags.join(", ");
+  // 고른 태그 배열을 그대로 저장한다: 쉼표가 든 태그(예: "C,C++")도 문자열로 나누지 않는다.
+  let selectedTags = [...new Set(initial.tags ?? [])];
+  let knownTags = [], knownFailed = false; // 글 목록에서 모은 기존 태그(드롭다운)
   const status = el("p", { className: "error", role: "alert" });
   const uploadStatus = el("p", { className: "upload-status", role: "status" });
   const body = el("textarea", { id: "p-body", name: "body", required: true, maxLength: 50000, rows: 14, value: initial.body ?? "" });
   const title = el("input", { id: "p-title", name: "title", required: !twoStep, maxLength: 200, value: initial.title ?? "" });
-  const tagInput = el("input", { id: "p-tags", name: "tags", value: initialTags });
+  // 새 태그 입력(이름 없음: 폼 값으로 보내지 않고 추가한 칩만 저장한다)과 추가 버튼, 칩 목록, 기존 태그 드롭다운.
+  const tagInput = el("input", { id: "p-tags", maxLength: TAG_LEN, autocomplete: "off", value: "" });
   tagInput.setAttribute("aria-describedby", "p-tags-hint");
+  const addTag = el("button", { type: "button", className: "editor-tag-add-button", textContent: "추가" });
+  const chipList = el("ul", { className: "editor-tag-chips", ariaLabel: "고른 태그" });
+  const existing = el("select", { id: "p-tag-existing", className: "editor-tag-select" });
   const aiButton = el("button", { type: "button", className: "editor-ai-button", textContent: "AI 제안 받기" });
   const aiStatus = el("p", { className: "editor-ai-status", role: "status" });
   // 결과가 오면 상자 자체로 포커스를 옮긴다(별도 결과 제목 없음, 상자 머리에 '수정 제안' 레이블이 있다).
   const suggestions = el("section", { className: "editor-suggestions", "ariaLabel": "AI 제안", tabIndex: -1 });
-  // 3개 상한 경고. 제목·태그 행을 늘리지 않게 하단 상태 줄에 두고, 넘었을 때만 채운다.
+  // 태그 검사·안내. 제목·태그 행을 늘리지 않게 하단 상태 줄에 두고, 알릴 때만 채운다.
   const tagPreview = el("p", { className: "editor-tag-preview", ariaLive: "polite" });
-  const tagsToSave = () => [...new Set(tagInput.value === initialTags ? baseTags
-    : tagInput.value.split(",").map((t) => t.trim()).filter(Boolean))];
-  const updateTagPreview = () => {
-    const count = tagsToSave().length;
-    tagPreview.textContent = count > 3 ? `태그 ${count}개 · 최대 3개를 넘어 저장할 수 없습니다` : "";
+  const PENDING_TAG = "새 태그 칸의 글자를 추가하거나 지워 주세요. 그다음 저장할 수 있습니다.";
+  // focusAt: 칩을 지운 뒤 포커스를 둘 칩 위치(그 자리 칩의 제거 버튼, 없으면 앞 칩, 칩이 없으면 새 태그 입력).
+  function renderTags(focusAt = null) {
+    chipList.replaceChildren(...selectedTags.map((tag, i) => {
+      const remove = el("button", { type: "button", className: "editor-tag-remove", textContent: "×", disabled: waiting });
+      remove.setAttribute("aria-label", `${tag} 태그 제거`);
+      remove.addEventListener("click", () => removeTag(i));
+      return el("li", { className: "editor-tag-chip" }, el("span", { className: "editor-tag-text", textContent: tag }), remove);
+    }));
+    existing.replaceChildren(el("option", { value: "", textContent: knownFailed ? "기존 태그를 불러오지 못했습니다" : "기존 태그 선택" }),
+      ...knownTags.filter((t) => !selectedTags.includes(t)).map((t) => el("option", { value: t, textContent: t })));
+    existing.value = "";
+    if (focusAt !== null) (chipList.children[Math.min(focusAt, selectedTags.length - 1)]?.children[1] ?? tagInput).focus();
+  }
+  const setTags = (list) => {
+    selectedTags = [...new Set(list)];
+    tagPreview.textContent = selectedTags.length > TAG_MAX ? `태그 ${selectedTags.length}개 · 최대 ${TAG_MAX}개를 넘어 저장할 수 없습니다` : "";
+    renderTags();
   };
-  tagInput.addEventListener("input", updateTagPreview);
+  // AI 대기 중에는 버튼·드롭다운이 막혀 있지만, 직접 불린 핸들러도 waiting으로 막는다.
+  function tryAddTag(raw) {
+    if (waiting) return false;
+    const tag = raw.trim();
+    const error = !tag ? "태그를 입력해 주세요." : tag.length > TAG_LEN ? `태그는 ${TAG_LEN}자 이하로 입력해 주세요.`
+      : selectedTags.includes(tag) ? "이미 고른 태그입니다." : selectedTags.length >= TAG_MAX ? `태그는 최대 ${TAG_MAX}개까지 고를 수 있습니다.` : "";
+    tagPreview.textContent = error;
+    if (error) return false;
+    selectedTags = [...selectedTags, tag];
+    renderTags();
+    return true;
+  }
+  function removeTag(index) {
+    if (waiting) return;
+    selectedTags = selectedTags.filter((_, i) => i !== index);
+    tagPreview.textContent = "";
+    renderTags(index);
+  }
+  const addFromInput = () => { if (tryAddTag(tagInput.value)) tagInput.value = ""; };
+  tagInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return; // 한글 조합 확정 Enter는 그대로 둔다
+    e.preventDefault(); // 글 저장(폼 제출) 대신 태그를 넣는다
+    addFromInput();
+  });
+  addTag.addEventListener("click", addFromInput);
+  existing.addEventListener("change", () => {
+    const value = existing.value;
+    existing.value = "";
+    if (value) tryAddTag(value);
+  });
   const image = el("input", { id: "p-image", type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" });
   const submit = el("button", { type: "submit", className: "editor-save", textContent: twoStep ? "AI 점검하기" : submitLabel });
   const manual = twoStep ? el("button", { type: "button", className: "editor-manual", textContent: "직접 입력" }) : null;
@@ -153,7 +201,9 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   // 새 글은 AI 점검이나 직접 입력 전까지 제목·태그를 숨긴다(숨긴 동안 required도 끈다).
   const metaFields = el("div", { className: "editor-meta-fields", hidden: twoStep },
     metaRow(metaLabel("p-title", "제목"), title),
-    metaRow(metaLabel("p-tags", "태그"), tagInput, fieldNote({ id: "p-tags-hint" })));
+    metaRow(metaLabel("p-tags", "태그"), el("div", { className: "editor-tag-add" }, tagInput, addTag), fieldNote({ id: "p-tags-hint" }),
+      chipList,
+      el("div", { className: "editor-tag-existing" }, el("label", { htmlFor: "p-tag-existing", textContent: "기존 태그" }), existing)));
   // 점검 전 빈 자리. 진행 중처럼 보이지 않게 정적이며, 실제 진행은 상태 문구와 aria-busy로만 알린다.
   const placeholder = twoStep ? el("div", { className: "editor-meta-placeholder" },
     metaSkeleton("제목"), metaSkeleton("태그", fieldNote())) : null;
@@ -209,8 +259,14 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   const lockDraft = (locked) => {
     waiting = locked;
     title.readOnly = body.readOnly = tagInput.readOnly = locked;
+    existing.disabled = addTag.disabled = locked; // AI 응답 버튼으로 시작하므로 여기 포커스가 있지 않다
+    for (const item of chipList.children) item.children[1].disabled = locked;
     image.disabled = locked || uploading;
   };
+  renderTags(); // 기존 태그를 받기 전에도 칩·드롭다운 첫 항목을 그린다(waiting 선언 뒤)
+  api("/api/posts").then(({ posts }) => {
+    knownTags = [...new Set(posts.flatMap((p) => p.tags ?? []))].sort((a, b) => a.localeCompare(b));
+  }).catch(() => { knownFailed = true; }).finally(() => renderTags()); // 못 받아도 새 태그 입력으로 쓸 수 있다
   // focusTitle=false면 호출한 쪽이 포커스를 옮긴다(AI 결과를 먼저 보이게).
   const openMetaFields = (message, focusTitle = true) => {
     step = "final";
@@ -276,9 +332,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
         return;
       }
       title.value = result.title;
-      baseTags = result.tags;
-      initialTags = tagInput.value = result.tags.join(", ");
-      updateTagPreview();
+      setTags(result.tags); // 칩으로만 채운다(저장은 최종 저장 때)
       // 제목·태그는 오른쪽 위 입력칸에 채운다. 상자에는 구간 제목과 본문 변경만 둔다.
       openMetaFields("AI 점검 완료 · 아직 저장되지 않았습니다.", false);
       showReview(result, "내용 변경 검토", "본문을 직접 고쳐 주세요.");
@@ -299,7 +353,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       return;
     }
     const snapshot = { title: title.value, body: body.value, ...(postId ? { post_id: postId } : {}) };
-    const currentTags = tagInput.value; // 태그도 제목·본문처럼 요청 시점 값과 비교한다
+    const currentTags = JSON.stringify(selectedTags); // 태그도 제목·본문처럼 요청 시점 값과 비교한다
     aiButton.disabled = true;
     setLoading(aiButton, true);
     beginWait();
@@ -307,7 +361,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     try {
       const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
       if (!isCurrent(token)) return;
-      if (title.value !== snapshot.title || body.value !== snapshot.body || tagInput.value !== currentTags) {
+      if (title.value !== snapshot.title || body.value !== snapshot.body || JSON.stringify(selectedTags) !== currentTags) {
         aiStatus.textContent = "초안이 바뀌었습니다. 최신 내용으로 다시 제안을 받아 주세요.";
         return;
       }
@@ -357,8 +411,15 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       return;
     }
     if (step === "draft") return checkDraft();
+    if (tagInput.value.trim()) { // 넣지 않은 새 태그를 조용히 버리지 않는다
+      tagPreview.textContent = PENDING_TAG;
+      showPane("review");
+      tagInput.focus();
+      return;
+    }
+    if (tagPreview.textContent === PENDING_TAG) tagPreview.textContent = "";
     const values = { ...formValues(form), ...sectionFields };
-    values.tags = tagsToSave();
+    values.tags = [...selectedTags]; // 제출 직전 고른 칩 배열을 그대로 보낸다
     submit.disabled = true;
     try {
       const post = await save(values);

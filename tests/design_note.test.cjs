@@ -21,7 +21,6 @@ test("새 글 작성 화면에 작성자 입력이 없고 저장 요청에도 au
   all(env.root, (n) => n.tag === "button" && n.textContent === "직접 입력")[0].listeners.click(); // 새 글은 AI 점검 또는 직접 입력 뒤 저장
   byName(env.root, "title").value = "t";
   byName(env.root, "body").value = "b";
-  byName(env.root, "tags").value = "";
   all(env.root, (n) => n.tag === "form")[0].listeners.submit({ preventDefault() {} });
   assert.deepEqual(Object.keys(JSON.parse(env.pending[0].opts.body)).sort(), ["body", "tags", "title"]);
 });

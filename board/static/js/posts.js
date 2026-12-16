@@ -12,19 +12,34 @@ export async function renderList(token) {
     app.replaceChildren(el("p", { className: "card", textContent: "아직 게시글이 없습니다. 상단 '글 작성'으로 첫 글을 작성해 보세요." }));
     return;
   }
-  app.replaceChildren(
-    el("h1", { textContent: "게시글 목록" }),
-    el("ul", { className: "posts" }, ...posts.map((p) =>
-      el("li", { className: "card" },
-        el("a", { className: "post-row", href: `#/posts/${encodeURIComponent(p.id)}` },
-          el("span", { className: "post-title", textContent: p.title }),
-          el("div", { className: "post-row-meta" },
-            el("span", { textContent: p.author }),
-            el("time", { dateTime: p.created_at, textContent: formatDate(p.created_at) }),
-            el("span", { textContent: `note ${p.comment_count}` })),
-          tags(p.tags)),
-      ))),
-  );
+  const row = (p) => el("li", { className: "card" },
+    el("a", { className: "post-row", href: `#/posts/${encodeURIComponent(p.id)}` },
+      el("span", { className: "post-title", textContent: p.title }),
+      el("div", { className: "post-row-meta" },
+        el("span", { textContent: p.author }),
+        el("time", { dateTime: p.created_at, textContent: formatDate(p.created_at) }),
+        el("span", { textContent: `note ${p.comment_count}` })),
+      tags(p.tags)));
+  // 태그 탭: 전체 + 글에 저장된 태그(이름 순) + 태그 없음(있을 때만). 받은 목록을 화면 안에서 거르고(추가 요청 없음),
+  // 탭은 다시 만들지 않고 목록만 바꿔 누른 버튼의 키보드 포커스를 지킨다. 탭은 기존 글에서만 만들어 빈 결과가 없다.
+  const names = [...new Set(posts.flatMap((p) => p.tags))].sort((a, b) => a.localeCompare(b));
+  const filters = [{ label: "전체", match: () => true }, ...names.map((t) => ({ label: t, match: (p) => p.tags.includes(t) }))];
+  if (posts.some((p) => !p.tags.length)) filters.push({ label: "태그 없음", match: (p) => !p.tags.length });
+  const list = el("ul", { className: "posts" });
+  const buttons = filters.map((f) => {
+    const button = el("button", { type: "button", className: "post-tab", textContent: `${f.label} ${posts.filter(f.match).length}` });
+    button.addEventListener("click", () => select(f, button));
+    return button;
+  });
+  function select(filter, current) {
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b === current));
+    list.replaceChildren(...posts.filter(filter.match).map(row));
+  }
+  const bar = el("div", { className: "post-tabs" }, ...buttons);
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "태그로 글 거르기");
+  select(filters[0], buttons[0]);
+  app.replaceChildren(el("h1", { textContent: "게시글 목록" }), bar, list);
 }
 
 function postActions(post, token, body) {
@@ -151,7 +166,9 @@ export async function renderDetail(id, token, assistantWidget) {
         el("div", { className: "post-heading-copy" },
           el("h1", { textContent: post.title }),
           el("div", { className: "meta", textContent: `${post.author} · ${formatDate(post.created_at)}${edited}` }),
-          tags(post.tags)),
+          tags(post.tags),
+          // 이 노트의 개념 상세(구간 상태·퀴즈·관련 노트). 수정·삭제보다 앞이라 Tab 순서도 먼저다.
+          el("a", { className: "post-concept-link", href: `#/assistant/concepts/${encodeURIComponent(post.id)}`, textContent: "개념 학습 열기 →" })),
         postActions(post, token, body)),
       body),
     el("section", { className: "card notes" },

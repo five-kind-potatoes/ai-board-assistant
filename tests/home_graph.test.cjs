@@ -141,13 +141,35 @@ const glowMatchesScreen = (root, width = 600) => {
   }
 };
 
-test("원점(피봇)은 그래프 영역 가운데에서 뷰포트 10%만큼 위·왼쪽에 그린다", async () => {
-  const { root } = await renderHome([post(1), post(2), post(3), post(4), post(5)]);
-  const places = all(root, (n) => n.tag === "li").map(place);
-  const xs = places.map(([x]) => x), ys = places.map(([, y]) => y);
-  assert.ok(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - CENTER[0]) < 0.2);
-  assert.ok(Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - CENTER[1]) < 0.2);
+// 수정 Task 2(2026-12-16): 원점(피봇)에는 경계 상자 가운데 대신 중요도(표시된 노트 사이 유효한 연결 수)가 가장 큰 노트가 온다.
+// 연결이 없거나 동점이면 id 오름차순 첫 노트다. 목록(Tab) 순서는 그대로다.
+test("원점(피봇)은 그래프 영역 가운데에서 뷰포트 10%만큼 위·왼쪽이고, 연결이 없으면 id가 가장 작은 노트가 그 자리에 온다", async () => {
+  const posts = [post(3), post(5), post(1), post(4), post(2)];
+  const { root } = await renderHome(posts);
+  assert.deepEqual(byClass(root, "node").map((n) => n.href), posts.map((p) => `#/posts/${p.id}`));
+  assert.deepEqual(place(itemOf(root, post(1).id)), CENTER);
   glowMatchesScreen(root, 1000);
+});
+
+test("홈은 표시된 노트 사이 유효한 연결이 가장 많은 노트를 피봇에 두고, 목록 밖·자기 연결은 세지 않는다", async () => {
+  const posts = [post(1), post(2), post(3), post(4), post(5)];
+  const ghost = (i) => ({ source: posts[4].id, target: post(90 + i).id, score: 0.95 });
+  const { root } = await renderHome(posts, linksOk([
+    { source: posts[2].id, target: posts[0].id, score: 0.82 }, { source: posts[2].id, target: posts[1].id, score: 0.81 },
+    { source: posts[3].id, target: posts[2].id, score: 0.83 }, { source: posts[0].id, target: posts[1].id, score: 0.9 },
+    { source: posts[4].id, target: posts[4].id, score: 1 }, ghost(1), ghost(2), ghost(3), ghost(4)]));
+  assert.deepEqual(place(itemOf(root, posts[2].id)), CENTER);
+  assert.deepEqual(byClass(root, "node").map((n) => n.href), posts.map((p) => `#/posts/${p.id}`));
+});
+
+test("홈 중심 노트는 모바일 크기로 바뀌어도 새 피봇에 있다", async () => {
+  const posts = [post(1), post(2), post(3), post(4)];
+  const env = await renderHome(posts, linksOk([{ source: posts[1].id, target: posts[3].id, score: 0.9 },
+    { source: posts[1].id, target: posts[2].id, score: 0.85 }]));
+  byClass(env.root, "graph-fit")[0].rect = { left: 16, top: 300, width: 358, height: 380 };
+  env.observers.forEach((o) => o.callback());
+  // 뷰포트(1000×800) 10%: (16 + 179 - 100, 300 + 190 - 80)
+  assert.deepEqual(place(itemOf(env.root, posts[1].id)), [95, 410]);
 });
 
 test("그래프 층은 오른쪽 영역 밖 전체 화면에 놓이고, 왼쪽 콘텐츠·안내가 그 위에 온다", async () => {
@@ -392,13 +414,54 @@ test("홈 노드 점은 8px이고 점 중심이 배치 좌표(=연결선 끝)에
     for (const r of rules) if (r.sels.includes(sel)) { const m = r.body.match(new RegExp(`(?:^|;)\\s*${prop}:\\s*([^;]+)`)); if (m) value = m[1].trim(); }
     return value;
   };
-  assert.equal(decl(".graph-canvas .node .dot", "width"), "8px");
-  assert.equal(decl(".graph-canvas .node .dot", "height"), "8px");
-  assert.equal(decl(".graph-canvas .graph-area li", "transform"), "translate(-50%, -4px)");
+  // 수정 Task 3(2026-12-16): 점 크기는 항목(li)의 --graph-dot-size(기본 8px, 중요도로 JS가 넣음)이고 점 중심 오프셋도 그 절반이다.
+  assert.equal(decl(".graph-canvas .node .dot", "width"), "var(--graph-dot-size, 8px)");
+  assert.equal(decl(".graph-canvas .node .dot", "height"), "var(--graph-dot-size, 8px)");
+  assert.equal(decl(".graph-canvas .graph-area li", "transform"), "translate(-50%, calc(var(--graph-dot-size, 8px) / -2))");
   // 공통 규칙(가이드가 쓰는)은 바뀌지 않는다
   assert.equal(decl(".node .dot", "width"), "16px");
   assert.equal(decl(".graph-area li", "transform"), "translate(-50%, -8px)");
   // 호버 확대·온도 색은 홈에도 그대로 적용된다(공통 규칙 유지)
   assert.ok(rules.some((r) => r.sels.includes(".node:hover .dot") && /scale\(1\.25\)/.test(r.body)));
   assert.ok(rules.some((r) => r.sels.includes(".graph-canvas .node.has-temp .dot") && /--guide-temp/.test(r.body)));
+});
+
+// 수정 Task 3(2026-12-16): 홈 점 크기 = 표시된 노트 사이 유효 연결 수(학습 점수와 무관). 0개는 기존 8px, 완만하게 커지고 12px에서 멈춘다.
+test("홈 점 크기는 연결 수를 따르고 학습 점수와 무관하며, 선 끝은 그대로 점 중심(배치 좌표)이다", async () => {
+  const posts = [post(1), post(2), post(3), post(4)];
+  const many = Array.from({ length: 20 }, (_, i) => post(10 + i));
+  const all4 = [...posts, ...many];
+  const links = [[0, 1], [0, 2], [0, 3], [1, 2]].map(([a, b]) => ({ source: posts[a].id, target: posts[b].id, score: 0.85 }))
+    .concat(many.map((p) => ({ source: many[0].id, target: p.id, score: 0.85 })).slice(1));
+  const scores = ok({ notes: all4.map((p, i) => ({ id: p.id, score: i % 2 ? 0 : 100 })) });
+  const { root } = await renderHome(all4, linksOk(links), scores);
+  const size = (p) => parseFloat(itemOf(root, p.id).style.vars["--graph-dot-size"]);
+  assert.equal(size(posts[3]), size(many[1]), "연결 1개끼리는 점수가 달라도 같은 크기");
+  assert.ok(size(posts[0]) > size(posts[1]) && size(posts[1]) > size(posts[3]) && size(posts[3]) > 8, [0, 1, 3].map((i) => size(posts[i])).join(","));
+  assert.equal(size(many[0]), 12, "연결 19개도 12px에서 멈춘다");
+  for (const line of lines(root)) {
+    const [x1, y1, x2, y2] = ends(line);
+    const at = all(root, (n) => n.tag === "li").map(place).map(String);
+    assert.ok(at.includes(String([x1, y1])) && at.includes(String([x2, y2])));
+  }
+  const alone = await renderHome([post(1), post(2)]);
+  assert.deepEqual(all(alone.root, (n) => n.tag === "li").map((li) => li.style.vars["--graph-dot-size"]), ["8px", "8px"]);
+});
+
+// 그래프 배치 개편(2026-12-16): 홈도 피봇(중심 노트) 둘레 방향이 반원에 쏠리지 않는다. 빈 호 ≤ 90° + 180°/m (+겹침 풀기 여유 5°).
+test("홈은 연결이 사슬로 이어져도 중심 노트 둘레 360°에 퍼지고(가장 큰 빈 호가 반원보다 작다) 목록 순서·선 끝은 그대로다", async () => {
+  for (const n of [4, 6, 8]) {
+    const posts = Array.from({ length: n }, (_, i) => post(i + 1));
+    const links = posts.slice(1).map((p, i) => ({ source: posts[i].id, target: p.id, score: 0.85 }));
+    const { root } = await renderHome(posts, linksOk(links));
+    const at = all(root, (x) => x.tag === "li").map(place);
+    const c = at.findIndex(([x, y]) => x === CENTER[0] && y === CENTER[1]);
+    assert.ok(c >= 0, "중심 노트가 피봇");
+    const angles = at.filter((_, i) => i !== c).map(([x, y]) => Math.atan2(y - CENTER[1], x - CENTER[0])).sort((a, b) => a - b);
+    const arc = Math.max(...angles.map((v, i) => (i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI) - v));
+    const bound = Math.PI / 2 + Math.PI / angles.length + 5 * Math.PI / 180;
+    assert.ok(arc <= bound, `n=${n} 빈 호 ${(arc * 180 / Math.PI).toFixed(0)}°`);
+    assert.deepEqual(byClass(root, "node").map((x) => x.href), posts.map((p) => `#/posts/${p.id}`));
+    for (const line of lines(root)) assert.ok(at.map(String).includes(String(ends(line).slice(0, 2))));
+  }
 });

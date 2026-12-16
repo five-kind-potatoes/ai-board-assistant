@@ -1,7 +1,7 @@
 // 새 글(#/new) 2단계 작성: 본문 → 첫 저장 동작은 AI 점검만(POST 없음) → 제목·태그를 채워 고친 뒤 다시 저장해야 POST.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { setup, byName, byClass, all, ok, tick } = require("./helpers/fake-dom.cjs");
+const { setup, byName, byClass, all, ok, tick, tagChips, tagField, addTag, removeTag } = require("./helpers/fake-dom.cjs");
 
 const button = (root, label) => all(root, n => n.tag === "button" && n.textContent === label)[0];
 const submitButton = (root) => all(root, n => n.tag === "button" && n.type === "submit")[0];
@@ -57,7 +57,7 @@ test("제안을 받으면 제목·태그를 AI 값으로 채워 수정할 수 �
   assert.equal(metaFields(env.root).hidden, false);
   assert.equal(title.required, true);
   assert.equal(title.value, "인덱스");
-  assert.equal(byName(env.root, "tags").value, "DB, C,C++");
+  assert.deepEqual(tagChips(env.root), ["DB", "C,C++"]); // 쉼표가 든 태그도 칩 하나
   // 제안 상자로 포커스만 옮긴다. 문서 스크롤은 하지 않는다(2열 작업 공간, editor_layout.test.cjs).
   const box = byClass(env.root, "editor-suggestions")[0];
   assert.equal(box.tabIndex, -1);
@@ -87,7 +87,8 @@ test("채운 제목·태그와 본문을 사람이 고친 값으로 저장한다
   env.pending[0].resolve(ok(suggestion));
   await tick();
   byName(env.root, "title").value = "B+ 트리 인덱스";
-  byName(env.root, "tags").value = "데이터베이스";
+  for (const tag of tagChips(env.root)) removeTag(env.root, tag);
+  addTag(env.root, "데이터베이스");
   byName(env.root, "body").value = "고친 본문";
   submitForm(env.root);
   assert.equal(env.pending[1].url, "/api/posts");
@@ -135,7 +136,7 @@ test("직접 입력은 요청·저장 없이 빈 제목·태그를 열고, 늦�
   env.pending[0].resolve(ok(suggestion));
   await tick();
   assert.equal(byName(env.root, "title").value, "직접 쓴 제목");
-  assert.equal(byName(env.root, "tags").value, "");
+  assert.deepEqual(tagChips(env.root), []);
   assert.deepEqual(urls(env), ["/api/editor/suggest"]);
   submitForm(env.root);
   assert.deepEqual(JSON.parse(env.pending[1].opts.body), { title: "직접 쓴 제목", body: "B+ 트리 본문", tags: [] });
@@ -202,7 +203,7 @@ test("지적이 없으면 새 글 결과는 빈 상태만 보이고 건수·적�
 });
 
 // 점검을 기다리는 동안 본문·첨부를 고칠 수 없다. 끝나면(성공·실패·직접 입력 전환) 다시 편집할 수 있다.
-const lockState = (root) => [byName(root, "title").readOnly, byName(root, "body").readOnly, byName(root, "tags").readOnly,
+const lockState = (root) => [byName(root, "title").readOnly, byName(root, "body").readOnly, tagField(root).readOnly,
   all(root, n => n.id === "p-image")[0].disabled].map(Boolean);
 
 test("새 글 AI 점검을 기다리는 동안 입력·첨부를 막고 이유를 알리며, 응답 뒤 다시 편집할 수 있다", async () => {

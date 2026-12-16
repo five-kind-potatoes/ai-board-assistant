@@ -2,7 +2,7 @@
 // 실행: node --experimental-vm-modules --test tests/post_edit.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { all, byName, byClass, tick, ok, setup } = require("./helpers/fake-dom.cjs");
+const { all, byName, byClass, tick, ok, setup, tagChips, addTag, removeTag } = require("./helpers/fake-dom.cjs");
 
 const ID = "a".repeat(24);
 const post = (extra = {}) => ({
@@ -124,12 +124,15 @@ test("수정 화면은 기존 값(Markdown 원문 포함)을 채우고 PUT으로
   assert.equal(env.root.children[0].textContent, "글 수정");
   assert.equal(byName(env.root, "title").value, "원래 제목");
   assert.equal(byName(env.root, "author"), undefined, "작성자 입력 없음");
-  assert.equal(byName(env.root, "tags").value, "a, b");
+  assert.deepEqual(tagChips(env.root), ["a", "b"]);
   assert.equal(byName(env.root, "body").value, "# 원문 **Markdown**");
   assert.ok(all(env.root, (n) => n.type === "file").length === 1, "수정 화면에서도 이미지 첨부 가능");
 
   byName(env.root, "title").value = "새 제목";
-  byName(env.root, "tags").value = " c , ,d ";
+  removeTag(env.root, "a");
+  removeTag(env.root, "b");
+  addTag(env.root, " c ");
+  addTag(env.root, "d");
   const done = env.form.listeners.submit({ preventDefault() {} });
   assert.equal(env.submit.disabled, true, "저장 중 중복 제출 방지");
   assert.equal(env.pending[1].url, `/api/posts/${ID}`);
@@ -169,17 +172,20 @@ test("늦게 도착한 수정 화면 응답은 이후 화면을 덮어쓰지 않
   assert.equal(env.root.children[0].textContent, "글 작성");
 });
 
-test("태그 입력을 건드리지 않으면 쉼표가 든 기존 태그를 그대로 보낸다", async () => {
+// 수정 Task 8: 쉼표 문자열 입력 대신 칩. 쉼표가 든 태그 보존과 바꾼 태그 저장 계약을 칩으로 옮겼다(자세한 UI는 editor_tags.test.cjs).
+test("태그 칩을 건드리지 않으면 쉼표가 든 기존 태그를 그대로 보낸다", async () => {
   const env = await editPage(post({ tags: ["C,C++", "b"] }));
-  assert.equal(byName(env.root, "tags").value, "C,C++, b");
+  assert.deepEqual(tagChips(env.root), ["C,C++", "b"]);
   byName(env.root, "title").value = "제목만 수정";
   env.form.listeners.submit({ preventDefault() {} });
   assert.deepEqual(JSON.parse(env.pending[1].opts.body).tags, ["C,C++", "b"]);
 });
 
-test("태그 입력을 바꾸면 쉼표로 나눈 새 태그를 보낸다", async () => {
+test("태그 칩을 바꾸면 고른 칩 배열을 그대로 보낸다", async () => {
   const env = await editPage(post({ tags: ["C,C++"] }));
-  byName(env.root, "tags").value = "C, Go";
+  removeTag(env.root, "C,C++");
+  addTag(env.root, "C");
+  addTag(env.root, "Go");
   env.form.listeners.submit({ preventDefault() {} });
   assert.deepEqual(JSON.parse(env.pending[1].opts.body).tags, ["C", "Go"]);
 });
@@ -402,4 +408,27 @@ test("note를 수정한 뒤 다시 그린 상세에서도 note 도표를 그린�
   await done;
   assert.deepEqual(calls.map(([, src]) => src), ["flowchart LR\nE-->F"]);
   assert.equal(all(noteBox(env.root), (n) => n.tag === "img").length, 1);
+});
+
+// 수정 Task 6(2026-12-16): 글 상세에서 그 노트의 개념 상세(#/assistant/concepts/{id})로 가는 링크. 제목·태그 아래, 수정·삭제보다 앞(Tab 순서).
+test("상세 제목 구간에 개념 상세로 가는 링크가 있고 id는 URL 인코딩한다", async () => {
+  const { root } = await detail();
+  const copy = byClass(root, "post-heading-copy")[0];
+  const link = byClass(copy, "post-concept-link")[0];
+  assert.equal(link.tag, "a");
+  assert.equal(link.href, `#/assistant/concepts/${ID}`);
+  assert.equal(link.textContent, "개념 학습 열기 →");
+  assert.equal(copy.children.at(-1), link);
+  const odd = "a?b#c d";
+  const env = await setup(`#/posts/${encodeURIComponent(odd)}`);
+  assert.equal(env.pending[0].url, `/api/posts/${encodeURIComponent(odd)}`);
+  env.pending[0].resolve(ok(post({ id: odd })));
+  await tick(); await tick();
+  assert.equal(byClass(env.root, "post-concept-link")[0].href, `#/assistant/concepts/${encodeURIComponent(odd)}`);
+});
+
+test("개념 상세 링크는 모바일에서도 44px 누름 높이이고 포커스 윤곽(전역 규칙)을 지우지 않는다", () => {
+  const css = require("node:fs").readFileSync("board/static/style.css", "utf8");
+  assert.match(css, /\.post-concept-link\s*\{[^}]*display:\s*inline-flex[^}]*min-height:\s*44px/);
+  assert.doesNotMatch(css, /\.post-concept-link[^{]*:focus[^{]*\{[^}]*outline:\s*none/);
 });

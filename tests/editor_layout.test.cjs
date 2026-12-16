@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { setup, byName, byClass, all, ok, tick } = require("./helpers/fake-dom.cjs");
+const { setup, byName, byClass, all, ok, tick, tagChips, tagField } = require("./helpers/fake-dom.cjs");
 
 const POST = "a".repeat(24);
 const button = (root, label) => all(root, n => n.tag === "button" && n.textContent === label)[0];
@@ -25,7 +25,9 @@ test("작성·수정 폼은 왼쪽 본문·첨부와 오른쪽 제목·태그·�
     assert.ok(main && side);
     for (const name of ["body"]) assert.ok(within(byName(env.root, name), "editor-main"));
     assert.ok(within(all(env.root, n => n.id === "p-image")[0], "editor-main"));
-    for (const name of ["title", "tags"]) assert.ok(within(byName(env.root, name), "editor-side"));
+    assert.ok(within(byName(env.root, "title"), "editor-side"));
+    assert.ok(within(tagField(env.root), "editor-side"));
+    assert.ok(within(byClass(env.root, "editor-tag-chips")[0], "editor-side"));
     assert.ok(within(byClass(env.root, "editor-suggestions")[0], "editor-review-box"));
     assert.ok(within(byClass(env.root, "editor-review-box")[0], "editor-side"));
     assert.ok(within(all(env.root, n => n.tag === "button" && n.type === "submit")[0], "editor-footer"));
@@ -72,7 +74,7 @@ test("새 글 점검 뒤 같은 제목·태그 입력이 오른쪽 위 제자리
 test("수정 화면은 기존 제목·태그를 바로 보이고 제안 영역만 비워 두며, 제안 뒤에도 문서를 스크롤하지 않는다", async () => {
   const env = await edit();
   assert.equal(byName(env.root, "title").value, "원제");
-  assert.equal(byName(env.root, "tags").value, "C,C++");
+  assert.deepEqual(tagChips(env.root), ["C,C++"]);
   assert.equal(byClass(env.root, "editor-meta-placeholder").length, 0);
   assert.match(byClass(env.root, "editor-review-empty")[0].textContent, /AI 제안 받기/);
   assert.ok(within(button(env.root, "AI 제안 받기"), "editor-footer"));
@@ -97,7 +99,8 @@ test("제목·태그는 레이블과 입력칸이 같은 행이고, 새 글 자�
   const cells = (node) => node.children.map(r => r.children[1].children.map(c => c.className.split(" ")[0] || c.tag));
   assert.deepEqual(rowsOf(fields), [["editor-meta-row", ["editor-meta-label", "editor-meta-control"]], ["editor-meta-row", ["editor-meta-label", "editor-meta-control"]]]);
   assert.deepEqual(rowsOf(placeholder), rowsOf(fields));
-  assert.deepEqual(cells(fields), [["input"], ["input", "editor-field-note"]]);
+  // 수정 Task 8: 태그 칸은 새 태그 입력+추가 줄, 보조 안내, 고른 칩, 기존 태그 드롭다운 순이다.
+  assert.deepEqual(cells(fields), [["input"], ["editor-tag-add", "editor-field-note", "editor-tag-chips", "editor-tag-existing"]]);
   assert.deepEqual(cells(placeholder), [["editor-skeleton-field"], ["editor-skeleton-field", "editor-field-note"]]);
   assert.deepEqual(fields.children.map(r => r.children[0].children[0].textContent), ["제목", "태그"]);
   assert.deepEqual(placeholder.children.map(r => r.children[0].children[0].textContent), ["제목", "태그"]);
@@ -114,17 +117,18 @@ test("제목·태그는 레이블과 입력칸이 같은 행이고, 새 글 자�
 
 test("태그 보조 안내는 태그 입력칸 바로 아래에 늘 보이고 aria-describedby로 연결되며, 점검 전 자리표시 아래에도 같은 안내가 있다", async () => {
   for (const env of [await setup("#/new"), await edit()]) {
-    const input = byName(env.root, "tags");
+    const input = tagField(env.root), row = input.parentElement; // 새 태그 입력+추가 버튼 줄
     const note = all(env.root, n => n.id === "p-tags-hint")[0];
     assert.ok(note && !note.hidden);
-    assert.match(note.textContent, /^최대 3개, 쉼표로 구분/);
-    assert.equal(note.parentElement, input.parentElement);
-    assert.equal(note.parentElement.children.indexOf(note), note.parentElement.children.indexOf(input) + 1);
+    assert.match(note.textContent, /^최대 3개, 30자 이하/);
+    assert.equal(row.className, "editor-tag-add");
+    assert.equal(note.parentElement, row.parentElement);
+    assert.equal(note.parentElement.children.indexOf(note), note.parentElement.children.indexOf(row) + 1);
     assert.equal(input.getAttribute("aria-describedby"), "p-tags-hint");
     assert.equal(byClass(all(env.root, n => n.tag === "label" && n.htmlFor === "p-tags")[0], "field-hint").length, 0);
   }
   const placeholder = byClass((await setup("#/new")).root, "editor-meta-placeholder")[0];
-  assert.match(byClass(placeholder, "editor-field-note")[0].textContent, /최대 3개, 쉼표로 구분/);
+  assert.match(byClass(placeholder, "editor-field-note")[0].textContent, /최대 3개, 30자 이하/);
 });
 
 test("하단 상태·경고·오류 문구와 제안 상자 빈 상태 안내는 어절 단위로 줄을 바꾼다", () => {

@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { app, el, setLoading } from "./dom.js";
 import { scoreColor, svgEl, validLinks } from "./graph.js";
-import { fitScale, layoutGraph, placeLabels } from "./graph_layout.js";
+import { FIT_MAX, LABEL_SIDES, NODE_BOX, centerId, fitScale, importanceSize, labelBox, layoutGraph, linkCounts, placeLabels } from "./graph_layout.js";
 import { renderMath } from "./math.js";
 import { markdownBlock } from "./posts.js";
 import { isCurrent } from "./view.js";
@@ -21,7 +21,8 @@ const tempMark = (score) => {
   return node;
 };
 const average = (notes) => notes.reduce((sum, n) => sum + n.score, 0) / notes.length; // 정밀 값 평균, 표시는 scoreText
-const DOT_SIZES = [15, 12, 9, 8, 7]; // 2026-12-16: 홈 8px 기준으로 절반(이전 30/24/18/16/14), 순위 강조 비율은 유지
+// 점 지름 = 중요도(노트: 범주 안 유효 연결 수, 태그: 노트 수). 이전 순위 크기 15/12/9/8/7px의 범위를 그대로 쓴다.
+const GUIDE_DOT = { min: 7, max: 15, step: 2 };
 // 가이드 그래프 노드 레이블 상자(px): 폭은 JS가 캡션에 직접 넣고, 높이는 두 줄(말줄임), 점과의 간격 6px.
 const LABEL = { height: 36, gap: 6 };
 const ORDER_BOX = { width: 100, height: 30 }; // 왼쪽 아래 '점수 낮은 순' 표시 자리: 레이블이 덮지 않게 비운다
@@ -104,18 +105,7 @@ export function tagCategories(notes) {
   return { categories: list, links };
 }
 
-const GRID_ROW = 66; // 칸 배치 한 줄 높이: 가장 큰 점 15px + 위 여백 8px + 간격 6px + 레이블 두 줄 36px
-// 노트 그래프 칸 배치(2026-12-16 사용자 요청): 균일 격자로 보이지 않게 칸마다 노드별 결정적 오프셋을 준다.
-// 줄 높이에 세로 여유 14px을 더하고, 오프셋은 칸 폭·줄 높이의 비율. 겹치면 진폭을 줄이고 끝내 0(기존 격자)으로 돌아간다.
-const NOTE_GRID_ROW = GRID_ROW + 14;
-const JITTER = { x: 0.16, y: 0.16 };
-const JITTER_STEPS = [1, 0.75, 0.5, 0.25, 0];
-// 노드 id로 정한 −1..1 값(FNV-1a): 같은 노트는 다시 그리거나 크기가 바뀌어도 같은 방향으로 어긋난다(난수 없음).
-function stableUnit(text) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return ((h >>> 0) / 0xffffffff) * 2 - 1;
-}
+const GRID_ROW = 66; // 태그 그래프 칸 배치 한 줄 높이: 가장 큰 점 15px + 위 여백 8px + 간격 6px + 레이블 두 줄 36px
 const hitBox = ({ x, y, r }) => ({ left: x - 1.25 * r, top: y - 1.25 * r, right: x + 1.25 * r, bottom: y + 1.25 * r });
 const boxesOverlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
@@ -132,29 +122,29 @@ function guideGraph(notes, linkData, token, onScope = () => {}) {
   const svg = svgEl("svg", { class: "graph-links", "aria-hidden": "true", focusable: "false" });
   const canvas = el("div", { className: "guide-map-canvas" }, svg, map,
     el("span", { className: "guide-map-order", textContent: "점수 낮은 순" }));
-  let items = [], lineEls = [], positions = new Map(), current = null, gridMode = false;
+  let items = [], lineEls = [], positions = new Map(), current = null, gridMode = false, centerKey = null;
 
   const caption = (text, score) => el("span", { className: "guide-node-caption" }, el("span", { className: "label", textContent: text }),
     el("span", { className: "guide-node-score", textContent: scoreText(score) }));
-  const sized = (node, index, score) => {
-    const size = DOT_SIZES[Math.min(index, DOT_SIZES.length - 1)]; // 학습 우선순위 강조(점 크기는 점수 값을 나타내지 않는다)
+  const sized = (node, weight, score) => {
+    const size = importanceSize(weight, GUIDE_DOT); // 학습 점수·우선순위는 크기가 아니라 온도 색으로만 보인다
     node.style.setProperty("--guide-dot-size", `${size}px`);
     node.style.setProperty("--guide-temp", scoreColor(score)); // 행성 온도 = 학습 점수(태그는 평균)
     return size;
   };
-  const tagNode = (c, index) => {
+  const tagNode = (c, weight) => {
     const node = el("button", { type: "button", className: "node guide-map-node guide-tag-node", title: c.label },
       el("span", { className: "dot", "aria-hidden": "true" }), caption(c.label, c.score));
     node.setAttribute("aria-label", `${c.aria}, 노트 ${c.members.length}개, 평균 학습 점수 ${scoreText(c.score)}`);
     node.addEventListener("click", () => show(c));
-    return { id: c.id, size: sized(node, index, c.score), link: node };
+    return { id: c.id, size: sized(node, weight, c.score), link: node };
   };
-  const noteNode = (note, index) => {
+  const noteNode = (note, weight) => {
     const node = el("a", { className: `node guide-map-node status-${note.status}${note.updated_after_check ? " is-edited" : ""}`,
       href: conceptHref(note.id), title: note.title }, el("span", { className: "dot", "aria-hidden": "true" }), caption(note.title, note.score));
     // 상태 글자는 캡션에 쓰지 않는다: 읽기 이름(aria-label)으로 전한다.
     node.setAttribute("aria-label", `${note.title}, ${STATUS[note.status]}${note.updated_after_check ? `, ${EDITED}` : ""}, 학습 점수 ${scoreText(note.score)}`);
-    return { id: note.id, size: sized(node, index, note.score), link: node };
+    return { id: note.id, size: sized(node, weight, note.score), link: node };
   };
 
   // category: null이면 태그 범주 그래프, 아니면 그 범주(또는 이전 서버의 전체 노트)의 노트 그래프.
@@ -167,16 +157,22 @@ function guideGraph(notes, linkData, token, onScope = () => {}) {
     if (category) {
       links = (linkData?.links ?? []).filter((l) => visible.has(l.source) && visible.has(l.target));
       minScore = linkData?.min_score ?? 0;
-      items = members.map(noteNode);
     } else {
       links = tagLinks.map((l) => ({ ...l, score: 1 }));
       minScore = 0;
-      items = categories.map(tagNode);
     }
     // 가이드는 연결 기준값보다 낮은 바닥(0.6)으로 당기는 힘을 정한다: 점수 순 거리는 그대로 두되 차이를 줄여
     // 서로 연결된 세 노트가 일직선이 아니라 삼각형으로 읽히게 한다(홈은 기준값 그대로).
     // 범주 안 노트 연결의 거리 계산은 기존 가이드 그래프 값을 유지한다. 노트가 많아지면 재평가한다.
-    ({ positions } = layoutGraph(items.map((i) => i.id), links, category ? Math.min(minScore || 1, 0.6) : minScore));
+    // 중요도가 가장 큰 노드를 영역 가운데(원점)에 둔다: 노트는 범주 안 유효한 연결 수, 태그는 태그 선 수가 아니라
+    // 그 태그를 가진 실제 노트 수. 동점은 id 오름차순. 회전은 원점 기준이라 가운데가 유지되고, 칸 배치도 가운데 자리를 따로 둔다(arrange).
+    const ids = (category ? members : categories).map((n) => n.id);
+    const degree = linkCounts(ids, links), size = new Map(categories.map((c) => [c.id, c.members.length]));
+    const weight = category ? (id) => degree.get(id) : (id) => size.get(id); // 중심·점 크기가 같은 중요도를 쓴다
+    items = category ? members.map((n) => noteNode(n, weight(n.id))) : categories.map((c) => tagNode(c, weight(c.id)));
+    const center = centerKey = centerId(ids, weight);
+    // 노트 그래프는 중심 둘레 방향이 반원에 쏠리지 않게 퍼뜨린다(spread). 태그 그래프는 이름이 늘 보여 기존 배치·레이블 검사를 그대로 쓴다.
+    ({ positions } = layoutGraph(ids, links, category ? Math.min(minScore || 1, 0.6) : minScore, center, { spread: Boolean(category) }));
     lineEls = links.map(({ source, target, score }) => {
       const strength = category ? Math.max(0, Math.min(1, (score - minScore) / Math.max(0.001, 1 - minScore))) : 0.5;
       // 가이드는 발광하는 큰 점 사이의 짧은 선이라 홈(0.30~0.60)보다 진하게 둔다.
@@ -202,8 +198,78 @@ function guideGraph(notes, linkData, token, onScope = () => {}) {
   }
   back.addEventListener("click", () => show(null));
 
-  // 배율을 바꿔 가며 모든 레이블이 서로·점과 겹치지 않는 배치를 찾고, 없으면 칸 배치로 바꾼다.
+  // 노트 그래프(2026-12-16 배치 개편): 힘 배치를 회전 없이 한 배율로 그린다. 제목은 첫 노드만 늘 보이고 나머지는 호버·포커스 때
+  // 다른 요소 위에 어두운 바탕으로 뜨므로, 숨은 레이블은 장애물로 보지 않는다.
+  // 맞춤 배율에서 누름 영역(지름 = 점 지름 × 2)이 겹치거나 첫 제목이 다른 점을 가리면, 가로 폭은 두고 그래프 높이를 늘려 배율을 키운다.
+  // 폭이 모자라 첫 제목 자리를 끝내 못 찾으면 누름 영역 기준의 가장 작은 높이를 쓰고 첫 제목은 뒤에 그려지는 점들 아래에 둔다(점·클릭 유지).
+  // 폭이 모자라 누름 영역 자체를 뗄 수 없으면 아래 국소 조정 폴백을 쓴다.
+  function arrangeNotes(rect, label) {
+    const { width: bw, height: bh, dotY } = NODE_BOX;
+    const pts = items.map(({ id, size }) => ({ ...positions.get(id), hit: size }));
+    let need = 0;
+    pts.forEach((p, i) => pts.forEach((q, j) => {
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (j > i) need = Math.max(need, d ? (p.hit + q.hit) / d : Infinity);
+    }));
+    const widthScale = Math.min(FIT_MAX, ...pts.map((p) => (p.x ? (rect.width / 2 - bw / 2) / Math.abs(p.x) : Infinity)));
+    const heightFor = (target) => Math.max(rect.height, Math.ceil(2 * Math.max(...pts.map((p) => (p.y < 0 ? dotY - target * p.y : bh - dotY + target * p.y)))));
+    // rel: 중심(영역 가운데) 기준 화면 좌표. 레이블 자리: 영역 안이고 다른 점(호버 확대)을 가리지 않는 첫 쪽. 늘 보이는 첫 제목은 순서 표시도 피한다.
+    const place = (rel, height) => {
+      const points = rel.map(({ x, y }, i) => ({ x: rect.width / 2 + x, y: height / 2 + y, r: items[i].size / 2 }));
+      const corner = { left: 0, top: height - ORDER_BOX.height, right: ORDER_BOX.width, bottom: height };
+      const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= rect.width && b.bottom <= height;
+      let firstClear = true;
+      const placed = points.map((p, i) => {
+        const box = (side) => labelBox(p, p.r, side, label);
+        const clear = (b) => points.every((q, j) => j === i || !boxesOverlap(b, hitBox(q))) && (i > 0 || !boxesOverlap(b, corner));
+        const side = LABEL_SIDES.find((s) => inside(box(s)) && clear(box(s)));
+        if (!side && i === 0) firstClear = false;
+        return { side: side ?? LABEL_SIDES.find((s) => inside(box(s))) ?? "below" };
+      });
+      return { points, placed, firstClear, height };
+    };
+    const scaled = (scale) => items.map(({ id }) => ({ x: scale * positions.get(id).x, y: scale * positions.get(id).y }));
+    const layoutAt = (height) => place(scaled(fitScale(positions, rect.width, height)), height);
+    let chosen;
+    if (need > widthScale) {
+      // 폭이 모자라 어떤 높이로도 한 배율로는 누름 영역을 뗄 수 없다: 폭이 허용하는 가장 큰 배율로 그린 뒤 겹친 쌍만 서로 밀어 떼고
+      // (중심 고정, 가로는 레이블이 들어가는 범위 안), 늘어난 세로만큼 높이를 키운다. 칸 배치로 바꾸지 않아 겹치지 않은 노드는 그대로다.
+      const rel = scaled(widthScale), ci = items.findIndex((entry) => entry.id === centerKey), xMax = rect.width / 2 - bw / 2;
+      for (let pass = 0; pass < 500; pass++) {
+        let moved = false;
+        for (let i = 0; i < rel.length; i++) {
+          for (let j = i + 1; j < rel.length; j++) {
+            const dx = rel[j].x - rel[i].x, dy = rel[j].y - rel[i].y, d = Math.hypot(dx, dy), gap = items[i].size + items[j].size - d;
+            if (gap <= 0) continue;
+            moved = true;
+            // 처음엔 서로 잇는 방향으로, 가로 끝에 막혀 맴돌면(100회 뒤) 세로로만 민다(높이는 늘릴 수 있다).
+            const [ux, uy] = pass < 100 && d > 1e-9 ? [dx / d, dy / d] : [0, dy > 0 || (dy === 0 && j > i) ? 1 : -1];
+            const share = i === ci ? 0 : j === ci ? 1 : 0.5, push = gap + 0.01; // share: i가 움직이는 몫
+            rel[i].x -= ux * push * share; rel[i].y -= uy * push * share;
+            rel[j].x += ux * push * (1 - share); rel[j].y += uy * push * (1 - share);
+            for (const k of [i, j]) rel[k].x = Math.max(-xMax, Math.min(xMax, rel[k].x));
+          }
+        }
+        if (!moved) break;
+      }
+      const height = Math.max(rect.height, Math.ceil(2 * Math.max(...rel.map((q) => (q.y < 0 ? dotY - q.y : bh - dotY + q.y)))));
+      chosen = place(rel, height);
+    } else {
+      const base = need;
+      chosen = layoutAt(heightFor(base));
+      for (let target = base; !chosen.firstClear && target < widthScale;) {
+        target = Math.min(widthScale, target * 1.15);
+        const tried = layoutAt(heightFor(target));
+        if (tried.firstClear) chosen = tried;
+      }
+    }
+    if (chosen.height > rect.height) canvas.style.minHeight = `${chosen.height}px`; // 크기가 바뀌면 ResizeObserver가 다시 그린다
+    return chosen;
+  }
+
+  // 태그 그래프: 이름이 모두 늘 보이므로 배율을 바꿔 가며 모든 레이블이 서로·점과 겹치지 않는 배치를 찾고, 없으면 칸 배치로 바꾼다.
   function arrange(rect, label) {
+    if (current) return arrangeNotes(rect, label);
     const area = { width: rect.width, height: rect.height };
     const order = [{ left: 0, top: rect.height - ORDER_BOX.height, right: ORDER_BOX.width, bottom: rect.height }];
     // 회전(15° 간격)과 배율 후보 중 레이블을 모두 놓을 수 있는 가장 큰 그림을 고른다. 회전·같은 배율은 거리·각도를
@@ -229,30 +295,37 @@ function guideGraph(notes, linkData, token, onScope = () => {}) {
     }
     gridMode = true;
     // 칸 배치: 한 줄에 레이블 폭만큼씩, 레이블은 점 아래. 줄 수가 영역에 들지 않으면 그래프 높이를 늘린다(노트를 빼지 않는다).
-    const notesView = current !== null; // 노트 그래프에서만 칸 안 오프셋(태그 범주 그래프 칸 배치는 그대로)
+    // 중요도 중심 노드는 칸 배치에서도 영역 정가운데에 두고, 그 점(호버 확대)·아래 레이블과 닿는 칸은 비워 나머지를 기존 순서로 채운다.
     const cols = Math.max(1, Math.floor((rect.width - 16) / (label.width + 12)));
-    const rows = Math.ceil(items.length / cols);
-    const need = rows * (notesView ? NOTE_GRID_ROW : GRID_ROW) + ORDER_BOX.height;
-    if (need > rect.height) canvas.style.minHeight = `${need}px`; // 크기가 바뀌면 ResizeObserver가 다시 그린다
-    const height = Math.max(rect.height, need);
-    const rowH = (height - ORDER_BOX.height) / rows, colW = rect.width / cols;
+    const colW = rect.width / cols, rowStep = GRID_ROW;
+    const ci = items.findIndex((entry) => entry.id === centerKey), centerR = items[ci].size / 2;
+    const below = centerR + label.gap + label.height; // 가운데 점 중심에서 아래 레이블 끝까지
+    // 칸 하나가 차지할 수 있는 세로 범위: 줄 위에서 8px + 가장 큰 점 지름 + 간격 + 레이블(오프셋 0 기준).
+    const cellDepth = 8 + GUIDE_DOT.max + label.gap + label.height;
+    let rows = Math.ceil(items.length / cols), height, rowH, cells;
+    for (;; rows++) {
+      // 가운데 레이블이 왼쪽 아래 순서 표시와 영역 끝을 넘지 않을 만큼은 높이를 둔다.
+      height = Math.max(rect.height, rows * rowStep + ORDER_BOX.height, 2 * (below + ORDER_BOX.height));
+      rowH = (height - ORDER_BOX.height) / rows;
+      const mid = { left: rect.width / 2 - label.width / 2, right: rect.width / 2 + label.width / 2,
+        top: height / 2 - 1.25 * centerR, bottom: height / 2 + below };
+      cells = [];
+      for (let c = 0; c < rows * cols; c++) {
+        const x = colW * (c % cols + 0.5), top = rowH * Math.floor(c / cols);
+        if (!boxesOverlap(mid, { left: x - label.width / 2, right: x + label.width / 2, top, bottom: top + cellDepth })) cells.push(c);
+      }
+      if (cells.length >= items.length - 1) break;
+    }
+    if (height > rect.height) canvas.style.minHeight = `${height}px`; // 크기가 바뀌면 ResizeObserver가 다시 그린다
     const gridArea = { width: rect.width, height };
     const corner = [{ ...order[0], top: height - ORDER_BOX.height, bottom: height }];
-    const grid = (amp) => items.map(({ id, size }, i) => {
-      const r = size / 2, margin = 1.25 * r;
-      const x = colW * (i % cols + 0.5) + amp * JITTER.x * colW * stableUnit(`${id}:x`);
-      const y = rowH * Math.floor(i / cols) + r + 8 + amp * JITTER.y * rowH * (stableUnit(`${id}:y`) + 1) / 2;
-      return { x: Math.max(margin, Math.min(rect.width - margin, x)), y: Math.max(margin, Math.min(height - margin, y)), r };
+    const points = items.map(({ size }, i) => {
+      const r = size / 2;
+      if (i === ci) return { x: rect.width / 2, y: height / 2, r };
+      const cell = cells[i < ci ? i : i - 1]; // 가운데 노드를 뺀 기존 순서
+      return { x: colW * (cell % cols + 0.5), y: rowH * Math.floor(cell / cols) + r + 8, r };
     });
-    // 점끼리(호버 확대 포함) 겹치지 않고 모든 레이블을 놓을 수 있는 가장 큰 진폭을 쓴다.
-    for (const amp of notesView ? JITTER_STEPS : [0]) {
-      const points = grid(amp);
-      if (points.some((p, i) => points.some((q, j) => j > i && boxesOverlap(hitBox(p), hitBox(q))))) continue;
-      const placed = placeLabels(points, label, gridArea, corner);
-      if (placed) return { points, placed };
-    }
-    const points = grid(0);
-    return { points, placed: points.map(() => ({ side: "below" })) };
+    return { points, placed: placeLabels(points, label, gridArea, corner) ?? points.map(() => ({ side: "below" })) };
   }
   function draw() {
     const rect = canvas.getBoundingClientRect();

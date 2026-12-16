@@ -174,6 +174,11 @@ main[data-view="detail"] .notice p { margin: 6px 0 0; color: var(--muted); }
 .posts .post-row { display: block; padding: 22px 18px; border-radius: var(--radius-md); color: var(--text); text-decoration: none; transition: background-color .25s ease; }
 .posts .post-row:hover, .posts .post-row:focus-visible { background: var(--surface-row-hover); }
 .post-title { display: block; font: 500 14px/1.5 var(--font-ui); }
+/* 목록 태그 탭: 줄바꿈되는 pill 버튼 줄, 선택은 aria-pressed. 포커스 윤곽은 전역 :focus-visible 규칙 그대로 */
+.post-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.post-tab { min-height: 36px; margin: 0; padding: 0 14px; border: 1px solid var(--border); border-radius: 500px; background: transparent; color: var(--muted); font: 400 12px/1.5 var(--font-ui); }
+.post-tab:hover { color: var(--text); }
+.post-tab[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 .post-row-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 10px; color: var(--muted); font: 400 12px/1.5 var(--font-ui); }
 .post-row-meta time { white-space: nowrap; }
 .meta { color: var(--muted); font: 400 12px/1.5 var(--font-ui); }
@@ -264,6 +269,19 @@ main[data-view="new"] .editor-form, main[data-view="edit"] .editor-form { displa
 .editor-meta-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: start; gap: 0 var(--spacing-12); } /* 레이블 칸은 두 글자(약 21px)+여유: 고정값이라 두 행 입력칸 시작이 같다 */
 .editor-form .editor-meta-label { display: flex; align-items: center; min-height: 2.75rem; margin: 0; color: var(--muted); font: 500 12px/1.5 var(--font-ui); letter-spacing: .02em; } /* 입력칸 높이에 맞춰 가운데 정렬(아래 안내와 무관) */
 .editor-meta-control { min-width: 0; }
+/* 태그(수정 Task 8): 새 태그 입력+추가 버튼 한 줄, 그 아래 고른 태그 칩(줄바꿈)과 기존 태그 드롭다운. 좁은 오른쪽 열에서도 줄바꿈한다. */
+.editor-tag-add { display: flex; gap: var(--spacing-6); align-items: center; }
+.editor-tag-add input { flex: 1 1 auto; min-width: 0; }
+.editor-tag-add-button { flex: none; white-space: nowrap; }
+.editor-tag-add-button, .editor-tag-remove { margin: 0; padding: 4px 12px; border: 1px solid var(--border); background: transparent; color: var(--text); font: 500 12px/1.5 var(--font-ui); }
+.editor-tag-chips { display: flex; flex-wrap: wrap; gap: var(--spacing-6); margin: var(--spacing-6) 0 0; padding: 0; list-style: none; }
+.editor-tag-chips:empty { display: none; }
+.editor-tag-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 0 2px 0 12px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted); font: 400 12px/1.8 var(--font-ui); }
+.editor-tag-text { min-width: 0; overflow-wrap: anywhere; }
+.editor-tag-remove { min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; border-radius: 50%; }
+.editor-tag-existing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-6); margin-top: var(--spacing-6); color: var(--subtle); font: 400 11px/1.4 var(--font-ui); }
+.editor-tag-existing label { margin: 0; color: inherit; font: inherit; }
+.editor-tag-select { min-width: 0; max-width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--input-bg); color: var(--text); font: 400 12px/1.5 var(--font-ui); }
 .editor-field-note { margin: var(--spacing-4) 0 0; color: var(--subtle); font: 400 11px/1.4 var(--font-ui); } /* 입력칸 아래 보조 안내: 항상 보임 */
 .editor-skeleton-field { display: flex; align-items: center; margin: 0; padding: 0 10px; border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--subtle); font: 400 12px/1.5 var(--font-ui); }
 .editor-form .editor-meta-row input, .editor-meta-row .editor-skeleton-field { height: 2.75rem; }
@@ -311,6 +329,8 @@ header nav a:focus-visible { outline: none; }
 .upload-status { min-height: 1.5em; margin: 6px 0 0; color: var(--muted); font: 400 12px/1.5 var(--font-ui); }
 .post-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 18px; margin-bottom: 28px; }
 .post-heading-copy { min-width: 0; }
+.post-concept-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font: 500 12px/1.5 var(--font-ui); text-decoration: none; } /* 개념 상세로: 행동 레이블은 --accent, 터치 높이 44px */
+.post-concept-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .post-heading h1 { margin-bottom: 12px; }
 .post-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin: 0; }
 .post-actions a, .post-actions button { display: inline-block; margin: 0; padding: 2px 0; border: 0; border-radius: 0; background: transparent; font: 500 12px/1.5 var(--font-ui); text-decoration: none; white-space: nowrap; }
@@ -643,11 +663,11 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .graph-canvas .node { pointer-events: auto; }
 .graph-canvas .node:focus-visible { outline: none; } /* 홈 노드 포커스는 네모 윤곽 대신 호버와 같은 점 확대·글로우·레이블 강조로 보인다 */
 .graph-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.graph-links line { stroke: var(--graph-link); stroke-width: 1; stroke-linecap: round; }
-.guide-map-canvas .graph-links line { stroke-width: 1.5; } /* 가이드: 발광 점 사이 짧은 선도 연결로 읽히게 */
+.graph-links line { stroke: var(--graph-link); stroke-width: 0.5; stroke-linecap: round; } /* 홈·개념 상세(non-scaling-stroke) 공통 */
+.guide-map-canvas .graph-links line { stroke-width: 0.75; } /* 가이드: 발광 점 사이 짧은 선도 연결로 읽히게 홈보다 조금 굵게 */
 .graph-area { position: absolute; inset: 0; list-style: none; margin: 0; padding: 0; }
 .graph-area li { position: absolute; transform: translate(-50%, -8px); } /* 점(16px) 중심이 배치 좌표에 온다 */
-.graph-canvas .graph-area li { transform: translate(-50%, -4px); } /* 홈: 점(8px) 중심이 배치 좌표(=연결선 끝)에 온다 */
+.graph-canvas .graph-area li { transform: translate(-50%, calc(var(--graph-dot-size, 8px) / -2)); } /* 홈: 점(중요도 크기, 기본 8px) 중심이 배치 좌표(=연결선 끝)에 온다 */
 .node { --node-position: 50%; --node-accent: color-mix(in srgb, var(--color-node-left), var(--color-node-right) var(--node-position)); --node-accent-soft: color-mix(in srgb, var(--node-accent) 42%, transparent); display: flex; flex-direction: column; align-items: center; width: 6.5rem; color: var(--graph-label); text-decoration: none; font: 400 10px/1.5 var(--font-ui); text-align: center; border-radius: 5px; }
 .node .dot { width: 16px; height: 16px; border: 1px solid var(--graph-dot); border-radius: 50%; background: transparent; box-shadow: none; transition: border-color .3s ease, transform .3s ease, box-shadow .3s ease, background .3s ease; }
 .node .label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 6px; overflow-wrap: anywhere; transition: color .3s ease, text-shadow .3s ease; }
@@ -658,7 +678,7 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .graph-canvas .node .label, .guide-focus-map .node .label, .guide-focus-map .guide-node-score, .concept-graph-label { box-sizing: border-box; width: fit-content; max-width: 100%; padding: 0 4px; border-radius: 50%; background: var(--surface-translucent-overlay); box-shadow: 0 0 10px 4px var(--surface-translucent-overlay); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 /* 홈(2026-12-16 사용자 요청): 점은 8px로 작게, 제목은 기본 숨김이고 그 노드 호버·키보드 포커스 때만 보인다.
    visibility라 링크 상자(클릭·터치 영역)와 배치는 그대로이고, 읽기 이름은 링크의 aria-label이 맡는다. 가이드·개념 상세는 그대로. */
-.graph-canvas .node .dot { width: 8px; height: 8px; }
+.graph-canvas .node .dot { width: var(--graph-dot-size, 8px); height: var(--graph-dot-size, 8px); }
 .graph-canvas .node .label { visibility: hidden; }
 .graph-canvas .node:hover .label, .graph-canvas .node:focus-visible .label { visibility: visible; }
 /* 행성 온도: 점 색 = 그 노트 학습 점수의 온도(--guide-temp, JS가 넣음). 상태별 점 모양·색은 쓰지 않는다. */

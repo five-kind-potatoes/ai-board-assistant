@@ -72,15 +72,16 @@ test('범주 노트 50개는 상위 N개로 자르지 않고 모두 홈 그래�
   assert.match(byClass(env.root, 'guide-next')[0].className, /is-compact/);
 });
 
-test('노트 연결은 범주 안 노드 사이에서만 그리며 첫 노드가 가장 크게 강조된다', async () => {
+test('노트 연결은 범주 안 노드 사이에서만 그리며 점 크기는 순위가 아니라 범주 안 연결 수를 따른다', async () => {
   const env = await setup('#/assistant');
   await render(env, { notes }, ok({ min_score: 0.8,
     links: [{ source: notes[0].id, target: notes[1].id, score: 0.9 },
       { source: notes[0].id, target: 'z'.repeat(24), score: 0.95 }] }));
   const map = byClass(env.root, 'guide-map-canvas')[0];
   assert.equal(all(map, (n) => n.tag === 'line').length, 1);
-  // 2026-12-16: 점 크기를 절반으로(홈 8px과 같은 기본 크기, 순위 강조 비율은 유지). 30/24/18/16/14 → 15/12/9/8/7
-  assert.deepEqual(byClass(map, 'guide-map-node').map((n) => n.style.vars['--guide-dot-size']), ['15px', '12px', '9px']);
+  // 수정 Task 3(2026-12-16): 이전 순위 크기(15/12/9/8/7px) 대신 중요도. 연결된 두 노트는 같고, 연결 없는 노트(범주 밖 연결만)는 최소 7px.
+  const [first, second, third] = byClass(map, 'guide-map-node').map((n) => parseFloat(n.style.vars['--guide-dot-size']));
+  assert.ok(first === second && second > third && third === 7, `${first} ${second} ${third}`);
 });
 
 test('추천 점이 작아져도 클릭·터치 영역은 이전 크기(점 지름의 두 배, 가운데 정렬)를 유지한다', () => {
@@ -141,15 +142,17 @@ test('그래프 노드 캡션 제목 줄에는 제목만 있고 상태 글자는
 
 const LABEL = { width: 112, height: 36, gap: 6 };
 const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+// 그래프 배치 개편(2026-12-16) 뒤 노트 그래프 레이블 규칙: 모든 레이블은 영역 안. 늘 보이는 첫 제목만 다른 점(호버 확대)을
+// 가리지 않으면 되고, 호버·포커스 때만 뜨는 나머지 레이블은 그때 다른 요소 위에 어두운 바탕으로 떠서 서로·점과의 겹침을 검사하지 않는다.
+// (이전 계약: 숨은 레이블까지 전부 서로·점과 비중첩 — 이 때문에 회전·축소 후보와 칸 배치로 그래프가 작아지거나 관계가 사라졌다.)
 function assertClear(points, placed, area, labelBox, label = LABEL) {
   const boxes = placed.map((p, i) => labelBox(points[i], points[i].r, p.side, label));
   boxes.forEach((box, i) => {
     assert.ok(box.left >= 0 && box.top >= 0 && box.right <= area.width && box.bottom <= area.height, `레이블 ${i} 영역 밖`);
-    boxes.forEach((other, j) => { if (j > i) assert.ok(!overlaps(box, other), `레이블 ${i}·${j} 겹침`); });
-    points.forEach((p, j) => {
-      const r = p.r * 1.25; // 호버·포커스에서 점이 1.25배 커진다
-      assert.ok(!overlaps(box, { left: p.x - r, top: p.y - r, right: p.x + r, bottom: p.y + r }), `레이블 ${i}이 점 ${j}을 가림`);
-    });
+  });
+  points.forEach((p, j) => {
+    const r = p.r * 1.25; // 호버·포커스에서 점이 1.25배 커진다
+    if (j) assert.ok(!overlaps(boxes[0], { left: p.x - r, top: p.y - r, right: p.x + r, bottom: p.y + r }), `첫 제목이 점 ${j}을 가림`);
   });
 }
 
@@ -180,7 +183,7 @@ const tightLinks = ok({ min_score: 0.8, links: [[0, 1], [0, 2], [1, 2], [2, 3], 
   ({ source: longNotes[a].id, target: longNotes[b].id, score: 0.99 })) });
 
 for (const area of [{ width: 560, height: 270 }, { width: 470, height: 230 }, { width: 760, height: 270 }, { width: 358, height: 290 }, { width: 300, height: 290 }]) {
-  test(`그래프 레이블(호버로 드러나는 것 포함)은 ${area.width}×${area.height}에서 서로·다른 점과 겹치지 않고 영역 안에 있다`, async () => {
+  test(`그래프 레이블은 ${area.width}×${area.height}에서 모두 영역 안이고 늘 보이는 첫 제목은 다른 점을 가리지 않는다`, async () => {
     const { observers, ResizeObserver } = resizeObserver();
     const env = await setup('#/assistant', { ResizeObserver });
     await render(env, { notes: longNotes }, tightLinks);
@@ -217,20 +220,23 @@ test('실제 다섯 노트의 가이드 부분 그래프도 관련성 순서로 
   assert.equal(all(env.root, (n) => n.tag === 'line').length, 3);
 });
 
-test('가이드 연결선은 발광하는 점 사이에서도 보이게 홈보다 진하고 굵으며, 점수 높은 연결이 더 진하다', async () => {
+test('가이드 연결선은 홈보다 진하고 조금 굵으며(0.75px, 홈·개념 상세 0.5px), 점수 높은 연결이 더 진하다', async () => {
   const env = await setup('#/assistant');
   await render(env, { notes }, ok({ min_score: 0.77, links: [
     { source: notes[0].id, target: notes[1].id, score: 0.8682 }, { source: notes[1].id, target: notes[2].id, score: 0.7752 }] }));
   const [strong, weak] = all(byClass(env.root, 'guide-map-canvas')[0], (n) => n.tag === 'line').map((l) => Number(l.getAttribute('stroke-opacity')));
   assert.ok(weak >= 0.55 && strong > weak && strong <= 0.9, `${strong} ${weak}`);
   const css = require('node:fs').readFileSync('board/static/style.css', 'utf8');
-  assert.match(css, /\.guide-map-canvas \.graph-links line\s*\{[^}]*stroke-width:\s*1\.5/);
-  assert.match(css, /\n\.graph-links line\s*\{[^}]*stroke-width:\s*1;/); // 홈·개념 상세 공통 규칙은 그대로
+  // 수정 Task 4(2026-12-16): 선 굵기 절반 — 가이드 1.5→0.75px, 홈·개념 상세 공통 1→0.5px. 개념 상세는 non-scaling-stroke 유지.
+  assert.match(css, /\.guide-map-canvas \.graph-links line\s*\{[^}]*stroke-width:\s*0\.75;/);
+  assert.match(css, /\n\.graph-links line\s*\{[^}]*stroke-width:\s*0\.5;/);
+  assert.match(css, /\.concept-graph line\s*\{[^}]*vector-effect:\s*non-scaling-stroke/);
+  assert.doesNotMatch(css.replace(/header nav a svg\s*\{[^}]*\}/, ''), /\.(concept-graph|graph-canvas)[^{]*line\s*\{[^}]*stroke-width/); // 개념 상세·홈은 공통 0.5px를 상속
 });
 
 // 실제 가이드 순서(점수 낮은 순 MCP·RAG·LLM·TCP·B+트리)에서 세 연결이 점 밖으로 보이는 선 길이를 가져야 삼각형으로 읽힌다.
 for (const area of [{ width: 533, height: 270 }, { width: 358, height: 290 }]) {
-  test(`가이드 ${area.width}×${area.height}: RAG–MCP–LLM 세 연결선이 점 밖으로 24px 이상 보이고 레이블은 겹치지 않는다`, async () => {
+  test(`가이드 ${area.width}×${area.height}: RAG–MCP–LLM 세 연결선이 점 밖으로 24px 이상 보이고 첫 제목은 점을 가리지 않는다`, async () => {
     const ids = ['mcp', 'rag', 'llm', 'tcp', 'btree'];
     const list = ids.map((name, i) => ({ id: name.padEnd(24, 'x'), title: name, status: 'review', updated_after_check: false, score: 40 + i }));
     const links = [['mcp', 'llm', 0.8682], ['rag', 'llm', 0.8294], ['rag', 'mcp', 0.7752]]

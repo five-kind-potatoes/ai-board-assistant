@@ -2,11 +2,13 @@
 // 점 색은 학습 가이드와 같은 학습 점수 온도다(점수 숫자는 홈에 보이지 않는다).
 import { api } from "./api.js";
 import { app, el } from "./dom.js";
-import { fitScale, layoutGraph, pivotPoint, zoomBy } from "./graph_layout.js";
+import { centerId, fitScale, importanceSize, layoutGraph, linkCounts, pivotPoint, zoomBy } from "./graph_layout.js";
 import { isCurrent } from "./view.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const LINK_NOTE = "선: AI 추천 연결 (내용 유사도)";
+// 홈 점 지름: 연결 0개는 기존 8px, 호버 확대(1.25배)해도 배치 상자의 점 자리(16px) 안에 들게 12px까지.
+const HOME_DOT = { min: 8, max: 12, step: 1.5 };
 
 // 세 그래프(홈·가이드·개념 상세)가 함께 쓰는 SVG 요소 생성.
 export function svgEl(tag, attrs, ...children) {
@@ -57,7 +59,9 @@ export async function renderGraph(token) {
   const shown = new Set(posts.map((p) => p.id));
   const links = (linkData?.links ?? []).filter((l) => shown.has(l.source) && shown.has(l.target));
   const minScore = linkData?.min_score ?? 1;
-  const { positions } = layoutGraph(posts.map((p) => p.id), links, minScore);
+  // 표시된 노트 사이 유효한 연결이 가장 많은 노트를 원점(피봇)에 둔다. 동점·연결 없음은 id 오름차순 첫 노트.
+  const ids = posts.map((p) => p.id), degree = linkCounts(ids, links);
+  const { positions } = layoutGraph(ids, links, minScore, centerId(ids, (id) => degree.get(id)), { spread: true }); // 중심 둘레 방향이 반원에 쏠리지 않게
 
   // 목록 순서(=Tab 순서)는 그대로 두고 위치만 정한다. 점 중심이 (left, top)에 온다.
   const nodes = posts.map((p) => {
@@ -67,7 +71,10 @@ export async function renderGraph(token) {
       el("span", { className: "label", textContent: p.title }));
     if (typeof score === "number") link.style.setProperty("--guide-temp", scoreColor(score));
     link.setAttribute("aria-label", p.title); // 첫 노드 밖 제목은 호버·포커스 때만 보여(visibility) 읽기 이름을 따로 둔다
-    return { id: p.id, link, item: el("li", {}, link) };
+    const item = el("li", {}, link);
+    // 점 크기 = 중요도(표시된 노트 사이 유효 연결 수). li에 두어 점 중심 오프셋(CSS)도 같은 값을 쓴다.
+    item.style.setProperty("--graph-dot-size", `${importanceSize(degree.get(p.id), HOME_DOT)}px`);
+    return { id: p.id, link, item };
   });
   const list = el("ul", { className: "graph-area" }, ...nodes.map((n) => n.item));
   list.setAttribute("aria-label", `노트 ${posts.length}개`);
