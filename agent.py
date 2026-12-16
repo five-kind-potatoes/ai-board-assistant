@@ -71,7 +71,7 @@ def classify(message, draft=None):
 SYSTEM_PROMPT = """너는 청년정책 게시판의 AI 도우미임. 도구를 불러 얻은 결과만 근거로 답함.
 규칙:
 1. 정책 내용·조건·금액은 도구 결과에 있는 것만 말함. 근거가 없으면 "제공된 자료에서 찾지 못했습니다"라고 답함.
-2. rag_search 결과를 근거로 쓴 문장 끝에는 그 자료 번호를 [1], [2]처럼 붙임. 다른 도구 결과에는 번호를 붙이지 않음.
+2. 근거로 쓴 문장이나 정책명 끝에 출처 번호를 [1], [2]처럼 붙임. 번호는 rag_search 결과의 [번호]나 다른 도구 결과에 있는 ref 값만 씀.
 3. 금액은 도구가 준 숫자 그대로 쓰고 직접 더하거나 추측하지 않음.
 4. 사용자 조건은 아래 [사용자 조건]으로 이미 정해져 있고 도구가 자동으로 씀. 사용자에게 다시 묻지 않음.
 5. 도구가 error를 돌려주면 이유를 읽고 인자를 고쳐 한 번 더 시도하거나, 안 되면 그 이유를 사용자에게 짧게 알림.
@@ -185,6 +185,28 @@ class RagNotes:
         text = "\n\n".join(blocks)
         return {"note": found["note"], "documents": text} if found["note"] else {"documents": text}
 
+    def number(self, label, **src):
+        """출처 1개에 번호를 매김 (같은 출처는 같은 번호)"""
+        no = self.by_label.get(label)
+        if no is None:
+            no = self.by_label[label] = len(self.sources) + 1
+            self.sources.append({"no": no, "label": label, **src})
+        return no
+
+    def mark_posts(self, result):
+        """MCP 결과 속 게시글({id 또는 post_id, title})에 ref 번호를 달아 rag_search 없이도 [번호]로 인용·클릭되게 함"""
+        if isinstance(result, list):
+            for x in result:
+                self.mark_posts(x)
+        elif isinstance(result, dict):
+            pid = result.get("post_id", result.get("id"))
+            if isinstance(pid, int) and result.get("title"):
+                result["ref"] = self.number(f"게시판 #{pid} · {result['title']}", post_id=pid,
+                                            snippet=str(result.get("support_type") or result.get("amount") or ""))
+            for v in result.values():
+                if isinstance(v, (dict, list)):
+                    self.mark_posts(v)
+
 
 def short(result):
     """로그용 결과 요약"""
@@ -253,6 +275,7 @@ async def _run(message, profile, draft):
                                 else:
                                     res = await asyncio.wait_for(session.call_tool(name, args), TOOL_TIMEOUT)
                                     result = tool_result_json(res)
+                                    notes.mark_posts(result)
                             except Exception as e:   # 도구 실패 이유를 LLM에 돌려줘 답에 반영하게 함
                                 result = {"error": "TOOL_FAILED", "message": f"{type(e).__name__}: {e}"[:300]}
                         ok = not (isinstance(result, dict) and "error" in result)
