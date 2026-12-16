@@ -24,4 +24,4 @@
 | 중복 후보 글에 작성일이 없음 | `detect_duplicate` 결과에 날짜가 없음 | `service.run`이 DB에서 채움 |
 | 검증에서 막힌 답을 볼 수 없음 | 로그에 고정 문장만 남음 | 실행 로그에 `rejected_answer` 추가 |
 
-결과 원본: `real_run.json` (1차). 고친 뒤 2차 실행 결과로 README 10~13을 채웁니다.
+결과 원본: `real_run_1.json` (1차). 고친 뒤 2차 실행 결과로 README 10~13을 채웁니다.
