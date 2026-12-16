@@ -23,9 +23,9 @@ function fieldLabel(id, name, hint) {
 
 // 제목·태그 한 행: 레이블과 입력칸(점검 전에는 같은 레이블과 자리표시)을 나란히 둬 점검 전후 높이가 같다.
 // 입력칸 아래 보조 안내도 점검 전후 같은 자리에 둔다.
-// 태그(수정 Task 8): 쉼표 입력 대신 칩·기존 태그 드롭다운·새 태그 입력. 서버 검사(posts_validation LIMITS)와 같은 한도.
+// 태그: 쉼표 입력 대신 칩·새 태그 입력. 서버 검사(posts_validation LIMITS)와 같은 한도.
 const TAG_MAX = 3, TAG_LEN = 30;
-const TAG_NOTE = `최대 ${TAG_MAX}개, ${TAG_LEN}자 이하 · Enter나 추가로 넣기`;
+const TAG_NOTE = `최대 ${TAG_MAX}개, ${TAG_LEN}자 이하 · Enter로 넣기`;
 const fieldNote = (props = {}) => el("p", { className: "editor-field-note", textContent: TAG_NOTE, ...props });
 const metaRow = (label, ...controls) => el("div", { className: "editor-meta-row" }, label, el("div", { className: "editor-meta-control" }, ...controls));
 const metaLabel = (id, name) => el("label", { htmlFor: id, className: "editor-meta-label" }, ...labelParts(name));
@@ -128,17 +128,30 @@ function sectionReview(result) {
 function postForm({ initial = {}, postId = null, submitLabel, save, token, twoStep = false }) {
   // 고른 태그 배열을 그대로 저장한다: 쉼표가 든 태그(예: "C,C++")도 문자열로 나누지 않는다.
   let selectedTags = [...new Set(initial.tags ?? [])];
-  let knownTags = [], knownFailed = false; // 글 목록에서 모은 기존 태그(드롭다운)
   const status = el("p", { className: "error", role: "alert" });
   const uploadStatus = el("p", { className: "upload-status", role: "status" });
   const body = el("textarea", { id: "p-body", name: "body", required: true, maxLength: 50000, rows: 14, value: initial.body ?? "" });
   const title = el("input", { id: "p-title", name: "title", required: !twoStep, maxLength: 200, value: initial.title ?? "" });
-  // 새 태그 입력(이름 없음: 폼 값으로 보내지 않고 추가한 칩만 저장한다)과 추가 버튼, 칩 목록, 기존 태그 드롭다운.
+  // 새 태그 입력은 이름이 없다: 폼 값 대신 추가한 칩만 저장한다.
   const tagInput = el("input", { id: "p-tags", maxLength: TAG_LEN, autocomplete: "off", value: "" });
   tagInput.setAttribute("aria-describedby", "p-tags-hint");
-  const addTag = el("button", { type: "button", className: "editor-tag-add-button", textContent: "추가" });
+  tagInput.setAttribute("role", "combobox");
+  tagInput.setAttribute("aria-autocomplete", "list");
+  tagInput.setAttribute("aria-controls", "p-tag-options");
+  tagInput.setAttribute("aria-expanded", "false");
+  const options = el("ul", { id: "p-tag-options", className: "editor-tag-options", role: "listbox", ariaLabel: "기존 Page Flags", hidden: true });
   const chipList = el("ul", { className: "editor-tag-chips", ariaLabel: "고른 Page Flags" });
-  const existing = el("select", { id: "p-tag-existing", className: "editor-tag-select" });
+  const updateChipFade = () => {
+    const max = chipList.scrollWidth - chipList.clientWidth;
+    chipList.style.setProperty("--fade-left", chipList.scrollLeft > 1 ? "transparent" : "black");
+    chipList.style.setProperty("--fade-right", chipList.scrollLeft < max - 1 ? "transparent" : "black");
+  };
+  chipList.addEventListener("scroll", updateChipFade);
+  const onResize = () => {
+    if (!isCurrent(token)) window.removeEventListener("resize", onResize);
+    else updateChipFade();
+  };
+  window.addEventListener("resize", onResize);
   const aiButton = el("button", { type: "button", className: "editor-ai-button", textContent: "AI 제안 받기" });
   const aiStatus = el("p", { className: "editor-ai-status", role: "status" });
   // 결과가 오면 상자 자체로 포커스를 옮긴다(별도 결과 제목 없음, 상자 머리에 '수정 제안' 레이블이 있다).
@@ -154,10 +167,9 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       remove.addEventListener("click", () => removeTag(i));
       return el("li", { className: "editor-tag-chip" }, el("span", { className: "editor-tag-text", textContent: tag }), remove);
     }));
-    existing.replaceChildren(el("option", { value: "", textContent: knownFailed ? "기존 Page Flags를 불러오지 못했습니다" : "기존 Page Flag 선택" }),
-      ...knownTags.filter((t) => !selectedTags.includes(t)).map((t) => el("option", { value: t, textContent: t })));
-    existing.value = "";
     if (focusAt !== null) (chipList.children[Math.min(focusAt, selectedTags.length - 1)]?.children[1] ?? tagInput).focus();
+    if (chipList.isConnected) updateChipFade();
+    if (knownTags) renderOptions();
   }
   const setTags = (list) => {
     selectedTags = [...new Set(list)];
@@ -183,16 +195,70 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     renderTags(index);
   }
   const addFromInput = () => { if (tryAddTag(tagInput.value)) tagInput.value = ""; };
-  tagInput.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing) return; // 한글 조합 확정 Enter는 그대로 둔다
-    e.preventDefault(); // 글 저장(폼 제출) 대신 태그를 넣는다
-    addFromInput();
+  let knownTags = null, activeOption = -1, optionsOpen = false;
+  const closeOptions = () => {
+    optionsOpen = false;
+    options.hidden = true;
+    tagInput.setAttribute("aria-expanded", "false");
+    tagInput.removeAttribute("aria-activedescendant");
+    activeOption = -1;
+  };
+  const renderOptions = () => {
+    const matches = (knownTags ?? []).filter((tag) => !selectedTags.includes(tag) && tag.toLocaleLowerCase().includes(tagInput.value.trim().toLocaleLowerCase()));
+    options.replaceChildren(...matches.map((tag, i) => {
+      const option = el("li", { id: `p-tag-option-${i}`, className: "editor-tag-option", role: "option", textContent: tag });
+      option.setAttribute("aria-selected", String(i === activeOption));
+      option.addEventListener("mousedown", (e) => e.preventDefault()); // 입력 포커스를 유지한다
+      option.addEventListener("click", () => chooseOption(tag));
+      return option;
+    }));
+    if (activeOption >= matches.length) activeOption = -1;
+    if (activeOption >= 0) tagInput.setAttribute("aria-activedescendant", `p-tag-option-${activeOption}`);
+    else tagInput.removeAttribute("aria-activedescendant");
+    options.hidden = !optionsOpen || !matches.length || waiting;
+    tagInput.setAttribute("aria-expanded", String(!options.hidden));
+  };
+  const chooseOption = (tag) => {
+    if (tryAddTag(tag)) {
+      tagInput.value = "";
+      tagInput.focus();
+    }
+    closeOptions();
+  };
+  tagInput.addEventListener("focus", async () => {
+    if (waiting) return;
+    optionsOpen = true;
+    if (knownTags === null) {
+      knownTags = []; // 한 번만 요청한다. 실패해도 새 값 입력은 계속 가능하다.
+      try {
+        const { posts } = await api("/api/posts");
+        if (!isCurrent(token)) return;
+        knownTags = [...new Set(posts.flatMap((post) => post.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      } catch {
+        if (!isCurrent(token)) return;
+        closeOptions();
+        return;
+      }
+    }
+    renderOptions();
   });
-  addTag.addEventListener("click", addFromInput);
-  existing.addEventListener("change", () => {
-    const value = existing.value;
-    existing.value = "";
-    if (value) tryAddTag(value);
+  tagInput.addEventListener("input", () => { activeOption = -1; optionsOpen = true; renderOptions(); });
+  tagInput.addEventListener("blur", closeOptions);
+  tagInput.addEventListener("keydown", (e) => {
+    if (e.isComposing) return; // 한글 조합 확정 Enter는 그대로 둔다
+    if (e.key === "Escape" && !options.hidden) { e.preventDefault(); closeOptions(); return; }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !options.hidden) {
+      e.preventDefault();
+      activeOption = activeOption < 0 ? (e.key === "ArrowDown" ? 0 : options.children.length - 1)
+        : (activeOption + (e.key === "ArrowDown" ? 1 : -1) + options.children.length) % options.children.length;
+      renderOptions();
+      options.children[activeOption]?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (e.key !== "Enter") return;
+    e.preventDefault(); // 글 저장(폼 제출) 대신 플래그를 넣는다
+    if (!options.hidden && activeOption >= 0) chooseOption(options.children[activeOption].textContent);
+    else { addFromInput(); closeOptions(); }
   });
   const image = el("input", { id: "p-image", type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" });
   const submit = el("button", { type: "submit", className: "editor-save", textContent: twoStep ? "AI 점검하기" : submitLabel });
@@ -201,9 +267,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   // 새 글은 AI 점검이나 직접 입력 전까지 제목·태그를 숨긴다(숨긴 동안 required도 끈다).
   const metaFields = el("div", { className: "editor-meta-fields", hidden: twoStep },
     metaRow(metaLabel("p-title", "제목"), title),
-    metaRow(metaLabel("p-tags", "Page Flags"), el("div", { className: "editor-tag-add" }, tagInput, addTag), fieldNote({ id: "p-tags-hint" }),
-      chipList,
-      el("div", { className: "editor-tag-existing" }, el("label", { htmlFor: "p-tag-existing", textContent: "기존 Page Flags" }), existing)));
+    metaRow(metaLabel("p-tags", "Page Flags"), el("div", { className: "editor-tag-input" }, tagInput, options), fieldNote({ id: "p-tags-hint" }), chipList));
   // 점검 전 빈 자리. 진행 중처럼 보이지 않게 정적이며, 실제 진행은 상태 문구와 aria-busy로만 알린다.
   const placeholder = twoStep ? el("div", { className: "editor-meta-placeholder" },
     metaSkeleton("제목"), metaSkeleton("Page Flags", fieldNote())) : null;
@@ -258,15 +322,12 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   let waiting = false;
   const lockDraft = (locked) => {
     waiting = locked;
+    if (locked) closeOptions();
     title.readOnly = body.readOnly = tagInput.readOnly = locked;
-    existing.disabled = addTag.disabled = locked; // AI 응답 버튼으로 시작하므로 여기 포커스가 있지 않다
     for (const item of chipList.children) item.children[1].disabled = locked;
     image.disabled = locked || uploading;
   };
-  renderTags(); // 기존 태그를 받기 전에도 칩·드롭다운 첫 항목을 그린다(waiting 선언 뒤)
-  api("/api/posts").then(({ posts }) => {
-    knownTags = [...new Set(posts.flatMap((p) => p.tags ?? []))].sort((a, b) => a.localeCompare(b));
-  }).catch(() => { knownFailed = true; }).finally(() => renderTags()); // 못 받아도 새 태그 입력으로 쓸 수 있다
+  renderTags();
   // focusTitle=false면 호출한 쪽이 포커스를 옮긴다(AI 결과를 먼저 보이게).
   const openMetaFields = (message, focusTitle = true) => {
     step = "final";
@@ -365,8 +426,13 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
         aiStatus.textContent = "초안이 바뀌었습니다. 최신 내용으로 다시 제안을 받아 주세요.";
         return;
       }
-      // 수정 화면은 제목·태그 추천을 쓰지 않는다(응답 필드는 그대로 두고 표시만 안 함): 사람이 입력칸에서 고친다.
-      aiStatus.textContent = "제안은 아직 반영되지 않았습니다. 변경할 항목만 선택한 뒤 저장하세요.";
+      // 기존 칩을 우선하고 추천 순서대로 빈 자리만 채운다. 본문 변경은 여전히 직접 선택한다.
+      const merged = [...new Set([...selectedTags, ...(result.tags ?? [])])];
+      const added = Math.min(merged.length, TAG_MAX) > selectedTags.length;
+      setTags(merged.slice(0, TAG_MAX));
+      if (merged.length > TAG_MAX) tagPreview.textContent = `Page Flags는 최대 ${TAG_MAX}개까지 고를 수 있습니다. 남은 추천은 넣지 않았습니다.`;
+      aiStatus.textContent = added ? "추천 Page Flags는 선택된 칩에 넣었습니다. 본문 변경은 필요한 항목만 선택한 뒤 저장하세요."
+        : "새로 넣을 Page Flags는 없습니다. 본문 변경은 필요한 항목만 선택한 뒤 저장하세요.";
       showReview(result, "내용 점검", "AI 제안 받기로 다시 점검하거나 본문을 직접 고쳐 주세요.");
     } catch (err) {
       if (isCurrent(token)) aiStatus.textContent = err.message;
@@ -430,23 +496,24 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       submit.disabled = false;
     }
   });
-  return { form, body };
+  return { form, body, updateChipFade };
 }
 
 export function renderNew(token) {
-  const { form } = postForm({
+  const { form, updateChipFade } = postForm({
     submitLabel: "최종 저장",
     twoStep: true,
     token,
     save: (values) => api("/api/posts", { method: "POST", body: JSON.stringify(values) }),
   });
   app.replaceChildren(el("h1", { textContent: "글 작성" }), form);
+  updateChipFade();
 }
 
 export async function renderEdit(id, token) {
   const post = await api(postUrl(id));
   if (!isCurrent(token)) return;
-  const { form, body } = postForm({
+  const { form, body, updateChipFade } = postForm({
     initial: post,
     postId: id,
     submitLabel: "수정 저장",
@@ -457,6 +524,7 @@ export async function renderEdit(id, token) {
     el("h1", { textContent: "글 수정" }),
     el("p", { className: "meta" }, el("a", { href: `#/posts/${encodeURIComponent(id)}`, textContent: "← 수정 취소하고 글로 돌아가기" })),
     form);
+  updateChipFade();
   const offset = takeEditPosition(id, body.value);
   if (offset !== null) {
     body.focus({ preventScroll: true });

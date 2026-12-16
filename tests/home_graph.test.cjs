@@ -54,6 +54,7 @@ async function setup(hash = "#/") {
     },
     location,
     window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 },
+    requestAnimationFrame: (callback) => callback(),
     fetch: (url) => new Promise((resolve) => pending.push({ url, resolve })),
     FormData: class {}, // 브라우저 전역. api.js가 본문 종류를 구분할 때 쓴다.
     ResizeObserver: class {

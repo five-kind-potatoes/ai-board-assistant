@@ -99,8 +99,8 @@ test("제목·태그는 레이블과 입력칸이 같은 행이고, 새 글 자�
   const cells = (node) => node.children.map(r => r.children[1].children.map(c => c.className.split(" ")[0] || c.tag));
   assert.deepEqual(rowsOf(fields), [["editor-meta-row", ["editor-meta-label", "editor-meta-control"]], ["editor-meta-row", ["editor-meta-label", "editor-meta-control"]]]);
   assert.deepEqual(rowsOf(placeholder), rowsOf(fields));
-  // 수정 Task 8: 태그 칸은 새 태그 입력+추가 줄, 보조 안내, 고른 칩, 기존 태그 드롭다운 순이다.
-  assert.deepEqual(cells(fields), [["input"], ["editor-tag-add", "editor-field-note", "editor-tag-chips", "editor-tag-existing"]]);
+  // 태그 칸은 새 태그 입력, 보조 안내, 고른 칩 순이다.
+  assert.deepEqual(cells(fields), [["input"], ["editor-tag-input", "editor-field-note", "editor-tag-chips"]]);
   assert.deepEqual(cells(placeholder), [["editor-skeleton-field"], ["editor-skeleton-field", "editor-field-note"]]);
   assert.deepEqual(fields.children.map(r => r.children[0].children[0].textContent), ["제목", "Page Flags"]);
   assert.deepEqual(placeholder.children.map(r => r.children[0].children[0].textContent), ["제목", "Page Flags"]);
@@ -117,13 +117,12 @@ test("제목·태그는 레이블과 입력칸이 같은 행이고, 새 글 자�
 
 test("태그 보조 안내는 태그 입력칸 바로 아래에 늘 보이고 aria-describedby로 연결되며, 점검 전 자리표시 아래에도 같은 안내가 있다", async () => {
   for (const env of [await setup("#/new"), await edit()]) {
-    const input = tagField(env.root), row = input.parentElement; // 새 태그 입력+추가 버튼 줄
+    const input = tagField(env.root);
     const note = all(env.root, n => n.id === "p-tags-hint")[0];
     assert.ok(note && !note.hidden);
     assert.match(note.textContent, /^최대 3개, 30자 이하/);
-    assert.equal(row.className, "editor-tag-add");
-    assert.equal(note.parentElement, row.parentElement);
-    assert.equal(note.parentElement.children.indexOf(note), note.parentElement.children.indexOf(row) + 1);
+    assert.equal(note.parentElement, input.parentElement.parentElement);
+    assert.equal(note.parentElement.children.indexOf(note), note.parentElement.children.indexOf(input.parentElement) + 1);
     assert.equal(input.getAttribute("aria-describedby"), "p-tags-hint");
     assert.equal(byClass(all(env.root, n => n.tag === "label" && n.htmlFor === "p-tags")[0], "field-hint").length, 0);
   }

@@ -62,13 +62,17 @@ test("의미 검색 결과는 점수 순으로 보이고 Page Flags pill과 함�
   tab(env.root, "Network").listeners.click();
   assert.deepEqual(titles(env.root), []);
   assert.match(byClass(env.root, "posts-empty")[0].textContent, /검색 결과가 없습니다/);
-  // 검색 지우기: 전체 목록과 원래 개수로 돌아가고 고른 pill은 유지한다.
-  const clear = byClass(env.root, "post-search-clear")[0];
-  assert.equal(clear.hidden, false);
-  clear.listeners.click();
-  assert.deepEqual(titles(env.root), ["노트 3"]);
+  // 제목에서 검색과 Page Flag 선택을 함께 초기화한다.
+  assert.equal(byClass(env.root, "post-search-clear").length, 0);
+  const heading = byClass(env.root, "post-list-reset")[0];
+  assert.equal(heading.tag, "button");
+  assert.equal(heading.type, "button");
+  heading.listeners.click();
+  assert.deepEqual(titles(env.root), ["노트 1", "노트 2", "노트 3", "노트 4"]);
+  assert.equal(tab(env.root, "전체").getAttribute("aria-pressed"), "true");
   assert.equal(tab(env.root, "전체").textContent, "전체 4");
-  assert.equal(clear.hidden, true);
+  assert.equal(byName(form(env.root), "question").value, "");
+  assert.equal(status(env.root).textContent, "");
 });
 
 test("빈 결과는 빈 목록 안내를, 실패는 오류를 보이고 이전 목록을 그대로 둔다(늦게 온 이전 응답은 버린다)", async () => {
@@ -80,7 +84,7 @@ test("빈 결과는 빈 목록 안내를, 실패는 오류를 보이고 이전 �
   assert.match(byClass(env.root, "posts-empty")[0].textContent, /검색 결과가 없습니다/);
   assert.match(status(env.root).textContent, /0개/);
 
-  byClass(env.root, "post-search-clear")[0].listeners.click();
+  byClass(env.root, "post-list-reset")[0].listeners.click();
   await search(env, "첫 검색");
   const first = env.pending.shift();
   await search(env, "둘째 검색");
@@ -95,13 +99,36 @@ test("빈 결과는 빈 목록 안내를, 실패는 오류를 보이고 이전 �
   assert.deepEqual(titles(env.root), ["노트 1", "노트 2", "노트 3", "노트 4"]); // 늦은 이전 응답 무시
 });
 
+test("제목으로 대기 중 검색을 취소하면 늦은 응답도 목록을 다시 바꾸지 않는다", async () => {
+  const env = await list();
+  await search(env, "느린 검색");
+  const req = env.pending.shift();
+  byClass(env.root, "post-list-reset")[0].listeners.click();
+  req.resolve(ok({ results: [{ id: id(3) }] }));
+  await tick(); await tick();
+  assert.deepEqual(titles(env.root), posts.map((p) => p.title));
+  assert.equal(status(env.root).textContent, "");
+});
+
+test("검색 아이콘은 이름 있는 제출 버튼이고 Enter도 같은 form 제출 경로를 쓴다", async () => {
+  const env = await list();
+  const f = form(env.root);
+  const button = byClass(f, "post-search-submit")[0];
+  assert.equal(button.type, "submit");
+  assert.equal(button.getAttribute("aria-label"), "의미 검색");
+  assert.equal(button.textContent, "");
+  assert.ok(all(button, (n) => n.tag === "svg").length);
+  await search(env, "키보드");
+  assert.equal(env.pending.shift().url, "/api/rag/search");
+});
+
 test("pill은 이름과 개수를 나누고 개수만 muted, 높이는 이전 36px보다 낮다(CSS)", async () => {
   const env = await list();
   const all4 = tab(env.root, "전체");
   const count = byClass(all4, "post-tab-count")[0];
   assert.equal(count.textContent, "4");
   const css = fs.readFileSync("board/static/style.css", "utf8");
-  const pill = css.match(/\.post-tab\s*\{([^}]*)\}/)[1];
+  const pill = css.match(/(?:^|\n)\.post-tab\s*\{([^}]*)\}/)[1];
   const height = Number(pill.match(/min-height:\s*(\d+)px/)[1]);
   assert.ok(height < 36 && height >= 28, `pill 높이 ${height}px`);
   assert.match(pill, /color:\s*var\(--text\)/);

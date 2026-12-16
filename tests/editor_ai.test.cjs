@@ -29,12 +29,12 @@ test("AI 요청은 현재 초안을 보내고, 제안은 확인 전에는 입력
   await done;
   assert.equal(title.value, "원제");
   assert.equal(body.value, "기존 본문");
-  assert.deepEqual(tagChips(env.root), ["C,C++"]);
+  assert.deepEqual(tagChips(env.root), ["C,C++", "네트워크", "새태그"]);
   const panel = byClass(env.root, "editor-suggestions")[0];
   assert.match(section(panel, "내용 점검").textContent, /용어를 확인하세요/);
 });
 
-// 수정 화면은 AI 제목·태그 추천 없이 내용 수정 제안만 받는다(제목·태그는 사람이 직접 고친다).
+// 수정 화면은 제목은 그대로 두고 AI 추천 Page Flags는 기존 칩의 빈 자리에만 넣는다. 제안 상자는 본문 변경만 보여 준다.
 test("수정 화면 제안 상자에는 제목·태그 비교·적용·추천 태그 선택이 없고 내용 점검만 있다", async () => {
   const env = await page("#/posts/" + "a".repeat(24) + "/edit");
   assert.doesNotMatch(byClass(env.root, "editor-review-empty")[0].textContent, /제목|태그/);
@@ -49,7 +49,7 @@ test("수정 화면 제안 상자에는 제목·태그 비교·적용·추천 �
   assert.equal(all(panel, n => n.tag === "dt").length, 0);
   assert.doesNotMatch(panel.textContent, /TCP 연결|네트워크|새태그|기존 태그|새 태그|관련성은 직접 확인/);
   assert.equal(byName(env.root, "title").value, "원제");
-  assert.deepEqual(tagChips(env.root), ["C,C++"]);
+  assert.deepEqual(tagChips(env.root), ["C,C++", "네트워크", "새태그"]);
 });
 
 test("수정 화면은 고정 AI 패널 대신 본문 바로 뒤에서 점검하고 제안을 검토한다", async () => {
@@ -61,7 +61,7 @@ test("수정 화면은 고정 AI 패널 대신 본문 바로 뒤에서 점검하
   assert.ok(byClass(form, "editor-suggestions")[0]);
 });
 
-test("제안을 받은 뒤에도 제목·태그는 사람이 입력칸에서 고친 값으로 저장한다", async () => {
+test("제안을 받은 뒤에도 제목·본문은 사람이 고친 값으로, Page Flags는 선택된 칩으로 저장한다", async () => {
   const env = await page("#/posts/" + "a".repeat(24) + "/edit");
   const done = button(env.root, "AI 제안 받기").listeners.click();
   env.pending[1].resolve(ok(suggestion)); await done;
@@ -70,7 +70,7 @@ test("제안을 받은 뒤에도 제목·태그는 사람이 입력칸에서 고
   const form = all(env.root, n => n.tag === "form")[0];
   form.listeners.submit({ preventDefault() {} });
   assert.deepEqual(JSON.parse(env.pending[2].opts.body),
-    { title: "직접 고친 제목", body: "내가 고친 본문", tags: ["C,C++"] });
+    { title: "직접 고친 제목", body: "내가 고친 본문", tags: ["C,C++", "네트워크", "새태그"] });
 });
 
 test("수정 화면의 AI 실패와 요청 중 초안 변경은 기존 작성 내용을 보존한다", async () => {
@@ -164,7 +164,7 @@ test("AI 요청 중에는 태그를 바꿀 수 없어 요청 시점 태그로 �
   await done;
   assert.ok(byClass(env.root, "editor-suggestions")[0].children.length > 0);
   assert.doesNotMatch(byClass(env.root, "editor-ai-status")[0].textContent, /초안이 바뀌었습니다/);
-  assert.deepEqual(tagChips(env.root), ["C,C++"]);
+  assert.deepEqual(tagChips(env.root), ["C,C++", "네트워크", "새태그"]);
 });
 
 test("작성 화면은 고정 AI 패널을 쓰지 않고 한 폼 안 작업 공간을 쓴다", () => {

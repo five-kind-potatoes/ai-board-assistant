@@ -1,11 +1,4 @@
-/* 독립 Agent 화면은 기존 폼 토큰과 읽기 폭을 공유한다. */
-main[data-view="agent"] { max-width: 50rem; }
-.agent-page { display: grid; gap: var(--spacing-16); }
-.agent-form, .agent-result { display: grid; gap: var(--spacing-12); }
-.agent-form select { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: var(--spacing-12); border-radius: var(--radius-md); }
-.agent-result { border-top: 1px solid var(--border); padding-top: var(--spacing-16); white-space: pre-wrap; overflow-wrap: anywhere; }
-.agent-result a { color: var(--accent); }
-
+/* Active Theory 색상·표면을 게시판에 적용한다. 글꼴과 메뉴 모양은 프로젝트 가이드를 따른다. */
 @font-face { font-family: Pretendard; src: url('/static/fonts/Pretendard-ExtraLight.woff2') format('woff2'); font-weight: 200; font-display: swap; }
 @font-face { font-family: Pretendard; src: url('/static/fonts/Pretendard-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: Pretendard; src: url('/static/fonts/Pretendard-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
@@ -170,6 +163,14 @@ html:has(main[data-view="graph"]) { overflow: hidden; } /* 홈만 페이지 스�
 .card { border: 1px solid var(--border); border-radius: 12px; background: transparent; padding: var(--card-pad); margin-bottom: 16px; overflow-wrap: anywhere; }
 .card p:first-child { margin-top: 0; }
 .card p:last-child { margin-bottom: 0; }
+main[data-view="list"] { max-width: 78rem; height: calc(100dvh - var(--header-height)); display: flex; flex-direction: column; min-height: 0; margin: 0 auto; padding-block: 32px 24px; }
+html:has(main[data-view="list"]) { overflow: hidden; }
+body:has(main[data-view="list"]) { min-height: 0; }
+main[data-view="list"] > h1 { flex: none; margin: 0 0 40px; }
+.post-list-reset { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
+.post-list-reset:hover, .post-list-reset:focus-visible { background: transparent; color: var(--accent); }
+.post-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); align-items: start; gap: 16px 24px; flex: none; min-width: 0; margin-bottom: 20px; }
+.post-list-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 12px; scrollbar-width: thin; }
 main[data-view="list"] .posts .card { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--color-ash-border); border-radius: 0; background: transparent; }
 main[data-view="list"] > .card { padding: 0; border: 0; background: transparent; }
 main[data-view="detail"] .card { padding: 0; border: 0; border-radius: 0; background: transparent; }
@@ -181,17 +182,24 @@ main[data-view="detail"] .notice p { margin: 6px 0 0; color: var(--muted); }
 .posts .post-row { display: block; padding: 22px 18px; border-radius: var(--radius-md); color: var(--text); text-decoration: none; transition: background-color .25s ease; }
 .posts .post-row:hover, .posts .post-row:focus-visible { background: var(--surface-row-hover); }
 .post-title { display: block; font: 500 14px/1.5 var(--font-ui); }
-/* 목록 태그 탭: 줄바꿈되는 pill 버튼 줄, 선택은 aria-pressed. 포커스 윤곽은 전역 :focus-visible 규칙 그대로 */
-.post-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+/* 한 줄 Page Flags: 실제 넘친 방향만 마스크로 흐리며 누름 영역을 가리지 않는다. */
+.post-tabs { display: flex; flex-wrap: nowrap; gap: 8px; min-width: 0; overflow-x: auto; margin: 0; padding: 4px 4px 10px; scrollbar-width: thin; scroll-padding-inline: 16px; mask-image: linear-gradient(to right, var(--fade-left, black) 0, black 16px, black calc(100% - 16px), var(--fade-right, black) 100%); }
+.post-tabs .post-tab { flex: none; }
 .post-tab { min-height: 30px; margin: 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 500px; background: transparent; color: var(--text); font: 400 12px/1.5 var(--font-ui); }
 .post-tab-count { color: var(--muted); font-variant-numeric: tabular-nums; } /* 이름(--text) 대비 개수는 보조 정보 */
 .post-tab:hover { border-color: var(--color-fog); }
 .post-tab[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-row-hover); }
-.post-search { margin: 0 0 14px; }
-.post-search label { margin-top: 0; }
-.post-search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.post-search-row input { flex: 1 1 16rem; min-width: 0; }
-.post-search-row button { margin: 0; }
+/* 검색은 입력칸의 하단 선과 동일한 표면, 아이콘은 키보드로도 제출한다. */
+.post-search { position: relative; min-width: 0; margin: 0; }
+.post-search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.post-search-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--color-fog); background: var(--surface-input-fade); }
+.post-search-row:focus-within { border-bottom-color: var(--accent); }
+.post-search-row input { flex: 1; min-width: 0; padding: 9px 10px; border: 0; background: transparent; }
+.post-search-row input:focus-visible { outline: none; }
+.post-search-row button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text); }
+.post-search-row button:hover, .post-search-row button:focus-visible { background: var(--surface-row-hover); }
+.post-search-submit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.post-search-row input::-webkit-search-cancel-button { display: none; }
 .post-search-status:empty { display: none; }
 .post-search-status { margin: 8px 0 0; }
 .post-search-status[role="alert"] { color: var(--color-warning); }
@@ -281,24 +289,23 @@ main[data-view="new"] .editor-form, main[data-view="edit"] .editor-form { displa
 .editor-attach .upload-status { flex-basis: 100%; margin: 0; }
 .editor-side { grid-area: side; display: flex; flex-direction: column; gap: var(--spacing-12); min-height: 0; overflow: hidden; } /* 열 전체는 스크롤하지 않고 제안 상자만 스크롤 */
 .editor-meta-placeholder, .editor-meta-fields { display: grid; gap: var(--spacing-12); }
+.editor-meta-fields { position: relative; z-index: 1; } /* 펼친 Page Flags 목록이 아래 제안 상자 위에 보인다 */
 .editor-meta-placeholder[hidden], .editor-meta-fields[hidden] { display: none; }
 /* 레이블과 입력칸(자리표시)을 한 행에: 점검 전후 행 수·높이가 같다 */
 .editor-meta-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: start; gap: 0 var(--spacing-12); } /* 레이블 칸은 두 글자(약 21px)+여유: 고정값이라 두 행 입력칸 시작이 같다 */
 .editor-form .editor-meta-label { display: flex; align-items: center; min-height: 2.75rem; margin: 0; color: var(--muted); font: 500 12px/1.5 var(--font-ui); letter-spacing: .02em; } /* 입력칸 높이에 맞춰 가운데 정렬(아래 안내와 무관) */
 .editor-meta-control { min-width: 0; }
-/* 태그(수정 Task 8): 새 태그 입력+추가 버튼 한 줄, 그 아래 고른 태그 칩(줄바꿈)과 기존 태그 드롭다운. 좁은 오른쪽 열에서도 줄바꿈한다. */
-.editor-tag-add { display: flex; gap: var(--spacing-6); align-items: center; }
-.editor-tag-add input { flex: 1 1 auto; min-width: 0; }
-.editor-tag-add-button { flex: none; white-space: nowrap; }
-.editor-tag-add-button, .editor-tag-remove { margin: 0; padding: 4px 12px; border: 1px solid var(--border); background: transparent; color: var(--text); font: 500 12px/1.5 var(--font-ui); }
-.editor-tag-chips { display: flex; flex-wrap: wrap; gap: var(--spacing-6); margin: var(--spacing-6) 0 0; padding: 0; list-style: none; }
+/* 작성·수정 Page Flags: 칩은 한 줄 안에서 스크롤하고 남은 칩이 있을 때만 가장자리를 흐린다. */
+.editor-tag-input { position: relative; min-width: 0; }
+.editor-tag-options { position: absolute; z-index: 3; top: 100%; right: 0; left: 0; max-height: 11rem; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--color-cosmos-mid); box-shadow: var(--shadow-ai-panel); }
+.editor-tag-options[hidden] { display: none; }
+.editor-tag-option { padding: 8px 10px; border-radius: var(--radius-md); color: var(--text); font: 400 12px/1.5 var(--font-ui); cursor: pointer; overflow-wrap: anywhere; }
+.editor-tag-option:hover, .editor-tag-option[aria-selected="true"] { background: var(--surface-frosted-glass); }
+.editor-tag-remove { margin: 0; padding: 0 6px; border: 0; border-radius: 50%; background: transparent; color: var(--text); font: 500 12px/1.5 var(--font-ui); min-width: 28px; min-height: 28px; }
+.editor-tag-chips { display: flex; flex-wrap: nowrap; gap: var(--spacing-6); max-width: 100%; overflow-x: auto; margin: var(--spacing-6) 0 0; padding: 0 0 4px; list-style: none; scrollbar-width: thin; mask-image: linear-gradient(to right, var(--fade-left, black) 0, black 12px, black calc(100% - 12px), var(--fade-right, black) 100%); }
 .editor-tag-chips:empty { display: none; }
-.editor-tag-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 0 2px 0 12px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted); font: 400 12px/1.8 var(--font-ui); }
+.editor-tag-chip { display: inline-flex; flex: none; align-items: center; gap: 2px; max-width: 100%; padding: 0 2px 0 12px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted); font: 400 12px/1.8 var(--font-ui); }
 .editor-tag-text { min-width: 0; overflow-wrap: anywhere; }
-.editor-tag-remove { min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; border-radius: 50%; }
-.editor-tag-existing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-6); margin-top: var(--spacing-6); color: var(--subtle); font: 400 11px/1.4 var(--font-ui); }
-.editor-tag-existing label { margin: 0; color: inherit; font: inherit; }
-.editor-tag-select { min-width: 0; max-width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--input-bg); color: var(--text); font: 400 12px/1.5 var(--font-ui); }
 .editor-field-note { margin: var(--spacing-4) 0 0; color: var(--subtle); font: 400 11px/1.4 var(--font-ui); } /* 입력칸 아래 보조 안내: 항상 보임 */
 .editor-skeleton-field { display: flex; align-items: center; margin: 0; padding: 0 10px; border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--subtle); font: 400 12px/1.5 var(--font-ui); }
 .editor-form .editor-meta-row input, .editor-meta-row .editor-skeleton-field { height: 2.75rem; }
@@ -752,6 +759,11 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
   .interest-row > button { justify-self: start; }
   main { margin: 28px auto; padding: 0 16px; }
   main[data-view="graph"] { margin: 0; padding: 0 16px; }
+  .post-controls { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  main[data-view="list"] { padding-block: 16px; }
+  main[data-view="list"] > h1 { margin-bottom: 20px; }
+  .post-tabs { order: 0; }
+  .post-search { order: 1; }
   .home-left { padding: 28px 16px 8px; }
   .graph-meta { margin: 8px 12px 0; }
   .graph { padding: 12px; }
@@ -775,3 +787,11 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: .8e
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
   button[aria-busy="true"]::after { animation: none; border-right-color: currentColor; opacity: .6; }
 }
+
+/* 독립 Agent 화면(#/agent)은 기존 폼 토큰과 읽기 폭을 공유한다. */
+main[data-view="agent"] { max-width: 50rem; }
+.agent-page { display: grid; gap: var(--spacing-16); }
+.agent-form, .agent-result { display: grid; gap: var(--spacing-12); }
+.agent-form select { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: var(--spacing-12); border-radius: var(--radius-md); }
+.agent-result { border-top: 1px solid var(--border); padding-top: var(--spacing-16); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-result a { color: var(--accent); }

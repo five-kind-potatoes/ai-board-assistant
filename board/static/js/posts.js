@@ -9,7 +9,9 @@ export async function renderList(token) {
   const { posts } = await api("/api/posts");
   if (!isCurrent(token)) return;
   if (posts.length === 0) {
-    app.replaceChildren(el("p", { className: "card", textContent: "아직 Notebook이 없습니다. 상단 'Notebook 작성'으로 첫 Notebook을 작성해 보세요." }));
+    app.replaceChildren(el("h1", { textContent: "Notebook 목록" }),
+      el("div", { className: "post-list-scroll" },
+        el("p", { className: "card", textContent: "아직 Notebook이 없습니다. 상단 'Notebook 작성'으로 첫 Notebook을 작성해 보세요." })));
     return;
   }
   const row = (p) => el("li", { className: "card" },
@@ -44,12 +46,27 @@ export async function renderList(token) {
   const bar = el("div", { className: "post-tabs" }, ...buttons);
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "Page Flags로 Notebook 거르기");
+  const updateFade = () => {
+    const remaining = (bar.scrollWidth || 0) - (bar.clientWidth || 0);
+    bar.style.setProperty("--fade-left", (bar.scrollLeft || 0) > 1 ? "transparent" : "black");
+    bar.style.setProperty("--fade-right", remaining - (bar.scrollLeft || 0) > 1 ? "transparent" : "black");
+  };
+  bar.addEventListener("scroll", updateFade);
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(updateFade);
+    observer.observe(bar);
+  } else window.addEventListener("resize", updateFade);
   show();
-  app.replaceChildren(el("h1", { textContent: "Notebook 목록" }), searchForm(posts, token, (found) => {
+  const search = searchForm(posts, token, (found) => {
     searching = found !== null;
     base = found ?? posts;
     show();
-  }), bar, list);
+  });
+  const reset = el("button", { type: "button", className: "post-list-reset", textContent: "Notebook 목록" });
+  reset.addEventListener("click", () => { search.reset(); active = filters[0]; show(); });
+  app.replaceChildren(el("h1", {}, reset), el("div", { className: "post-controls" }, bar, search.form),
+    el("div", { className: "post-list-scroll" }, list));
+  updateFade();
 }
 
 // 목록 의미 검색: 기존 RAG 색인으로 뜻이 가까운 글(POST /api/rag/search). onResult(글 배열 | null=검색 해제).
@@ -57,23 +74,31 @@ export async function renderList(token) {
 function searchForm(posts, token, onResult) {
   const byId = new Map(posts.map((p) => [p.id, p]));
   const input = el("input", { id: "post-search-q", name: "question", type: "search", maxLength: 1000, autocomplete: "off" });
-  const submit = el("button", { type: "submit", className: "post-search-submit", textContent: "검색" });
-  const clear = el("button", { type: "button", className: "post-search-clear", textContent: "검색 지우기", hidden: true });
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  circle.setAttribute("cx", "10.5"); circle.setAttribute("cy", "10.5"); circle.setAttribute("r", "6.5");
+  const handle = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  handle.setAttribute("d", "m16 16 5 5");
+  icon.append(circle, handle);
+  const submit = el("button", { type: "submit", className: "post-search-submit" }, icon);
+  submit.setAttribute("aria-label", "의미 검색");
   const status = el("p", { className: "post-search-status meta" });
   status.setAttribute("role", "status");
   const form = el("form", { className: "post-search" },
     el("label", { htmlFor: input.id, textContent: "의미 검색" }),
-    el("div", { className: "post-search-row" }, input, submit, clear), status);
+    el("div", { className: "post-search-row" }, input, submit), status);
   form.setAttribute("role", "search");
   let seq = 0;
   const say = (text, role = "status") => { status.setAttribute("role", role); status.textContent = text; };
-  clear.addEventListener("click", () => {
+  const reset = () => {
     seq++;
     setLoading(submit, false);
-    clear.hidden = true;
+    input.value = "";
     say("");
     onResult(null);
-  });
+  };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const question = input.value.trim();
@@ -85,7 +110,6 @@ function searchForm(posts, token, onResult) {
       const { results } = await api("/api/rag/search", { method: "POST", body: JSON.stringify({ question }) });
       if (mine !== seq || !isCurrent(token)) return;
       const found = results.map((r) => byId.get(r.id)).filter(Boolean); // 목록을 받은 뒤 생긴 글은 다시 열면 보인다
-      clear.hidden = false;
       say(`"${question}" 의미 검색 결과 ${found.length}개 · Page Flags와 함께 거릅니다.`);
       onResult(found);
     } catch (err) {
@@ -95,7 +119,7 @@ function searchForm(posts, token, onResult) {
       if (mine === seq) setLoading(submit, false);
     }
   });
-  return form;
+  return { form, reset };
 }
 
 function postActions(post, token, body) {

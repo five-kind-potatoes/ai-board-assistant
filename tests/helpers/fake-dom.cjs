@@ -96,10 +96,9 @@ const CSS_VARS = {
   "--bg": "#000000", "--surface": "#000000", "--text": "#ffffff", "--muted": "#c6c6c6",
 };
 
-async function setup(hash, { mermaid, katex, confirm = () => true, ResizeObserver, tagReply = () => ok({ posts: [] }) } = {}) {
+async function setup(hash, { mermaid, katex, confirm = () => true, ResizeObserver } = {}) {
   const root = new Element("main");
   const pending = [];
-  const tagRequests = []; // 편집기(작성·수정)의 기존 태그 목록 요청(GET만, 저장 POST는 pending): 화면 요청 순서(pending)와 따로 모으고 tagReply로 바로 답한다
   const head = new Element("head");
   const confirms = [];
   const globals = {
@@ -113,13 +112,7 @@ async function setup(hash, { mermaid, katex, confirm = () => true, ResizeObserve
     location: { hash },
     window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 },
     requestAnimationFrame: (callback) => callback(),
-    fetch: (url, opts = {}) => {
-      if (url === "/api/posts" && !opts.method && /^#\/(new|posts\/[^/]+\/edit)$/.test(globals.location.hash)) {
-        tagRequests.push({ url, opts });
-        return Promise.resolve(tagReply());
-      }
-      return new Promise((resolve) => pending.push({ url, opts, resolve }));
-    },
+    fetch: (url, opts = {}) => new Promise((resolve) => pending.push({ url, opts, resolve })),
     FormData: FakeFormData,
     DOMParser: class { parseFromString(text) { return { querySelector: () => ({ text }) }; } },
     XMLSerializer: class { serializeToString(node) { return "xml:" + node.text; } },
@@ -131,15 +124,15 @@ async function setup(hash, { mermaid, katex, confirm = () => true, ResizeObserve
   if (katex) globals.katex = katex;
   if (ResizeObserver) globals.ResizeObserver = ResizeObserver; // 그래프 영역 크기 변경을 테스트가 직접 일으킨다
   const { module } = await loadApp(globals);
-  return { root, pending, tagRequests, head, confirms, location: globals.location, window: globals.window, module, globals };
+  return { root, pending, head, confirms, location: globals.location, window: globals.window, module, globals };
 }
 const ok = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
-// 편집기 태그(수정 Task 8): 고른 칩 이름, 새 태그 입력칸, 추가 버튼으로 넣기, 칩 제거.
+// 편집기 태그: 고른 칩 이름, 새 태그 입력칸(Enter로 추가), 칩 제거.
 const tagChips = (root) => byClass(root, "editor-tag-chip").map((c) => byClass(c, "editor-tag-text")[0].textContent);
 const tagField = (root) => all(root, (n) => n.id === "p-tags")[0];
 const addTag = (root, text) => {
   tagField(root).value = text;
-  byClass(root, "editor-tag-add-button")[0].listeners.click();
+  tagField(root).listeners.keydown({ key: "Enter", isComposing: false, preventDefault() {} });
 };
 const removeTag = (root, tag) => all(root, (n) => n.tag === "button" && n.getAttribute("aria-label") === `${tag} Page Flag 제거`)[0].listeners.click();
 
