@@ -4,6 +4,15 @@ import hashlib
 import re
 
 SECTION_LIMIT = 2400  # LLM 한 번에 건네는 구간 상한(구현 기본값)
+# 구간 규칙 버전: note_version에 들어가, 규칙이 바뀌면 제목·본문이 그대로여도 옛 퀴즈 기록·확인값이 새 구간에 쓰이지 않는다.
+SECTION_RULE_VERSION = "format-merge-v1"
+HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
+THEMATIC_BREAK = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")  # Markdown 구분선(---, ***, ___, - - -)
+
+
+def is_format_line(line):
+    """질문 근거가 없는 형식 줄: 빈 줄·헤딩·구분선. 펜스 안 줄은 호출자가 내용으로 본다."""
+    return not line.strip() or bool(HEADING.match(line)) or bool(THEMATIC_BREAK.match(line.rstrip("\r\n")))
 
 
 def step_fence(fence, line):
@@ -25,8 +34,8 @@ def quiz_sections(body):
     for line in body.splitlines(keepends=True):
         fence, marker = step_fence(fence, line)
         if fence is None and not marker and re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
-            # 제목만 있는 빈 장은 다음 실제 내용과 합쳐 질문 근거 없는 구간을 만들지 않는다.
-            has_content = any(part.strip() and not re.match(r"^ {0,3}#{1,6}(?:\s|$)", part) for part in lines)
+            # 제목·구분선만 있는 빈 장은 다음 실제 내용과 합쳐 질문 근거 없는 구간을 만들지 않는다.
+            has_content = any(not is_format_line(part) for part in lines)
             if has_content:
                 headings.append("".join(lines))
                 lines = []
@@ -47,14 +56,37 @@ def quiz_sections(body):
             rest = rest[cut:]
         if rest:
             parts.append(rest)
-    return parts or [body]
+    return _merge_format_only(parts) or [body]
+
+
+def _merge_format_only(parts):
+    """형식 줄(빈 줄·헤딩·구분선)만 있는 조각은 글자를 그대로 둔 채 다음 조각 앞에, 마지막이면 앞 조각 뒤에 붙인다.
+    짧아도 실제 내용(문장·코드·이미지 등)이 있으면 합치지 않는다. 상한 초과는 붙인 형식 글자만큼만 생긴다."""
+    merged, carry, fence = [], "", None
+    for part in parts:
+        format_only = True
+        for line in part.splitlines():
+            inside = fence is not None
+            fence, marker = step_fence(fence, line)
+            format_only = format_only and not inside and not marker and is_format_line(line)
+        if format_only:
+            carry += part
+        else:
+            merged.append(carry + part)
+            carry = ""
+    if carry:
+        if merged:
+            merged[-1] += carry
+        else:
+            merged.append(carry)
+    return merged
 
 
 def heading_title(body):
-    # 빈 장의 제목이 뒤따를 수 있어 실제 내용 직전의 마지막 헤딩을 표시한다.
+    # 빈 장의 제목이 뒤따를 수 있어 실제 내용 직전의 마지막 헤딩을 표시한다. 앞의 구분선은 건너뛴다.
     title = None
     for line in body.splitlines():
-        if not line.strip():
+        if not line.strip() or THEMATIC_BREAK.match(line):
             continue
         match = re.match(r"^ {0,3}#{1,6}\s+([^\n]+)", line)
         if not match:

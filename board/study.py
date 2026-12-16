@@ -7,7 +7,7 @@ import unicodedata
 
 from .editor_ai import _decode_json
 from .rendering import heading_lines, render_markdown
-from .sections import (SECTION_LIMIT, display_section_titles, quiz_sections, section_hash, section_title,  # noqa: F401 (퀴즈·API가 이 이름으로 쓴다)
+from .sections import (SECTION_LIMIT, SECTION_RULE_VERSION, display_section_titles, quiz_sections, section_hash, section_title,  # noqa: F401 (퀴즈·API가 이 이름으로 쓴다)
                        section_titles, strip_toc_number)
 
 VERDICTS = ("understood", "partial", "not_yet")
@@ -19,8 +19,8 @@ SESSION_QUESTIONS = 3
 
 
 def note_version(title, body):
-    """퀴즈에 사용한 제목·본문의 내용 지문. 태그와 댓글 변경은 평가 범위를 바꾸지 않는다."""
-    content = json.dumps([title, body], ensure_ascii=False, separators=(",", ":"))
+    """퀴즈에 사용한 제목·본문과 구간 규칙 버전의 지문. 태그와 댓글 변경은 평가 범위를 바꾸지 않는다."""
+    content = json.dumps([title, body, SECTION_RULE_VERSION], ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 

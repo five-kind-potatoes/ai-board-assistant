@@ -3,14 +3,14 @@ import hashlib
 import json
 import re
 
-from .sections import UNTITLED, comment_sections, quiz_sections, section_titles, step_fence
+from .sections import THEMATIC_BREAK, UNTITLED, comment_sections, quiz_sections, section_titles, step_fence
 
 FENCE = re.compile(r"^\s*(```|~~~)")
 STARTS_WITH_HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
 # ARCHITECTURE.md 6장 chunk 분할 규칙. 길이는 앞머리를 뺀 조각 내용의 글자 수다.
 MAX_CHARS, OVERLAP_CHARS = 1200, 200
 # 조각 규칙 버전: 지문에 넣어 규칙만 바뀌어도 재색인이 기존 조각을 unchanged로 남기지 않게 한다.
-CHUNK_RULE_VERSION = "quiz-sections-v2"
+CHUNK_RULE_VERSION = "quiz-sections-v3"  # v3: 형식만 있는 구간을 인접 구간에 합친다(section_index가 바뀔 수 있음)
 
 
 def post_to_documents(post):
@@ -38,7 +38,7 @@ def post_to_chunks(post):
             parts, heading, fence = [], "", None
             sections = quiz_sections(doc["content"])
             for index, (part, title) in enumerate(zip(sections, section_titles(sections, post.get("section_meta")))):
-                first_line = next((line for line in part.splitlines() if line.strip()), "")
+                first_line = next((line for line in part.splitlines() if line.strip() and not THEMATIC_BREAK.match(line)), "")
                 if fence is None and STARTS_WITH_HEADING.match(first_line):
                     heading = title
                 if part.strip():

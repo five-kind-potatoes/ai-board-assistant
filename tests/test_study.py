@@ -978,3 +978,62 @@ def test_related_topics_prompt_caps_existing_titles():
     StudyGuide(chat).related_topics("현재 노트", [], titles)
     sent = json.loads(chat.prompt.split("기존 노트 제목(JSON): ")[1].split("\n")[0])
     assert len(sent) == KNOWN_TITLE_LIMIT and sent[0] == "현재 노트"
+
+
+from board.study import RECORD_GOAL  # noqa: E402
+
+REPRO_BODY = "---\n\n# 2. 네트워크 계층\n\n계층을 나누는 이유.\n\n## 2.1 물리 계층\n\n신호."
+
+
+def legacy_version(title, body):
+    """구간 병합 규칙(v3) 전 note_version: 제목·본문만의 지문."""
+    return hashlib.sha256(json.dumps([title, body], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def add_legacy_record(app, client):
+    """옛 규칙(0=본문(---), 1=네트워크, 2=물리)으로 index=1에 남은 기록. 새 규칙은 0=네트워크, 1=물리. 제목·본문은 그대로."""
+    post = make_post(client, "계층", REPRO_BODY)
+    app.extensions["study_store"].add_check({
+        "post_id": post["id"], "goal": RECORD_GOAL, "question": "옛 네트워크 질문", "answer": "a", "verdict": "understood",
+        "feedback": "f", "note_version": legacy_version("계층", REPRO_BODY), "section_index": 1, "section_total": 3,
+        "section_title": "2. 네트워크 계층"})
+    return post
+
+
+@needs_mongo
+def test_previous_section_rule_records_do_not_score_new_sections_without_note_edit(guide):
+    app, client, _, _ = guide
+    post = add_legacy_record(app, client)
+    data = client.get(f"/api/study/concepts/{post['id']}").get_json()
+    assert [s["answered"] for s in data["sections"]] == [0, 0]  # 옛 index=1 기록이 '물리 계층'에 붙지 않는다
+    # 상태는 노트를 고친 경우와 같은 기존 계약: 마지막 기록 판단 + '퀴즈 후 바뀜' 표시, 점수는 50에서 다시 시작
+    assert data["concept"]["score"] == 50 and data["concept"]["updated_after_check"] is True
+    assert [c["same_version"] for c in data["checks"]] == [False]
+    [row] = [n for n in client.get("/api/study/status").get_json()["notes"] if n["id"] == post["id"]]
+    assert row["score"] == 50 and row["updated_after_check"] is True
+
+
+@needs_mongo
+def test_previous_section_rule_record_cannot_be_retried_on_new_section(guide):
+    app, client, _, _ = guide
+    post = add_legacy_record(app, client)
+    [rec] = client.get(f"/api/study/concepts/{post['id']}").get_json()["checks"]
+    res = retry(client, post["id"], rec["id"])  # 옛 질문을 새 구간 지문으로 다시 서명하지 않는다
+    assert res.status_code == 409 and "새 퀴즈" in res.get_json()["error"]["message"]
+
+
+@needs_mongo
+def test_token_issued_under_previous_section_rule_cannot_be_submitted(guide):
+    app, client, chat, _ = guide
+    post = add_legacy_record(app, client)
+    before = len(checks_in_db(app))
+    from board.sections import quiz_sections, section_hash
+    from board.study_api import _quiz_signer
+    with app.app_context():  # 옛 버전 확인값: 새 구간 지문과 우연히 맞는 최악의 경우도 거절한다
+        token = _quiz_signer().dumps({"post_id": post["id"], "goal": RECORD_GOAL, "question": "옛 네트워크 질문",
+                                      "note_version": legacy_version("계층", REPRO_BODY), "section_index": 1,
+                                      "section_hash": section_hash(quiz_sections(REPRO_BODY)[1])})
+    res = client.post("/api/study/checks", json={"post_id": post["id"], "question": "옛 네트워크 질문", "answer": "답",
+                                                  "quiz_token": token, "section_index": 1})
+    assert res.status_code == 409
+    assert len(checks_in_db(app)) == before and not chat.of("judge")

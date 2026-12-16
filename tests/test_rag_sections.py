@@ -124,3 +124,71 @@ def test_t25_fingerprint_includes_chunk_rule_version_so_reindex_updates(tmp_path
     monkeypatch.undo()
     assert index.reindex([post]) == {"added": 0, "updated": 1, "deleted": 0, "unchanged": 0}
     assert index.reindex([post]) == {"added": 0, "updated": 0, "deleted": 0, "unchanged": 1}
+
+
+# --- 형식만 있는 구간 병합(구분선·공백·헤딩만): 인접 구간에 내용 그대로 붙이고 버리지 않는다 ---
+
+def sections_of(body):
+    parts = study.quiz_sections(body)
+    assert "".join(parts) == body  # 어떤 글자도 버리거나 바꾸지 않는다
+    return parts
+
+
+def test_leading_thematic_break_joins_the_first_heading_section_with_its_title():
+    body = "---\n\n# 2. 네트워크 계층\n\n계층을 나누는 이유.\n\n## 2.1 물리 계층\n\n신호."
+    parts = sections_of(body)
+    assert parts == ["---\n\n# 2. 네트워크 계층\n\n계층을 나누는 이유.\n\n", "## 2.1 물리 계층\n\n신호."]
+    assert [study.section_title(p) for p in parts] == ["2. 네트워크 계층", "2.1 물리 계층"]
+    assert study.display_section_titles(parts) == ["네트워크 계층", "물리 계층"]
+    chunks = body_chunks(body)  # RAG도 같은 번호·제목·구역
+    assert [(c["section_index"], c["section_title"], c["section"]) for c in chunks] == [
+        (0, "2. 네트워크 계층", "2. 네트워크 계층"), (1, "2.1 물리 계층", "2.1 물리 계층")]
+    assert chunks[0]["content"].startswith("---\n\n# 2. 네트워크 계층")
+
+
+@pytest.mark.parametrize("separator", ["---", "***", "___", " - - -", "* * *"])
+def test_middle_heading_with_only_a_break_joins_the_next_section(separator):
+    body = f"# A\n\n내용 a\n\n## 빈 장\n\n{separator}\n\n## C\n\n내용 c"
+    parts = sections_of(body)
+    assert parts == ["# A\n\n내용 a\n\n", f"## 빈 장\n\n{separator}\n\n## C\n\n내용 c"]
+    assert [study.section_title(p) for p in parts] == ["A", "C"]
+
+
+@pytest.mark.parametrize("tail", ["\n\n---\n", "\n\n# 부록\n\n---\n\n", "\n\n# 끝\n"])
+def test_format_only_tail_joins_the_previous_section(tail):
+    body = "# A\n\n내용 a\n\n# B\n\n내용 b" + tail
+    parts = sections_of(body)
+    assert parts == ["# A\n\n내용 a\n\n", "# B\n\n내용 b" + tail]
+    assert [study.section_title(p) for p in parts] == ["A", "B"]
+
+
+def test_format_only_document_stays_one_section():
+    assert sections_of("---\n\n# 제목만\n\n***\n") == ["---\n\n# 제목만\n\n***\n"]
+
+
+@pytest.mark.parametrize("intro", ["짧은 서론.", "![도식](x.png)", "```\n---\n```", "<br>", "> 인용"])
+def test_short_but_real_content_is_not_merged(intro):
+    parts = sections_of(f"{intro}\n\n# A\n\n내용")
+    assert parts == [f"{intro}\n\n", "# A\n\n내용"]
+
+
+def test_format_only_remainder_of_a_long_section_is_not_its_own_part():
+    main = "# 긴 장\n\n" + "x" * 2390 + ". "  # 2399자: 상한 분할이 바로 뒤 구분선만 남긴다
+    body = main + "\n---\n\n"
+    assert sections_of(body) == [body]  # 상한 초과는 형식 글자(구분선·공백)만큼만
+    big = "# 큰 장\n\n" + "문장입니다. " * 700 + "\n\n---\n"
+    parts = sections_of(big)
+    assert len(parts) >= 2 and all(len(p) <= study.SECTION_LIMIT for p in parts[:-1])
+    assert parts[-1].endswith("\n\n---\n") and "문장입니다" in parts[-1]
+
+
+def test_chunk_rule_version_changes_with_the_merge_rule_so_reindex_renumbers():
+    assert rag_documents.CHUNK_RULE_VERSION != "quiz-sections-v2"
+
+
+def test_separator_lines_inside_a_code_fence_split_are_content_not_format():
+    # 상한 분할이 펜스 중간을 자를 때: 펜스 안 '---'만 남은 조각도 코드 내용이므로 합치지 않는다(분할 뒤 처리 단계 직접 확인).
+    from board.sections import _merge_format_only
+    parts = ["# A\n\n```yaml\nkey: 1\n", "---\n---\n", "```\n\n끝"]
+    assert _merge_format_only(parts) == parts
+    assert _merge_format_only(["# A\n\n내용\n", "---\n"]) == ["# A\n\n내용\n---\n"]
