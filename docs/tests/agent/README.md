@@ -1,6 +1,6 @@
 # Agent 테스트 결과
 
-`pytest -q tests/test_agent.py` → **34개 통과** (2026-12-16, 오프라인: Gemini는 `FakeAgentLLM`, MCP는 진짜 서버 객체에 네트워크 없이 연결, 시세는 가짜)
+`pytest -q tests/test_agent.py` → **35개 통과** (2026-12-16, 오프라인: Gemini는 `FakeAgentLLM`, MCP는 진짜 서버 객체에 네트워크 없이 연결, 시세는 가짜)
 
 | 묶음 | 확인한 것 |
 | --- | --- |

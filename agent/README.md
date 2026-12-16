@@ -17,6 +17,7 @@
 | `run_log.py` | 실행 로그 `logs/agent_runs.jsonl` |
 | `history.py` | 세션별 최근 5턴 대화 기록 (메모리, 30분) |
 | `service.py` | 웹용 포장: 입력 검사, 분당 제한, MCP 연결, `ask_board` 구현 |
+| `try_agent.py` | 실제 Gemini로 테스트 질문 8개 실행 → `docs/tests/agent/real_run.json` |
 
 ## 실행
 
@@ -29,6 +30,13 @@ $r = Invoke-WebRequest -Uri http://localhost:5000/api/agent/run -Method Post -Co
 [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
 # 실행 로그
 Get-Content logs\agent_runs.jsonl -Encoding UTF8 -Tail 3
+```
+
+## 실제 Gemini로 확인
+
+```powershell
+docker compose exec web python -m agent.try_agent          # 8문항, 질문 사이 20초 (약 4분)
+docker compose exec web python -m agent.try_agent --only 6 # "AI로 점검"만
 ```
 
 ## 테스트

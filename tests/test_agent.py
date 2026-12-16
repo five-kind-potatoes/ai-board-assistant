@@ -323,3 +323,14 @@ def test_gemini_step_disables_auto_calling_and_keeps_raw_content():
     assert sent["contents"][1] is content
     fr = sent["contents"][2].parts[0].function_response
     assert fr.name == "get_price" and fr.id == "c1" and fr.response == {"result": {"price": 1}}
+
+
+# ---------- 실행 스크립트 (agent/try_agent.py) ----------
+
+def test_try_agent_runs_cases_with_post_id(make_service):
+    from agent.try_agent import CASES, run_cases
+    svc, llm = make_service(call("get_post", post_id=3),
+                            final(request_type="comment_summary", answer="요약 [#3].", post_ids=[3]))
+    out = run_cases(svc, [c for c in CASES if c["no"] == 4], pause=0, sleep=lambda s: None)
+    assert out[0]["request"]["post_id"] and out[0]["result"]["status"] == "ok"
+    assert sum(c["readme"] for c in CASES) == 5                  # README용 테스트 질문 5개
