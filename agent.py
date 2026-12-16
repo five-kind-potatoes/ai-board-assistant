@@ -239,8 +239,9 @@ class RagNotes:
         elif isinstance(result, dict):
             pid = result.get("post_id", result.get("id"))
             if isinstance(pid, int) and result.get("title"):
-                result["ref"] = self.number(f"게시판 #{pid} · {result['title']}", post_id=pid,
-                                            snippet=str(result.get("support_type") or result.get("amount") or ""))
+                amt = result.get("amount", result.get("support_amount"))
+                snip = result.get("support_type") or (f"최대 {amt // 10000:,}만원" if isinstance(amt, int) and amt >= 10000 else "")
+                result["ref"] = self.number(result["title"], post_id=pid, snippet=snip)
             for v in result.values():
                 if isinstance(v, (dict, list)):
                     self.mark_posts(v)

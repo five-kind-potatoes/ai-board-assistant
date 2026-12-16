@@ -126,7 +126,7 @@ def retrieve(question, sido=None, k=TOP_K, regions=None):
 def source_label(meta):
     """출처 문구. 예: '부산 시행계획 21쪽 · 청년 사회진입 활동비'"""
     if meta.get("source") == "post":
-        return f"게시판 #{meta.get('post_id')} · {meta.get('title', '')}"
+        return meta.get("title", "")   # 글 번호(DB id)는 사용자에게 의미 없어 제목만
     file = meta.get("file", "")
     name = next((v for k, v in SOURCE_NAMES.items() if file.startswith(k)), None)
     name = name or f"{meta.get('sido', '')} 시행계획"

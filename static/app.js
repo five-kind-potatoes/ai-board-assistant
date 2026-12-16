@@ -559,6 +559,10 @@ function renderSources(box, sources, answer) {
     snip.className = "src-snippet";
     snip.textContent = s.snippet || "";
     li.append(no, label, snip);
+    if (s.post_id) {  // 게시판 글 출처: 누르면 그 글 상세
+      li.classList.add("src-link");
+      li.addEventListener("click", () => openDetail(s.post_id));
+    }
     ol.append(li);
   }
   wrap.append(ol);

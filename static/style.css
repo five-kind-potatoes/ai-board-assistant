@@ -50,6 +50,8 @@ body { margin: 0; font-family: "Pretendard", "Malgun Gothic", sans-serif; backgr
 .answer-box .sources ol { list-style: none; padding-left: 0; margin: 0; }
 .answer-box .sources li { padding: 6px 8px; border-radius: 8px; margin: 2px 0; }
 .answer-box .sources .src-label { font-weight: 600; margin-left: 4px; }
+.answer-box .sources li.src-link { cursor: pointer; }
+.answer-box .sources li.src-link:hover .src-label { text-decoration: underline; color: #2563eb; }
 .answer-box .sources .src-snippet { color: #777; font-size: 12px; margin: 2px 0 0 26px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .answer-box .sources li.flash { animation: src-flash 1.6s ease-out; }
 @keyframes src-flash { 0%, 40% { background: #dfe7ff; } 100% { background: transparent; } }
