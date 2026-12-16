@@ -130,9 +130,11 @@ def test_api_persists_redacted_execution_log(tmp_path):
         app.extensions["mongo_client"].close()
 
 
-def test_api_uses_same_app_rag_error_and_logs_failed_step():
+def test_api_uses_same_app_rag_error_and_logs_failed_step(tmp_path):
     from board import create_app
-    app = create_app({"TESTING": True, "MONGO_DB_NAME": "unused_agent_read_only"})
+    # 실행 로그를 저장소 instance/가 아닌 임시 폴더에 쓴다(실서비스 로그 오염 방지).
+    app = create_app({"TESTING": True, "MONGO_DB_NAME": "unused_agent_read_only",
+                      "AGENT_LOG_PATH": str(tmp_path / "agent.jsonl")})
     try:
         result = app.test_client().post("/api/agent/run", json={"question": "TCP 찾아줘", "type": "question"})
         assert result.status_code == 200
