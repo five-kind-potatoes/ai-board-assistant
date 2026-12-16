@@ -452,3 +452,11 @@ def test_ended_policy_not_in_total():
     assert not estimate.confirmed({"apply_end": "2000-01-01"})
     assert estimate.confirmed({"apply_end": "2999-12-31"})
     assert estimate.confirmed({"apply_end": None})
+
+
+def test_new_mcp_tools_validate_input():
+    """신청 안내·비슷한 정책 도구: 잘못된 입력은 네트워크 없이 바로 오류"""
+    import mcp_server as m
+    assert m.get_apply_guide(0)["error"] == "INVALID_ARGUMENT"
+    assert m.find_similar_policies(1, n=0)["error"] == "INVALID_ARGUMENT"
+    assert m.find_similar_policies(1, n=11)["error"] == "INVALID_ARGUMENT"

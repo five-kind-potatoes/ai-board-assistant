@@ -41,6 +41,8 @@ def summarize_result(result):
         return f"verdict={result['verdict']}"
     if "auto" in result:                                       # estimate_benefit
         return f"자동 {result['auto']['total']:,}원, 신청 {result['apply']['total']:,}원, 대출 최대 {result['loan']['max_limit']:,}원"
+    if "guide_source" in result:                               # get_apply_guide
+        return f"안내 {result['guide_source']}"
     if "links" in result:                                      # get_policy_sources
         return f"링크 {len(result['links'])}개, PDF {len(result['documents'])}건 ({result['pdf_search']})"
     if "candidates" in result:
@@ -518,6 +520,97 @@ def get_policy_sources(post_id: int, include_pdf: bool = True) -> dict:
             pdf_search = f"unavailable ({type(e).__name__})"
     return {"post_id": post_id, "title": post["title"], "links": links,
             "documents": documents, "pdf_search": pdf_search, "missing": missing}
+
+
+# ───────── 신청 안내·비슷한 정책·정책 원문 Resource ─────────
+@functools.lru_cache(maxsize=256)
+def youth_api_policy(plcy_no):
+    """온통청년 API에서 정책 1건 원본(dict) 조회. 신청 방법·제출 서류는 DB에 저장하지 않아 그때그때 가져옴"""
+    import os, requests
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).parent / ".env")
+    r = requests.get("https://www.youthcenter.go.kr/go/ythip/getPlcy",
+                     params={"apiKeyNm": os.environ["YOUTH_API_KEY"], "pageNum": 1, "pageSize": 1,
+                             "rtnType": "json", "plcyNo": plcy_no}, timeout=20)
+    items = r.json()["result"]["youthPolicyList"]
+    return items[0] if items and items[0].get("plcyNo") == plcy_no else None
+
+
+@mcp.tool()
+@logged
+def get_apply_guide(post_id: int) -> dict:
+    """정책 1개의 신청 안내: 신청 방법, 제출 서류, 심사·발표, 신청 기간, 신청 링크.
+    온통청년 글은 API 원본에서 가져옴(guide_source=youthcenter). 시행계획에서 옮긴 글처럼 원본이 없으면
+    신청 방법·서류는 빈칸이고 guide_source=none (본문·get_policy_sources로 확인)"""
+    if post_id < 1:
+        return bad("post_id는 1 이상의 정수")
+    post = db.get_post(post_id)
+    if post is None:
+        return {"error": "NOT_FOUND", "message": f"{post_id}번 글이 없음"}
+    guide = {"post_id": post_id, "title": post["title"], "apply_period": post.get("apply_period"),
+             "apply_url": post.get("apply_url"), "method": "", "documents": "", "screening": "",
+             "guide_source": "none"}
+    plcy_no = (post.get("source_id") or "").split(":")[0]
+    if plcy_no:
+        guide["youthcenter_url"] = YOUTHCENTER_URL.format(plcy_no)
+        try:
+            p = youth_api_policy(plcy_no)
+        except Exception as e:           # API가 죽어도 DB에 있는 기간·링크는 돌려줌
+            guide["guide_source"] = f"unavailable ({type(e).__name__})"
+            p = None
+        if p:
+            guide.update(method=(p.get("plcyAplyMthdCn") or "").strip(), documents=(p.get("sbmsnDcmntCn") or "").strip(),
+                         screening=(p.get("srngMthdCn") or "").strip(), guide_source="youthcenter")
+    return guide
+
+
+@mcp.tool()
+@logged
+def find_similar_policies(post_id: int, n: int = 5, other_region_only: bool = False) -> dict:
+    """이 정책과 내용이 비슷한 다른 정책 n개(최대 10). 저장된 글 벡터를 그대로 써서 임베딩 호출 없음.
+    other_region_only=true면 다른 시도 정책만. 제목이 같은 글(같은 사업의 지역별 글)은 뺌"""
+    if post_id < 1:
+        return bad("post_id는 1 이상의 정수")
+    if not 1 <= n <= MAX_RESULTS:
+        return bad(f"n은 1~{MAX_RESULTS}")
+    post = db.get_post(post_id)
+    if post is None:
+        return {"error": "NOT_FOUND", "message": f"{post_id}번 글이 없음"}
+    import rag
+    got = rag._collection.get(where={"$and": [{"source": "post"}, {"post_id": post_id}]}, include=["embeddings"])
+    if not len(got["ids"]):
+        return {"error": "NOT_FOUND", "message": f"{post_id}번 글은 검색용 벡터가 없음 (시행계획에서 옮긴 글)"}
+    res = rag._collection.query(query_embeddings=[got["embeddings"][0]], n_results=n * 4 + 1, where={"source": "post"})
+    same, out = norm(post["title"]), []
+    for m, d in zip(res["metadatas"][0], res["distances"][0]):
+        p = db.get_post(m["post_id"])
+        if not p or p["id"] == post_id or norm(p["title"]) == same:
+            continue
+        if other_region_only and p.get("sido") == post.get("sido"):
+            continue
+        out.append({"id": p["id"], "title": p["title"], "sido": p.get("sido"), "sigungu": p.get("sigungu"),
+                    "category": p.get("category"), "amount": p.get("support_amount"),
+                    "support_type": p.get("support_type"), "apply_period": p.get("apply_period"),
+                    "distance": round(d, 3)})
+        if len(out) == n:
+            break
+    return {"post_id": post_id, "title": post["title"], "count": len(out), "posts": out}
+
+
+@mcp.resource("policy://{post_id}", name="policy", mime_type="text/markdown",
+              description="정책 글 원문 (제목·지역·대상·금액·기간·링크·본문). 댓글은 빼고 정책 내용만")
+def policy_resource(post_id: str) -> str:
+    post = db.get_post(int(post_id)) if post_id.isdigit() else None
+    if post is None:
+        raise ValueError(f"{post_id}번 정책이 없음")
+    amount = f"{post['support_amount']:,}원" if post.get("support_amount") else "공고 확인"
+    rows = [("지역", f"{post.get('sido') or ''} {post.get('sigungu') or ''}".strip()), ("분야", post.get("category")),
+            ("나이", f"{post.get('age_min') or ''}~{post.get('age_max') or ''}세"), ("대상", post.get("eligible_status") or "공고 확인"),
+            ("제외", post.get("exclude_status")), ("특수 조건", post.get("special_need")), ("지원", post.get("support_type")),
+            ("금액(연 최대)", amount), ("신청 기간", post.get("apply_period")), ("신청 링크", post.get("apply_url")),
+            ("기관", post.get("agency"))]
+    meta = "\n".join(f"- {k}: {v}" for k, v in rows if v)
+    return f"# {post['title']}\n\n{meta}\n\n{post.get('body') or ''}\n"
 
 
 if __name__ == "__main__":

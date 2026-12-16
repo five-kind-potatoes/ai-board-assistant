@@ -44,14 +44,14 @@ REQUEST_TYPES = [
     ("amount", "받을 수 있는 금액 계산", r"얼마|금액|총액|합계|몇\s*만\s*원|받을\s*수\s*있는\s*돈"),
     ("recommend", "정책 추천", r"추천|뭐\s*신청|무엇을\s*신청|어떤\s*정책|골라"),
     ("eligibility", "자격 판정", r"자격|대상이|해당\s*돼|해당되|받을\s*수\s*있|신청\s*할\s*수\s*있|되나|될까"),
-    ("source", "출처·신청 링크", r"출처|링크|어디서\s*신청|신청\s*방법|홈페이지|원문"),
+    ("source", "출처·신청 링크", r"출처|링크|어디서\s*신청|신청\s*방법|서류|홈페이지|원문"),
     ("summary", "글·댓글 요약", r"요약|댓글"),
 ]
 TYPE_HINTS = {
     "amount": "estimate_benefit으로 금액을 계산하고, 필요하면 rag_search로 근거를 보탬",
     "recommend": "recommend_policies로 후보를 받고(사용자가 말한 상황·원하는 것은 need에 그대로 넣음), 필요하면 check_eligibility·rag_search로 확인함",
     "eligibility": "정책을 rag_search 또는 search_posts로 찾은 뒤 그 글 번호로 check_eligibility를 부름",
-    "source": "search_posts로 글 번호를 찾고 get_policy_sources로 링크·PDF 쪽을 가져옴",
+    "source": "search_posts로 글 번호를 찾고 get_policy_sources로 링크·PDF 쪽을, 신청 방법·서류는 get_apply_guide로 가져옴",
     "summary": "search_posts로 글 번호를 찾고 summarize_thread 또는 get_post를 씀",
     "post_check": "detect_duplicate로 비슷한 글을 찾고, 가장 비슷한 글을 get_post로 열어 비교함",
     "policy_qa": "rag_search로 근거 자료를 찾아 답함",

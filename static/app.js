@@ -610,6 +610,7 @@ const TOOL_NAMES = {
   rag_search: "정책 자료 검색", search_posts: "게시글 검색", get_post: "글 조회", detect_duplicate: "중복 글 찾기",
   summarize_thread: "글·댓글 요약", check_eligibility: "자격 판정", estimate_benefit: "금액 계산",
   recommend_policies: "정책 추천", get_policy_sources: "출처·링크",
+  get_apply_guide: "신청 안내", find_similar_policies: "비슷한 정책 찾기",
 };
 function renderToolsUsed(box, tools) {
   const div = document.createElement("div");
