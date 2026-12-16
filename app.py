@@ -170,6 +170,25 @@ def agent_run():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/posts/<int:post_id>/ask", methods=["POST"])   # 상세 팝업 '이 사업에 대해 물어보기'
+def post_ask(post_id):
+    data = request.get_json() or {}
+    message, profile, err = read_question(data)
+    if err:
+        return err
+    if not message:
+        return jsonify({"error": "질문을 입력해 주세요"}), 400
+    try:
+        from rag import ask_post
+        r = ask_post(post_id, message, profile)
+    except Exception as e:
+        app.logger.exception("post_ask 실패")
+        return jsonify({"error": str(e)}), 500
+    if r is None:
+        return jsonify({"error": "없는 정책"}), 404
+    return jsonify(r)
+
+
 @app.route("/api/rag/ask", methods=["POST"])     # 과제 명세용: 도구 없이 RAG만 (검색 → LLM 답변)
 def rag_ask():
     data = request.get_json() or {}

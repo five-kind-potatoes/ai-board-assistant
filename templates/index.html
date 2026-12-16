@@ -275,6 +275,12 @@
           <div id="d-type" class="muted"></div>
           <a id="d-link" class="btn link" target="_blank" rel="noopener">신청 링크 ↗</a>
           {% if admin %}<button id="d-delete" class="btn btn-danger hidden" type="button">정책 삭제</button>{% endif %}
+          <form id="d-ask-form" class="post-ask">
+            <div class="money-label">이 사업에 대해 물어보기</div>
+            <textarea id="d-ask" rows="2" maxlength="300" placeholder="예: 공무원도 돼? 필요 서류는?"></textarea>
+            <button class="btn" type="submit">질문</button>
+            <div id="d-ask-answer" class="post-ask-answer hidden"></div>
+          </form>
         </aside>
       </div>
       <div class="comments">

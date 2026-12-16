@@ -221,3 +221,6 @@ body:not(.intro-mode) #intro { display: none; }
 
 .tools-used { margin-top: 12px; font-size: 13px; }
 #new-check-result { min-height: 0; max-height: 320px; overflow-y: auto; }
+.post-ask { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eee; display: flex; flex-direction: column; gap: 6px; }
+.post-ask textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px; border: 1px solid #ddd; border-radius: 8px; font: inherit; font-size: 13px; }
+.post-ask-answer { font-size: 13px; line-height: 1.55; white-space: pre-wrap; background: #f6f8ff; border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow-y: auto; }

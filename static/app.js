@@ -186,6 +186,8 @@ async function openDetail(id) {
     if (p.apply_url) { link.href = p.apply_url; link.classList.remove("disabled"); }
     else { link.removeAttribute("href"); link.classList.add("disabled"); }
     renderComments(data.comments || p.comments || []);
+    $("#d-ask").value = "";
+    $("#d-ask-answer").classList.add("hidden");
     $("#detail-modal").classList.remove("hidden");
   } catch (e) {
     alert("상세 불러오기 실패: " + e.message);
@@ -208,6 +210,28 @@ $("#comment-form").addEventListener("submit", async (e) => {
   } catch (err) {
     alert("댓글 등록 실패: " + err.message);
   }
+});
+
+// 상세 팝업 질문: 이 글 하나만 읽고 답함 (검색 없음)
+$("#d-ask-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("#d-ask").value.trim();
+  if (!q) return;
+  const out = $("#d-ask-answer"), btn = e.target.querySelector("button"), id = currentPostId;
+  out.textContent = "답변 만드는 중…";
+  out.classList.remove("hidden");
+  btn.disabled = true;
+  try {
+    const data = await api(`/api/posts/${id}/ask`, { method: "POST", body: JSON.stringify({ message: q, profile: lastProfile }) });
+    if (id === currentPostId) out.textContent = data.answer;   // 그새 다른 글을 열었으면 버림
+  } catch (err) {
+    out.textContent = "답변 실패: " + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("#d-ask").addEventListener("keydown", (e) => {   // Enter 전송, Shift+Enter 줄바꿈
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#d-ask-form").requestSubmit(); }
 });
 
 // ===== 정책 등록 =====
