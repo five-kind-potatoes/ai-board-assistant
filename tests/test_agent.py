@@ -376,3 +376,10 @@ def test_duplicate_candidates_get_dates(make_service):
                           final(request_type="duplicate_check", answer="비슷한 글 [#1]이 있습니다.", post_ids=[1]))
     r = svc.run({"question": "이 글 올려도 돼? " + draft["title"]})
     assert r["posts"] and r["posts"][0]["created_at"]
+
+
+def test_demo_comments_insert_once(app):
+    from db.demo_comments import insert_demo_comments
+    first = insert_demo_comments()
+    assert first["inserted"] == 11 and len(first["posts"]) == 2
+    assert insert_demo_comments()["inserted"] == 0                  # 두 번째 실행은 넣지 않음
