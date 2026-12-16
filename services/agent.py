@@ -473,8 +473,10 @@ def _dates(today=None):
 
 def _server_env(run_id, extra=None):
     """에이전트가 띄우는 감자밭 서버의 환경 변수.
-    POTATO_MEMBER는 넘기지 않아요 (할 일 tool은 본인용). 근거 링크는 웹 화면에서 바로 열리게 상대 주소로 받아요."""
-    return {"POTATO_CALLER": "agent", "POTATO_RUN_ID": run_id, "POTATO_BASE_URL": "", **(extra or {})}
+    POTATO_MEMBER는 넘기지 않아요 (할 일 tool은 본인용). 근거 링크는 웹 화면에서 바로 열리게 상대 주소로 받아요.
+    하위 프로세스는 셸의 환경 변수를 물려받지 않아서, 웹 앱과 같은 DB를 읽게 MONGO_URI, MONGO_DB를 넘겨요."""
+    db_env = {name: os.environ[name] for name in ("MONGO_URI", "MONGO_DB") if os.environ.get(name)}
+    return {**db_env, "POTATO_CALLER": "agent", "POTATO_RUN_ID": run_id, "POTATO_BASE_URL": "", **(extra or {})}
 
 
 async def run_async(message, context=None, server_env=None):
