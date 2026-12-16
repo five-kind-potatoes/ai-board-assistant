@@ -1,0 +1,95 @@
+"""홈 피드 20개 + 더보기 (app/feed.py, GET / 와 GET /feed/more)."""
+import re
+
+from app.feed import PAGE_SIZE, feed_page, normalize
+
+
+def _post(i, created, sentiment="neutral", author="collector", coins=("BTC",), bull=0):
+    return {"id": i, "created_at": created, "sentiment": sentiment, "author": author, "coins": list(coins),
+            "reactions": {"bullish": bull, "bearish": 0}, "comment_count": 0}
+
+
+def _posts(n):
+    return [_post(i, f"2026-12-16T{i // 60:02d}:{i % 60:02d}:00") for i in range(1, n + 1)]
+
+
+def test_first_page_is_newest_20_with_cursor():
+    page, cursor = feed_page(_posts(45))
+    assert len(page) == PAGE_SIZE == 20
+    assert [p["id"] for p in page[:3]] == [45, 44, 43]
+    assert cursor is not None
+
+
+def test_cursor_walks_all_posts_without_gaps_or_repeats():
+    posts = _posts(45)
+    seen, cursor = [], None
+    while True:
+        page, cursor = feed_page(posts, cursor=cursor)
+        seen += [p["id"] for p in page]
+        if cursor is None:
+            break
+    assert seen == list(range(45, 0, -1))
+
+
+def test_new_post_after_first_page_does_not_shift_next_page():
+    """수집기가 새 글을 넣어도 2페이지가 밀리지 않습니다 (커서 = 마지막 글 기준)."""
+    posts = _posts(45)
+    first, cursor = feed_page(posts)
+    posts.append(_post(99, "2026-12-16T23:59:00"))
+    second, _ = feed_page(posts, cursor=cursor)
+    assert second[0]["id"] == first[-1]["id"] - 1
+
+
+def test_same_time_posts_are_ordered_by_id():
+    posts = [_post(i, "2026-12-16T10:00:00") for i in range(1, 26)]
+    first, cursor = feed_page(posts)
+    second, _ = feed_page(posts, cursor=cursor)
+    assert [p["id"] for p in first + second] == list(range(25, 0, -1))
+
+
+def test_tabs_and_coin_filter():
+    posts = [_post(1, "2026-12-16T01:00:00", "bullish"), _post(2, "2026-12-16T02:00:00", "bearish", coins=("ETH",)),
+             _post(3, "2026-12-16T03:00:00", author="student01", coins=("ETH",))]
+    assert [p["id"] for p in feed_page(posts, tab="bullish")[0]] == [1]
+    assert [p["id"] for p in feed_page(posts, tab="bearish")[0]] == [2]
+    assert [p["id"] for p in feed_page(posts, tab="user")[0]] == [3]
+    assert [p["id"] for p in feed_page(posts, coin="ETH")[0]] == [3, 2]
+
+
+def test_popular_sort_uses_offset_cursor():
+    posts = [_post(i, f"2026-12-16T00:{i:02d}:00", bull=i) for i in range(1, 26)]
+    first, cursor = feed_page(posts, sort="popular")
+    assert first[0]["id"] == 25 and cursor == "20"
+    second, cursor2 = feed_page(posts, sort="popular", cursor=cursor)
+    assert [p["id"] for p in second] == [5, 4, 3, 2, 1] and cursor2 is None
+
+
+def test_normalize_drops_unknown_values():
+    assert normalize("<script>", "btc ", "views") == ("", "BTC", "latest")
+
+
+def _ids(html):
+    return [int(x) for x in re.findall(r'<article class="news-item">\s*<div class="news-when">.*?href="/posts/(\d+)"', html, re.S)]
+
+
+def test_home_shows_20_and_more_button(client):
+    html = client.get("/").get_data(as_text=True)
+    assert len(_ids(html)) == 20
+    assert 'id="more-btn"' in html and "더보기" in html
+
+
+def test_feed_more_returns_rest_and_no_next_cursor(client):
+    html = client.get("/").get_data(as_text=True)
+    cursor = re.search(r'data-cursor="([^"]+)"', html).group(1)
+    res = client.get("/feed/more", query_string={"cursor": cursor})
+    assert res.status_code == 200
+    more = _ids(res.get_data(as_text=True))
+    assert len(more) == 13 and not set(more) & set(_ids(html))     # fixture 33개 = 20 + 13
+    assert res.headers["X-Next-Cursor"] == ""
+
+
+def test_home_tab_filter_hides_more_button_when_few(client):
+    html = client.get("/?tab=bearish").get_data(as_text=True)
+    assert 'aria-current="page">악재' in html
+    assert 'id="more-btn"' not in html
+    assert 0 < len(_ids(html)) < 20

@@ -1,4 +1,4 @@
-"""홈 화면용 더미 데이터(키워드, 관심 코인)와 화면 헬퍼.
+"""홈 화면 헬퍼 (호재/악재 비율, 인기 점수, 날짜 표시).
 
 게시글은 DB(db/)에 있고, 수집기(collector/)가 실제 뉴스로 채웁니다.
 마켓 시세는 더미를 지우고 마켓 탭(app/market.py, 업비트 실시세)으로 옮겼습니다.
@@ -6,16 +6,6 @@
 """
 from collections import Counter
 from datetime import datetime
-
-# 키워드로 보는 이슈 (롤링 바)
-DUMMY_KEYWORDS = [
-    {"keyword": "ETF 자금 유입", "headline": "비트코인·이더리움 현물 ETF 동반 순유입", "post_id": 1},
-    {"keyword": "거래소 보안", "headline": "해외 거래소 해킹 의혹, 일부 출금 중단", "post_id": 3},
-    {"keyword": "금리", "headline": "연준 위원 \"인하 서두를 필요 없다\"", "post_id": 5},
-]
-
-# 관심 코인 (로그인 기능이 없으므로 고정 더미)
-DUMMY_WATCHLIST = ["BTC", "ETH"]
 
 SENTIMENT_LABELS = {"bullish": "호재", "bearish": "악재", "neutral": "중립"}
 _WEEKDAYS = "월화수목금토일"
@@ -40,27 +30,20 @@ def sentiment_summary(posts):
     }
 
 
-def group_by_date(posts, today="2026-12-11"):
-    """최신순 게시글을 날짜별로 묶습니다. [(라벨, [게시글...]), ...]"""
-    groups = {}
-    for post in sorted(posts, key=lambda p: p["created_at"], reverse=True):
-        day = post["created_at"][:10]
-        groups.setdefault(day, []).append(post)
-    result = []
-    for day, items in groups.items():
-        d = datetime.fromisoformat(day)
-        label = f"{d.year}년 {d.month}월 {d.day}일 {_WEEKDAYS[d.weekday()]}요일"
-        if day == today:
-            label = "오늘, " + label
-        result.append((label, items))
-    return result
+def popular_score(p):
+    """많이 본 순 점수: 반응(호재+악재) + 댓글 x10. (조회수는 따로 세지 않습니다)"""
+    return p["reactions"]["bullish"] + p["reactions"]["bearish"] + p["comment_count"] * 10
 
 
 def popular_posts(posts, limit=4):
     """반응(호재+악재)과 댓글 수가 많은 순."""
-    def score(p):
-        return p["reactions"]["bullish"] + p["reactions"]["bearish"] + p["comment_count"] * 10
-    return sorted(posts, key=score, reverse=True)[:limit]
+    return sorted(posts, key=popular_score, reverse=True)[:limit]
+
+
+def korean_date(iso):
+    """'2026-12-16T10:05:00' -> '2026년 12월 16일 수요일'"""
+    d = datetime.fromisoformat(iso[:10])
+    return f"{d.year}년 {d.month}월 {d.day}일 {_WEEKDAYS[d.weekday()]}요일"
 
 
 def mentioned_coins(posts):

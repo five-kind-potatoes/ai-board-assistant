@@ -1,15 +1,13 @@
 {% extends "base.html" %}
-{% from "_macros.html" import sentiment_badge, coin_chips %}
+{% from "_macros.html" import sentiment_badge %}
 {% block content %}
-{# 홈 피드: 가운데 한 줄 레이아웃.
-   마켓 사이드바는 상단 「마켓」 탭(/market)으로 옮겼고, 키워드 롤링 바는 템플릿에서만 뺐습니다.
-   (pages.index는 keywords를 계속 넘기므로 나중에 다시 넣을 수 있음) #}
+{# 홈 = 뉴스룸. 구성은 코인 뉴스 사이트의 뉴스룸 화면을 참고했습니다 (배치만 참고, 브랜드 요소 없음).
+   제목 + 호재/악재 막대 → 주요 소식 카드 3개 → 탭 → 정렬·코인 → 목록 20개 + 더보기 #}
 <div class="home">
 
-  {# 1. 제목 + 가는 시장 분위기 막대 (호재/악재 지표는 서비스 핵심이라 한 줄로 유지) #}
   <header class="home-head">
-    <h1>속보</h1>
-    {# 분류가 끝난 글만으로 계산합니다 (app/dummy_data.py sentiment_summary). 분류 전 글이 있으면 "n/m건" 표시 #}
+    <h1>뉴스룸</h1>
+    {# 분류가 끝난 글만으로 계산합니다 (app/dummy_data.py sentiment_summary). 분류 전 글이 있으면 "분류 n/m" 표시 #}
     <div class="mood" aria-label="오늘의 시장 분위기" title="분류된 글 {{ sentiment.classified }}/{{ sentiment.total }}건 기준">
       <span class="mood-label up">호재 {{ sentiment.ratio.bullish }}%</span>
       <span class="mood-bar">
@@ -24,78 +22,49 @@
     </div>
   </header>
 
-  {# 2. 가벼운 하이라이트 두 칸: 박스 안에 박스를 넣지 않고 제목 목록만 #}
-  {% if must_see %}
-  <section class="highlights" aria-label="하이라이트">
-    <div>
-      <h2>지금 꼭 봐야 할 소식</h2>
-      <ul class="hl-list">
-        {% for p in must_see %}
-        <li><a class="clamp-1" href="/posts/{{ p.id }}">{{ p.title }}</a><span class="muted">{{ p.created_at|hhmm }}</span></li>
-        {% endfor %}
-      </ul>
-    </div>
-    <div>
-      <h2>인기 소식</h2>
-      <ol class="rank">
-        {% for p in popular %}
-        <li><a class="clamp-1" href="/posts/{{ p.id }}">{{ p.title }}</a></li>
-        {% endfor %}
-      </ol>
-    </div>
+  {% if featured %}
+  <section class="hl-cards" aria-label="지금 꼭 봐야 할 소식">
+    {% for p in featured %}
+    <a class="hl-card" href="/posts/{{ p.id }}">
+      <span class="hl-meta">{% if p.sentiment != "neutral" %}{{ sentiment_badge(p.sentiment) }}{% endif %}<span class="muted">{{ p.created_at|hhmm }}</span></span>
+      <b class="clamp-2">{{ p.title }}</b>
+    </a>
+    {% endfor %}
   </section>
   {% endif %}
 
-  {# 3. 필터 한 줄 (feed.js가 data-* 속성을 읽음) #}
-  <section class="filters" aria-label="필터" data-watchlist="{{ watchlist|join(',') }}" data-top-coin="{{ coins[0] if coins else '' }}">
-    <button type="button" class="chip-btn" data-filter="watchlist">☆ 관심 코인</button>
-    {% if coins %}<button type="button" class="chip-btn" data-filter="top">많이 언급된 코인 ({{ coins[0] }})</button>{% endif %}
-    <span class="spacer"></span>
-    <select id="filter-coin" aria-label="코인">
-      <option value="">코인 전체</option>
-      {% for c in coins %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
-    </select>
-    <select id="filter-period" aria-label="기간">
-      <option value="">기간 전체</option>
-      <option value="1">오늘</option>
-      <option value="2">최근 2일</option>
-    </select>
-  </section>
-
-  {# 4. 날짜별 타임라인: 왼쪽 시간 배지 + 세로선, 카드 테두리 없이 얇은 구분선만 #}
-  <section class="feed" aria-label="뉴스 피드" data-today="{{ today }}">
-    {% if not groups %}<p class="muted empty-all">아직 소식이 없습니다.</p>{% endif %}
-    {% for label, items in groups %}
-    <div class="date-group">
-      <h3 class="date-head">{{ label }}</h3>
-      {% for post in items %}
-      <article class="post" data-coins="{{ post.coins|join(',') }}" data-day="{{ post.created_at[:10] }}">
-        <span class="time-badge">{{ post.created_at|hhmm }}</span>
-        <div class="post-main">
-          <h4><a href="/posts/{{ post.id }}">{{ post.title }}</a></h4>
-          <p class="summary clamp-3">{{ post.summary }}</p>
-          <button type="button" class="link-btn expand">펼쳐보기</button>
-          <div class="chips">
-            {% if post.sentiment != "neutral" %}{{ sentiment_badge(post.sentiment) }}{% endif %}
-            {% if post.is_ai_summary %}<span class="ai-chip">AI 번역</span>{% endif %}
-            {% if post.author != "collector" %}<span class="user-chip">사용자 글</span>{% endif %}
-            {{ coin_chips(post.coins) }}
-            {# 과제 요구사항(목록에 작성자·태그·작성일)이라 태그는 옅은 글자로 유지 #}
-            {% for tag in post.tags %}<span class="tag">#{{ tag }}</span>{% endfor %}
-          </div>
-          <div class="post-foot">
-            <span class="react bullish" title="호재 반응">▲ {{ post.reactions.bullish }}</span>
-            <span class="react bearish" title="악재 반응">▼ {{ post.reactions.bearish }}</span>
-            <a href="/posts/{{ post.id }}#comments">💬 {{ post.comment_count }}</a>
-            <span>{{ post.author }} · {{ post.created_at[5:10]|replace("-", ".") }} {{ post.created_at|hhmm }}</span>
-            {% if post.source_url %}<a class="source" href="{{ post.source_url }}" target="_blank" rel="noopener">{{ post.source }} ↗</a>{% endif %}
-          </div>
-        </div>
-      </article>
-      {% endfor %}
-    </div>
+  {# 탭·정렬·코인은 모두 주소(?tab=&sort=&coin=)로 서버에 보냅니다. 20개씩 자르므로 브라우저에서 거르면 결과가 틀어집니다. #}
+  <nav class="seg-tabs" aria-label="분류">
+    {% for key, label in tabs.items() %}
+    <a href="?{{ {'tab': key, 'sort': sort, 'coin': coin}|urlencode }}" class="{{ 'active' if key == tab }}"
+       {% if key == tab %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
-    <p class="empty muted" hidden>조건에 맞는 소식이 없습니다.</p>
+  </nav>
+
+  <div class="feed-bar">
+    {% for key, label in sorts.items() %}
+    <a class="pill {{ 'active' if key == sort }}" href="?{{ {'tab': tab, 'sort': key, 'coin': coin}|urlencode }}">{{ label }}</a>
+    {% endfor %}
+    <span class="spacer"></span>
+    <form method="get" class="coin-form">
+      <input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="sort" value="{{ sort }}">
+      <select name="coin" aria-label="코인" onchange="this.form.submit()">
+        <option value="">코인 전체</option>
+        {% for c in coins %}<option value="{{ c }}" {{ 'selected' if c == coin }}>{{ c }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit">적용</button></noscript>
+    </form>
+  </div>
+
+  <section class="news-list" aria-label="뉴스 피드"
+           data-tab="{{ tab }}" data-sort="{{ sort }}" data-coin="{{ coin }}">
+    <div id="news-items">
+      {% include "_feed_items.html" %}
+    </div>
+    {% if not items %}<p class="muted empty">조건에 맞는 소식이 없습니다.</p>{% endif %}
+    {% if next_cursor %}
+    <button type="button" class="more-btn" id="more-btn" data-cursor="{{ next_cursor }}">더보기</button>
+    {% endif %}
   </section>
 </div>
 {% endblock %}
