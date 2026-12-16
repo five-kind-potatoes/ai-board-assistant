@@ -447,11 +447,13 @@ def recommend_policies(gender: str, age: int, sido: str, status: str, income: in
         local = bool(sigungu) and post.get("sigungu") == sigungu
         explicit = post.get("status_check") == "eligible" and "전체" not in db._split(post.get("eligible_status"))
         cash = bool(post.get("support_amount"))
-        key = (not local, not cash, not explicit, state != "open", -(post.get("support_amount") or 0))   # 작을수록 앞
+        special = post.get("special_check") == "need"   # 신혼부부·군장병 등 특수 조건 필요 → 맨 뒤
+        key = (special, not local, not cash, not explicit, state != "open", -(post.get("support_amount") or 0))   # 작을수록 앞
         why = ([f"시군구 일치({sigungu})"] if local else []) + \
               (["지원 금액 있음"] if cash else ["금액 없음(교육·서비스 등)"]) + \
               ([f"대상 범위에 {p['status']} 포함"] if explicit else []) + \
-              [f"지금 신청 가능({when})" if state == "open" else f"기간 확인 필요({when})"]
+              [f"지금 신청 가능({when})" if state == "open" else f"기간 확인 필요({when})"] + \
+              ([f"{post['special_need']} 대상일 때만"] if special else [])
         ranked.append((key, post, why))
     ranked.sort(key=lambda x: x[0])
 
