@@ -7,7 +7,7 @@
 
   <header class="home-head">
     <h1>뉴스룸</h1>
-    {# 분류가 끝난 글만으로 계산합니다 (app/dummy_data.py sentiment_summary). 분류 전 글이 있으면 "분류 n/m" 표시 #}
+    {# 분류가 끝난 글만으로 계산합니다 (app/view_helpers.py sentiment_summary). 분류 전 글이 있으면 "분류 n/m" 표시 #}
     {# 막대 = 분류가 끝난 글 전체(100%)를 호재·중립·악재로 나눈 비율. 아래 숫자 세 개의 합은 항상 100입니다. #}
     <div class="mood" aria-label="시장 분위기: 호재 {{ sentiment.ratio.bullish }}%, 중립 {{ sentiment.ratio.neutral }}%, 악재 {{ sentiment.ratio.bearish }}%"
          title="분류된 글 {{ sentiment.classified }}건 기준">

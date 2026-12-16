@@ -1,7 +1,6 @@
-"""홈 화면 헬퍼 (호재/악재 비율, 인기 점수, 날짜 표시).
+"""화면용 헬퍼 (호재/악재 비율, 인기 점수, 날짜 표시, 많이 언급된 코인).
 
 게시글은 DB(db/)에 있고, 수집기(collector/)가 실제 뉴스로 채웁니다.
-마켓 시세는 더미를 지우고 마켓 탭(app/market.py, 업비트 실시세)으로 옮겼습니다.
 헬퍼 함수는 db.repository.post_to_dict()가 만든 dict를 받습니다.
 """
 from collections import Counter

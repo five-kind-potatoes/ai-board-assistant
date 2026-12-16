@@ -10,7 +10,7 @@
 
 게시글 수가 수천 개 수준이라 지금은 전체를 읽어 파이썬에서 거릅니다. 많아지면 SQL 조건으로 옮기면 됩니다.
 """
-from app.dummy_data import popular_score
+from app.view_helpers import popular_score
 
 PAGE_SIZE = 20
 

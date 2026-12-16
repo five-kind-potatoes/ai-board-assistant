@@ -7,8 +7,7 @@
   코인 10개를 요청 1번에 묶고, 결과를 CACHE_SECONDS 동안 재사용하므로
   브라우저 탭을 여러 개 열어도 업비트 호출은 최대 3초에 1번입니다.
 
-시세는 DB에 저장하지 않습니다. MCP 단계에서 수집기가 같은 fetch_tickers()로
-30분마다 prices 테이블에 스냅숏을 남기도록 붙일 예정입니다.
+시세는 DB에 저장하지 않습니다. MCP tool get_price(mcp_server/tools/market.py)도 같은 TickerCache로 조회합니다.
 """
 import logging
 import threading

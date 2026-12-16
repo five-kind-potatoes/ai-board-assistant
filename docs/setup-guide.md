@@ -1,5 +1,10 @@
 # 개발 환경 세팅 가이드 (Windows + Docker Desktop)
 
+> **한눈에**
+> - 순서: 프로그램 설치(1장) → clone(2장) → `.env`에 `GOOGLE_API_KEY`(3장) → `docker compose up -d --build` + 첫 수집(4장)
+> - 명령은 모두 VS Code 터미널(PowerShell)에서 실행
+> - 막히면 6장(자주 나는 문제), git 습관은 7장
+
 이 문서는 **처음부터 끝까지 순서대로** 따라 하면 이 프로젝트를 내 PC의 Docker 컨테이너 안에서 실행할 수 있도록 쓴 가이드입니다.
 단계를 건너뛰지 말고 위에서부터 하나씩 진행하세요. 각 단계마다 **기대 결과**와 **막힐 때** 해결법이 있습니다.
 
@@ -19,7 +24,7 @@
 ## 목차
 
 1. [사전 준비: 프로그램 설치와 확인](#1-사전-준비-프로그램-설치와-확인)
-2. [레포 받기: C:\Claude에 clone하고 브랜치 전환](#2-레포-받기-cclaude에-clone하고-브랜치-전환)
+2. [레포 받기: C:\Claude에 clone하기](#2-레포-받기-cclaude에-clone하기)
 3. [.env 만들기와 API 키 발급](#3-env-만들기와-api-키-발급)
 4. [Docker로 실행하기](#4-docker로-실행하기)
 5. [VS Code에서 컨테이너 안에서 작업하기](#5-vs-code에서-컨테이너-안에서-작업하기)
@@ -165,7 +170,7 @@ code --version
 
 ---
 
-## 2. 레포 받기: C:\Claude에 clone하고 브랜치 전환
+## 2. 레포 받기: C:\Claude에 clone하기
 
 ### 2-1. 작업 폴더 만들기 ⚠️ 미검증 (PowerShell)
 
@@ -204,45 +209,22 @@ code .
 - 처음 GitHub에 접근하면 로그인 창이 뜰 수 있습니다. 브라우저에서 GitHub 로그인 후 승인하세요.
 - `destination path 'coin-feed-assistant' already exists` → 이미 받아 둔 폴더가 있습니다. 그 폴더로 들어가서 `git pull`을 하거나, 폴더를 지우고 다시 clone하세요.
 
-### 2-3. 브랜치 전환
+### 2-3. 최신 상태 받기 ✅ 검증됨 (git 명령)
 
-지금 Docker 설정은 PR 브랜치 `claude/project-thread-mg2yis`에 있습니다. **PR이 main에 머지되기 전**에는 이 브랜치를, **머지된 후**에는 `main`을 씁니다.
+작업은 `main` 브랜치에서 합니다. 이미 clone해 둔 폴더라면 시작 전에 최신을 받습니다.
 
 ```powershell
 cd C:\Claude\coin-feed-assistant
-git fetch origin
-git branch -a
-```
-
-**머지 전** ✅ 검증됨 (git 명령)
-
-```powershell
-git switch claude/project-thread-mg2yis
-git pull
-```
-
-**머지 후** ✅ 검증됨 (git 명령)
-
-```powershell
 git switch main
 git pull
-```
-
-확인:
-
-```powershell
 git status
-dir
 ```
 
-**기대 결과**: `git status` 첫 줄이 `On branch claude/project-thread-mg2yis` (또는 `main`), `Your branch is up to date`이고, `dir` 결과에 `Dockerfile`, `docker-compose.yml`이 보입니다.
+**기대 결과**: `On branch main`, `Your branch is up to date with 'origin/main'`
 
 **막힐 때**
-- `git switch`가 없다는 오류 → Git이 오래된 버전입니다. `git checkout claude/project-thread-mg2yis`를 대신 쓰세요.
-- `invalid reference` → `git fetch origin`을 먼저 했는지 확인하세요. PR이 이미 머지되고 브랜치가 삭제됐다면 `main`을 쓰면 됩니다.
-- `Your local changes would be overwritten` → 수정한 파일이 있습니다. 7장의 `git stash`를 보세요.
-
-VS Code에서는 왼쪽 아래 상태 표시줄의 브랜치 이름을 눌러서 전환할 수도 있습니다. ⚠️ 미검증
+- `Your local changes would be overwritten` → 수정한 파일이 있습니다. 7-5의 `git stash`를 보세요.
+- `git switch`가 없다는 오류 → Git이 오래된 버전입니다. `git checkout main`을 대신 쓰세요.
 
 ---
 
@@ -261,11 +243,11 @@ notepad .env
 **기대 결과**: 메모장에 아래와 비슷한 내용이 열립니다.
 
 ```text
+# 이 파일을 .env로 복사해서 값을 채우세요. ...
 FLASK_DEBUG=1
-LLM_PROVIDER=gemini
+
+# ===== 필수 =====
 GOOGLE_API_KEY=
-ANTHROPIC_API_KEY=
-EMBEDDING_MODEL=gemini-embedding-2
 ...
 ```
 
@@ -277,7 +259,7 @@ GOOGLE_API_KEY=AIza로시작하는키값
 
 저장할 때 메모장에서 **인코딩은 UTF-8**인지 확인하세요 (메모장 저장 창 아래쪽).
 
-> 지금 단계(Day 0~1)에서는 키가 없어도 앱이 실행됩니다. LLM을 쓰는 Day 2부터 키가 필요합니다.
+> 필수 값은 `GOOGLE_API_KEY` 하나입니다. 키가 없어도 게시판 화면은 뜨지만, 번역·분류·RAG·AI 도우미·"AI로 점검"은 동작하지 않습니다.
 > `.env` 파일이 아예 없어도 `docker compose up`은 실행됩니다 (✅ 검증됨). 다만 키가 필요한 기능은 동작하지 않습니다.
 
 ### 3-2. API 키 발급처 ⚠️ 미검증 (외부 사이트 화면은 바뀔 수 있음)
@@ -285,7 +267,6 @@ GOOGLE_API_KEY=AIza로시작하는키값
 | 변수 | 어디서 | 비고 |
 | --- | --- | --- |
 | `GOOGLE_API_KEY` | Google AI Studio: https://aistudio.google.com/apikey | Gemini 무료 등급으로 시작. Google 계정 로그인 → **Create API key** |
-| `ANTHROPIC_API_KEY` | Anthropic Console: https://console.anthropic.com/ | Claude로 바꿀 때만 필요. 유료 크레딧 필요 |
 
 무료 등급의 호출 한도와 조건은 자주 바뀝니다. 발급할 때 각 사이트의 현재 안내를 확인하세요.
 
@@ -321,7 +302,7 @@ docker compose up --build
 무슨 일이 일어나나:
 1. `python:3.12-slim` 이미지를 받습니다 (처음 한 번).
 2. `requirements.txt`의 패키지를 이미지 안에 설치합니다. **처음엔 몇 분 걸립니다** (Chroma 등이 큼).
-3. 컨테이너 `coin-feed-web`을 띄우고 Flask 서버를 5000번 포트로 실행합니다.
+3. 컨테이너 3개를 띄웁니다: `coin-feed-web`(Flask, 5000번 포트), `coin-feed-mcp`(MCP 서버, 8000번), `coin-feed-collector`(30분 수집).
 
 **기대 결과**: 마지막 부분에 아래와 비슷한 로그가 나오고 멈춰 있습니다 (서버가 계속 실행 중인 상태).
 
@@ -337,7 +318,7 @@ coin-feed-web  |  * Debugger is active!
 
 브라우저에서 http://localhost:5000 을 엽니다.
 
-**기대 결과**: "코인 피드 도우미" 화면에 **오늘의 시장 분위기** 게이지, 시세 줄, 뉴스 카드가 보이고, 오른쪽 아래 **AI 도우미** 버튼을 누르면 채팅 팝업이 열립니다. 맨 아래에 "투자 조언이 아닙니다" 문구가 있습니다.
+**기대 결과**: **CoinBrief** 로고와 뉴스룸 화면(호재/중립/악재 비율, 주요 소식, 뉴스 목록)이 보이고, 오른쪽 아래 **AI 도우미** 버튼을 누르면 채팅 팝업이 열립니다. 맨 아래에 "투자 조언이 아닙니다" 문구가 있습니다. (DB가 비어 있으면 목록 대신 "아직 게시글이 없습니다" → 4-9의 수집 명령)
 
 API 확인 (PowerShell 새 창): ⚠️ 미검증 (PowerShell 명령) / 같은 요청은 ✅ 검증됨
 
@@ -354,7 +335,7 @@ cd C:\Claude\coin-feed-assistant
 docker compose exec web pytest
 ```
 
-**기대 결과**: `22 passed` (Day 1 기준, 테스트가 늘어나면 숫자도 늘어남)
+**기대 결과**: `302 passed` (2026-12-16 기준, 테스트가 늘어나면 숫자도 늘어남)
 
 ### 4-4. 중지, 재시작, 백그라운드 실행 ✅ 검증됨
 
@@ -367,7 +348,7 @@ docker compose exec web pytest
 | 재시작 | `docker compose restart` |
 | 두 번째부터 실행 (빌드 생략) | `docker compose up` |
 
-**기대 결과**: `docker compose ps`에 `coin-feed-web`이 `Up` 상태(또는 `running`)로 보입니다.
+**기대 결과**: `docker compose ps`에 `coin-feed-web`, `coin-feed-mcp`, `coin-feed-collector`가 `Up` 상태(또는 `running`)로 보입니다.
 
 ### 4-5. 로그 보기 ✅ 검증됨
 
@@ -408,7 +389,7 @@ docker compose up
 docker compose build --no-cache
 ```
 
-### 4-9. DB와 뉴스 수집 ✅ 수동 수집 검증됨 (12-12) · ⚠️ 30분 자동 수집은 미검증
+### 4-9. DB와 뉴스 수집 ✅ Windows 실측 (수동 수집 12-12, 30분 자동 수집 12-15)
 
 게시글·댓글·반응은 SQLite 파일(컨테이너 안 `/data/db/coin_feed.db`, `db-data` 볼륨)에 저장됩니다.
 
@@ -427,7 +408,7 @@ docker compose exec web python -m collector.run
 - **30분 자동 수집**: `docker compose up -d`를 하면 `web`과 함께 `collector` 컨테이너도 뜹니다. 뜨자마자 한 번 수집하고, 그 뒤 30분마다 수집 → 호재/악재 분류 → 색인을 합니다. 아래 명령은 모두 VS Code 터미널에서 실행합니다.
 
 ```powershell
-docker compose ps                      # web, collector 둘 다 running 인지
+docker compose ps                      # web, mcp, collector 모두 running 인지
 docker compose logs -f collector       # 회차 기록 실시간 보기 (Ctrl+C로 나가기. 컨테이너는 계속 돎)
 docker compose stop collector          # 자동 수집 잠시 멈춤 (다시: docker compose start collector)
 ```
@@ -711,7 +692,7 @@ git stash pop      # 보관한 수정 내용 되돌리기
 | 파일 | 내용 |
 | --- | --- |
 | `Dockerfile` | `python:3.12-slim`에 `requirements.txt`를 설치합니다. 코드보다 의존성을 먼저 복사해서, 코드만 바뀌면 패키지 설치를 다시 하지 않습니다 (빌드 캐시) |
-| `docker-compose.yml` | 서비스 `web` 하나. 포트 `5000:5000`, `.env` 주입(없어도 실행됨), 소스 폴더 마운트(`.:/app`), 데이터 볼륨 2개 |
+| `docker-compose.yml` | 서비스 3개가 같은 이미지·볼륨을 씀: `web`(포트 `5000:5000`), `mcp`(포트 `127.0.0.1:8000:8000`, MCP 서버), `collector`(30분 수집). `.env` 주입(없어도 실행됨), 소스 폴더 마운트(`.:/app`), 데이터 볼륨 2개 |
 | `.dockerignore` | `.env`, `*.db`, `chroma/`, `.venv` 등을 이미지에서 뺍니다. 그래서 **키가 이미지에 들어가지 않습니다** ✅ 검증됨 (이미지 안에 `.env` 없음 확인) |
 | `.devcontainer/devcontainer.json` | VS Code Dev Containers가 `web` 서비스 안에서 작업하도록 하는 설정 |
 | `.gitattributes` | 줄바꿈을 LF로 고정 |
@@ -728,7 +709,7 @@ git stash pop      # 보관한 수정 내용 되돌리기
 - `docker compose config` 문법 검사 통과
 - `docker compose up --build`로 이미지 빌드 및 실행 (검증 환경 네트워크 때문에 빌드 시 프록시 인증서만 추가, 6-6 참고)
 - http://localhost:5000 응답 200
-- `docker compose exec web pytest` → 22 passed (Day 1 기준)
+- `docker compose exec web pytest` → 22 passed (처음 작성 당시 기준. 지금은 4-3 참고)
 - 컨테이너 안에서 `google.genai`, `chromadb`, `mcp`, `feedparser`, `apscheduler`, `requests` import 성공
 - 컨테이너 환경 변수 `DATABASE_PATH=/data/db/coin_feed.db`, `/data/db`, `/data/chroma` 볼륨 존재 확인
 - 레포 폴더에 `.env`가 있는 상태로 빌드해도 이미지 안에 `.env` 없음 확인
