@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.db
+.env
+chroma_db/
+data/_cache/
+board.db.bak*
+chroma_db_bak*/
+logs/
+*.ipynb
