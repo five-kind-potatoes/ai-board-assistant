@@ -353,6 +353,8 @@ document.querySelectorAll(".est-search").forEach((inp) =>
 // 결과 목록 배지: 상태 판정 불가 → 공고 확인 필요 / 소득 판정 불가(모름·상한 미상) → 소득 조건 확인 필요
 function checkBadges(p) {
   let html = "";
+  if (p.apply_end && p.apply_end < new Date().toISOString().slice(0, 10))
+    return `<span class="badge check">${esc(p.apply_end)} 마감 · 합계 제외</span>`;
   if (p.status_check === "unknown" && p.special_check !== "need") html += '<span class="badge check">공고 확인 필요 · 합계 제외</span>';
   if (p.special_check === "need") html += `<span class="badge check">${esc(p.special_need.replaceAll(",", "·"))} 대상 · 합계 제외</span>`;
   if (p.income_check === "unknown") html += '<span class="badge check">소득 조건 확인 필요</span>';

@@ -444,3 +444,11 @@ def test_match_special_rules():
     assert db.match_special(p, {"special": ["자녀양육"]}) == "ok"
     assert db.match_special(p, {"special": ["자녀양육"], "foreigner": True}) == "excluded"
     assert db.match_special({}, {"foreigner": True}) == "ok"
+
+
+def test_ended_policy_not_in_total():
+    """마감일 지난 정책은 합계에서 빠짐, 마감일 없는(상시) 정책은 그대로"""
+    import estimate
+    assert not estimate.confirmed({"apply_end": "2000-01-01"})
+    assert estimate.confirmed({"apply_end": "2999-12-31"})
+    assert estimate.confirmed({"apply_end": None})

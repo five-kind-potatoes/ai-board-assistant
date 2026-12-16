@@ -4,6 +4,7 @@ estimate.py - '나 얼마 받아?' 합계 계산 (app.py /api/estimate와 mcp_se
 """
 import json
 import re
+from datetime import date
 
 import db
 from scripts.import_youth_api import SKIP_WORDS
@@ -35,9 +36,15 @@ def amount_unclear(p):
     return False
 
 
+def ended(p):
+    """신청 마감일이 지난 정책"""
+    return bool(p.get("apply_end")) and p["apply_end"] < date.today().isoformat()
+
+
 def confirmed(p):
-    """합계에 넣을 정책: 직업 상태가 확인되고(공고 확인 필요 아님) 특수 조건이 없거나 맞는 것"""
-    return p.get("status_check", "eligible") == "eligible" and p.get("special_check", "ok") == "ok"
+    """합계에 넣을 정책: 직업 상태가 확인되고(공고 확인 필요 아님) 특수 조건이 없거나 맞고, 마감 안 된 것"""
+    return (p.get("status_check", "eligible") == "eligible" and p.get("special_check", "ok") == "ok"
+            and not ended(p))
 
 
 def summarize(posts):
