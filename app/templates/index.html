@@ -64,7 +64,7 @@
 
   {# 4. 날짜별 타임라인: 왼쪽 시간 배지 + 세로선, 카드 테두리 없이 얇은 구분선만 #}
   <section class="feed" aria-label="뉴스 피드" data-today="{{ today }}">
-    {% if not groups %}<p class="muted empty-all">아직 게시글이 없습니다. 수집기를 실행하면 최신 뉴스가 채워집니다.</p>{% endif %}
+    {% if not groups %}<p class="muted empty-all">아직 소식이 없습니다.</p>{% endif %}
     {% for label, items in groups %}
     <div class="date-group">
       <h3 class="date-head">{{ label }}</h3>
@@ -77,7 +77,7 @@
           <button type="button" class="link-btn expand">펼쳐보기</button>
           <div class="chips">
             {% if post.sentiment != "neutral" %}{{ sentiment_badge(post.sentiment) }}{% endif %}
-            {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 번역</span>{% endif %}
+            {% if post.is_ai_summary %}<span class="ai-chip">AI 번역</span>{% endif %}
             {% if post.author != "collector" %}<span class="user-chip">사용자 글</span>{% endif %}
             {{ coin_chips(post.coins) }}
             {# 과제 요구사항(목록에 작성자·태그·작성일)이라 태그는 옅은 글자로 유지 #}

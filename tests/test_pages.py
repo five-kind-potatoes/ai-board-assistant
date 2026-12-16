@@ -20,7 +20,7 @@ def test_detail_page_shows_comments_and_ai_button(client):
     res = client.get("/posts/3")
     html = res.get_data(as_text=True)
     assert res.status_code == 200
-    assert "커뮤니티 반응" in html and "분석 보기" in html and "투자 조언이 아닙니다" in html
+    assert "커뮤니티 반응" in html and "요약 보기" in html and "투자 조언이 아닙니다" in html
 
 
 def test_detail_page_404(client):
@@ -30,3 +30,11 @@ def test_detail_page_404(client):
 def test_write_page_has_form_and_ai_check_button(client):
     html = client.get("/posts/new").get_data(as_text=True)
     assert 'name="title"' in html and 'name="tags"' in html and "AI로 점검" in html
+
+
+def test_pages_load_astryx_theme_before_own_css(client):
+    """Astryx 테마 CSS가 우리 style.css보다 먼저 와야 우리 규칙이 이깁니다."""
+    html = client.get("/").get_data(as_text=True)
+    assert 'data-astryx-theme="neutral"' in html
+    assert html.index("vendor/astryx/theme-neutral.css") < html.index("css/style.css")
+    assert client.get("/static/vendor/astryx/theme-neutral.css").status_code == 200
