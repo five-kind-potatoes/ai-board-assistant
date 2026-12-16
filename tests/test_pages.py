@@ -3,7 +3,7 @@
 
 def test_home_shows_feed_with_author_tags_and_date(client):
     html = client.get("/").get_data(as_text=True)
-    for text in ["뉴스룸", "오늘의 시장 분위기", "최신 뉴스", "많이 본 뉴스", "투자 조언이 아닙니다", "AI 도우미",
+    for text in ["뉴스룸", "시장 분위기", "중립", "최신 뉴스", "많이 본 뉴스", "투자 조언이 아닙니다", "AI 도우미",
                  "#ETF", "student03", "2026년 12월 11일"]:
         assert text in html, text
     # 홈 단순화(12-12): 마켓 사이드바와 키워드 롤링 바는 홈에서 뺐습니다.

@@ -93,3 +93,16 @@ def test_home_tab_filter_hides_more_button_when_few(client):
     assert 'aria-current="page">악재' in html
     assert 'id="more-btn"' not in html
     assert 0 < len(_ids(html)) < 20
+
+
+def test_sentiment_percentages_always_sum_to_100():
+    from app.dummy_data import _percentages
+    assert _percentages({"bullish": 1, "bearish": 1, "neutral": 1}) == {"bullish": 34, "bearish": 33, "neutral": 33}
+    assert sum(_percentages({"bullish": 13, "bearish": 30, "neutral": 58}).values()) == 100
+    assert _percentages({"bullish": 0, "bearish": 0, "neutral": 0}) == {"bullish": 0, "bearish": 0, "neutral": 0}
+
+
+def test_home_mood_shows_neutral_share(client):
+    html = client.get("/").get_data(as_text=True)
+    m = re.search(r"호재 (\d+)%</span>\s*<span class=\"mood-neutral\">중립 (\d+)%</span>\s*<span class=\"down\">악재 (\d+)%", html)
+    assert m and sum(map(int, m.groups())) == 100

@@ -11,6 +11,22 @@ SENTIMENT_LABELS = {"bullish": "호재", "bearish": "악재", "neutral": "중립
 _WEEKDAYS = "월화수목금토일"
 
 
+def _percentages(counts):
+    """개수를 정수 %로 바꾸되 합이 정확히 100이 되게 합니다 (최대 나머지 방식).
+
+    각각 반올림하면 33.4/33.3/33.3 → 33/33/33 처럼 합이 99나 101이 될 수 있어서,
+    먼저 내림한 뒤 남은 %를 소수점 이하가 큰 항목부터 1씩 나눠 줍니다. 분류된 글이 없으면 모두 0.
+    """
+    total = sum(counts.values())
+    if not total:
+        return {key: 0 for key in counts}
+    exact = {key: value * 100 / total for key, value in counts.items()}
+    result = {key: int(v) for key, v in exact.items()}
+    for key in sorted(exact, key=lambda k: exact[k] - result[k], reverse=True)[:100 - sum(result.values())]:
+        result[key] += 1
+    return result
+
+
 def sentiment_summary(posts):
     """호재/악재/중립 개수와 비율. 나중에는 MCP tool get_sentiment_stats가 같은 계산을 합니다.
 
@@ -24,7 +40,7 @@ def sentiment_summary(posts):
     classified = sum(counts.values())
     return {
         "counts": counts,
-        "ratio": {key: round(value * 100 / (classified or 1)) for key, value in counts.items()},
+        "ratio": _percentages(counts),
         "classified": classified,
         "total": len(posts),
     }
