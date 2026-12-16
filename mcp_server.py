@@ -415,8 +415,8 @@ def estimate_benefit(gender: str, age: int, sido: str, status: str, income: int 
     every = res["auto"]["posts"] + res["apply"]["posts"] + res["loan"]["posts"]
     return {
         "profile": dict(p, sigungu=sigungu or "전체", category=category or "전체"),
-        "auto": dict(box(res["auto"]), total=res["auto"]["total"]),
-        "apply": dict(box(res["apply"]), total=res["apply"]["total"]),
+        "auto": dict(box(res["auto"]), total=res["auto"]["total"], ended_total=res["auto"]["ended_total"]),   # ended_total: 합계 중 신청 마감된 금액
+        "apply": dict(box(res["apply"]), total=res["apply"]["total"], ended_total=res["apply"]["ended_total"]),
         "loan": dict(box(res["loan"]), max_limit=res["loan"]["max_limit"]),
         "etc_count": len(res["etc"]["posts"]),                                     # 금액 없는 현물·교육 등
         "unknown_count": sum(1 for x in every if "unknown" in (x.get("status_check"), x.get("income_check"))),

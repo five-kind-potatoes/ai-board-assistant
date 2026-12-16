@@ -320,7 +320,10 @@ document.querySelectorAll(".modal").forEach((m) => {
 const isCash = (p) => !!p.support_amount && !(p.support_type || "").includes("대출");
 
 function renderEstimateBox(kind, box) {
-  $(`#est-${kind}-total`).textContent = box.total ? "연 최대 " + box.total.toLocaleString("ko-KR") + "원" : "0원";
+  $(`#est-${kind}-total`).textContent = box.total
+    ? "연 최대 " + box.total.toLocaleString("ko-KR") + "원"
+      + (box.ended_total ? ` (신청마감: ${box.ended_total.toLocaleString("ko-KR")}원)` : "")  // 합계 중 이미 마감된 금액
+    : "0원";
   estPosts[kind] = box.posts;
   renderEstList(kind);
 }
@@ -378,7 +381,7 @@ document.querySelectorAll(".est-search").forEach((inp) =>
 function checkBadges(p) {
   let html = "";
   if (p.apply_end && p.apply_end < new Date().toISOString().slice(0, 10))
-    return `<span class="badge check">${esc(p.apply_end)} 마감 · 합계 제외</span>`;
+    return `<span class="badge ended">${esc(p.apply_end)} 마감</span>`;
   if (p.status_check === "unknown" && p.special_check !== "need") html += '<span class="badge check">공고 확인 필요 · 합계 제외</span>';
   if (p.special_check === "need") html += `<span class="badge check">${esc(p.special_need.replaceAll(",", "·"))} 대상 · 합계 제외</span>`;
   if (p.income_check === "unknown") html += '<span class="badge check">소득 조건 확인 필요</span>';

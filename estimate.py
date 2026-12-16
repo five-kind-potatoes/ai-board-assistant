@@ -42,22 +42,23 @@ def ended(p):
 
 
 def confirmed(p):
-    """합계에 넣을 정책: 직업 상태가 확인되고(공고 확인 필요 아님) 특수 조건이 없거나 맞고, 마감 안 된 것"""
-    return (p.get("status_check", "eligible") == "eligible" and p.get("special_check", "ok") == "ok"
-            and not ended(p))
+    """합계에 넣을 정책: 직업 상태가 확인되고(공고 확인 필요 아님) 특수 조건이 없거나 맞는 것.
+    마감된 정책도 합계에 넣고, 그중 마감 금액은 ended_total로 따로 보여 줌"""
+    return p.get("status_check", "eligible") == "eligible" and p.get("special_check", "ok") == "ok"
 
 
 def summarize(posts):
     """금액 있는 정책 목록 → {합계, 정책 목록}. 합계는 confirmed만, 목록은 confirmed 먼저"""
     return {
         "total": sum(p["support_amount"] for p in posts if confirmed(p)),  # 1년 기준 최대액 합 (연 기준)
+        "ended_total": sum(p["support_amount"] for p in posts if confirmed(p) and ended(p)),   # 그중 신청 마감된 금액
         "posts": confirmed_first(posts),
     }
 
 
 def confirmed_first(posts):
     """합계에 든 정책을 앞에, 확인 필요·특수 조건 필요 정책을 뒤에 (안에서는 원래 순서)"""
-    return sorted(posts, key=lambda p: not confirmed(p))
+    return sorted(posts, key=lambda p: (ended(p), not confirmed(p)))   # 마감된 사업은 맨 아래
 
 
 def summarize_loan(posts):

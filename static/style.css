@@ -140,6 +140,7 @@ body { margin: 0; font-family: "Pretendard", "Malgun Gothic", sans-serif; backgr
 .estimate-form .invalid { border-color: #e11d48; background: #fff1f2; }
 .est-error { color: #e11d48; font-size: 13px; margin: -6px 0 12px; }
 .badge.check { background: #fef3c7; color: #92400e; font-size: 11px; margin: 0 0 0 6px; }
+.badge.ended { background: #e5e7eb; color: #4b5563; font-size: 11px; margin: 0 0 0 6px; }
 
 .ask-title { font-size: 16px; margin: 8px 0 10px; }
 .ask-title small { font-size: 12px; font-weight: 400; margin-left: 6px; }

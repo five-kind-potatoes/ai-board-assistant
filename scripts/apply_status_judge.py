@@ -20,13 +20,26 @@ SPECIAL_WORDS = {"신혼부부": r"신혼|혼인|결혼", "임신·출산": r"�
                  "가족돌봄": r"가족돌봄|돌봄", "군장병": r"장병|병사|군\s*복무|전역|입대|군인|간부", "예술인": r"예술", "연구자": r"연구|박사|석사",
                  "농어촌 거주": r"농어촌|농촌|어촌"}
 
+# 특수 조건 단어가 이런 말 근처에만 나오면 필수가 아니라 우대·금액 차등 (예: '미혼 3억원, 신혼 4억원', '신혼부부 우대')
+OPTIONAL_NEAR = re.compile(r"우대|가산|가점|우선|추가\s*지원|상향|인상|미혼(?![모부])|비혼")
+
+
+def required_special(s, text):
+    """특수 조건 s가 본문에 필수 조건으로 나오는지: 우대·차등 문맥이 아닌 곳에 한 번이라도 나오면 True"""
+    if s == "신혼부부" and re.search(r"미혼(?![모부])|비혼", text):
+        return False                     # 미혼도 대상이면 신혼은 필수 조건이 아님 (금액·소득 기준만 다름)
+    for m in re.finditer(SPECIAL_WORDS[s], text):
+        if not OPTIONAL_NEAR.search(text[max(0, m.start() - 25): m.end() + 25]):
+            return True
+    return False
+
 
 def checked(j, text, before):
     """LLM 판정 중 본문 근거가 있는 것만 남김 → (eligible, special)"""
     eligible = j["eligible"]
     if "전체" in db._split(before) and eligible != ["전체"] and not JOB_WORDS.search(text):
         eligible = ["전체"]          # 직업 단어가 없는데 좁히면 LLM 오판으로 봄
-    special = [s for s in j.get("special", []) if re.search(SPECIAL_WORDS[s], text)]
+    special = [s for s in j.get("special", []) if required_special(s, text)]
     return eligible, special
 
 

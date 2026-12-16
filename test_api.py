@@ -446,12 +446,13 @@ def test_match_special_rules():
     assert db.match_special({}, {"foreigner": True}) == "ok"
 
 
-def test_ended_policy_not_in_total():
-    """마감일 지난 정책은 합계에서 빠짐, 마감일 없는(상시) 정책은 그대로"""
+def test_ended_total_shown_separately():
+    """마감된 정책도 합계에 들어가고, 그 금액은 ended_total로 따로 나옴. 마감일 없는(상시) 정책은 마감 아님"""
     import estimate
-    assert not estimate.confirmed({"apply_end": "2000-01-01"})
-    assert estimate.confirmed({"apply_end": "2999-12-31"})
-    assert estimate.confirmed({"apply_end": None})
+    s = estimate.summarize([{"support_amount": 100, "apply_end": "2000-01-01"},
+                            {"support_amount": 50, "apply_end": "2999-12-31"},
+                            {"support_amount": 30, "apply_end": None}])
+    assert (s["total"], s["ended_total"]) == (180, 100)
 
 
 def test_new_mcp_tools_validate_input():
