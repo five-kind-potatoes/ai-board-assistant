@@ -28,7 +28,7 @@ flowchart LR
     subgraph PROJECT["이 프로젝트 — 같은 컴퓨터에서 실행"]
         WEB["앱 클라이언트<br/>브라우저 JS"]
         subgraph MCP["MCP 서버 프로세스 — python -m board.mcp_server"]
-            TOOL["FastMCP: save_markdown_note"] --> BRIDGE["mcp_tools: BoardClient"]
+            TOOL["FastMCP: save_markdown_note · search_notes · get_study_status"] --> BRIDGE["mcp_tools: BoardClient"]
         end
         subgraph APP["앱 서버 프로세스 — python run.py"]
             API["Flask HTTP API"] --> SERVICE["posts_service: 글 저장"]
@@ -52,21 +52,21 @@ flowchart LR
 | **MCP 서버** | `board/mcp_server.py`의 별도 stdio 프로세스다. `mcp_tools.py`가 앱 서버에 로컬 HTTP로 요청하며 DB·Chroma·Gemini는 직접 열지 않는다. MCP용 HTTP 포트는 없다. |
 | **외부 MCP 호스트** | 이 프로젝트 밖의 AI 앱·IDE 등이다. 그 안의 MCP 클라이언트가 **같은 컴퓨터에서** MCP 서버를 자식 프로세스로 실행하고, 표준 입출력(stdin/stdout)으로 도구 목록·호출·결과를 주고받는다. 네트워크를 통한 원격 MCP 서버 접속은 현재 구현하지 않았다. |
 
-`save_markdown_note(markdown)`은 **MCP 호스트 → MCP 서버(stdio) → 앱 서버(HTTP)** 순서로 `POST /api/editor/suggest`(제목·태그·구간 제목 제안), `POST /api/posts`(저장·RAG 갱신 시도), `GET /api/rag/posts/{id}`(색인 상태), `GET /api/graph/posts/{id}/links`(새 글이 낀 연결만 확인)를 호출한다. 따라서 앱 서버가 먼저 켜져 있어야 하며, MCP 호스트만으로 글을 저장할 수 없다. 색인 실패 시 글 저장은 성공할 수 있으므로 반환된 상태를 확인한다. 향후 `Agent`와 추가 MCP 도구도 DB와 별도의 게시글 원본을 두지 않는다.
+`save_markdown_note(markdown)`은 **MCP 호스트 → MCP 서버(stdio) → 앱 서버(HTTP)** 순서로 `POST /api/editor/suggest`(제목·태그·구간 제목 제안), `POST /api/posts`(저장·RAG 갱신 시도), `GET /api/rag/posts/{id}`(색인 상태), `GET /api/graph/posts/{id}/links`(새 글이 낀 연결만 확인)를 호출한다. 따라서 앱 서버가 먼저 켜져 있어야 하며, MCP 호스트만으로 글을 저장할 수 없다. 색인 실패 시 글 저장은 성공할 수 있으므로 반환된 상태를 확인한다. 읽기 도구 `search_notes`(→ `GET /api/posts/search`)와 `get_study_status`(→ `GET /api/study/status`, 고른 Notebook이면 `GET /api/study/concepts/{id}`·`GET /api/posts/{id}`)도 같은 방식으로 앱 서버 HTTP만 부른다. 향후 `Agent`도 DB와 별도의 게시글 원본을 두지 않는다.
 
 ## 3. 현재 소스 구조와 책임
 
-아래는 현재 작업 트리 코드의 역할이다. MCP는 기본 도구 1개(`save_markdown_note`)만 있고 과제의 tool 3개·Agent 모듈은 아직 없다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
+아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 3개(`save_markdown_note`·`search_notes`·`get_study_status`, 2026-12-16)이고 Agent 모듈은 아직 없다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
 
 | 서버 스크립트 | 역할 |
 |---|---|
 | `run.py`, `board/__init__.py` | `.env` 로드·서버 실행 / Flask 앱 생성, DB·AI 의존성 연결, 오류 처리·라우트 등록, CLI 명령 |
-| `posts_api.py`, `posts_validation.py`, `posts_store.py` | 게시글·댓글 HTTP 경로 / 입력·상한 검사 / MongoDB 저장·조회·직렬화 |
+| `posts_api.py`, `posts_validation.py`, `posts_store.py` | 게시글·댓글 HTTP 경로(키워드·Page Flags·KST 기간 검색 `GET /api/posts/search` 포함) / 입력·상한 검사(검색 조건 `validate_search`는 MCP와 공유) / MongoDB 저장·조회·직렬화 |
 | `posts_service.py` | 글 작성·수정의 검증 → 저장 → RAG 갱신 흐름(HTTP 없음). 웹 HTTP API가 쓰고, MCP 도구도 서버 HTTP를 거쳐 같은 경계를 밟는다. 문서 파싱·중복·실패 정책은 미정 |
 | `uploads_api.py`, `image_store.py` | 이미지 업로드·제공 HTTP 경로 / 이미지 형식·크기 검사 및 파일 저장 |
 | `rendering.py`, `sections.py` | 안전한 Markdown·코드·수식 HTML 변환과 헤딩 위치 / 퀴즈·RAG가 공유하는 노트 구간 분할, AI 구간 제목·note 분류(`section_meta`) 해석 |
-| `mcp_tools.py`, `mcp_server.py` | MCP 도구 본체: Markdown 한 건을 실행 중인 게시판 서버의 웹 경로로 저장(`POST /api/editor/suggest` → `POST /api/posts` → `GET /api/rag/posts/{id}`·`/api/graph/posts/{id}/links`로 색인·간선 확인). 로컬 http 원점만 허용, 입력 검증·오류 코드·`board.mcp` 호출 로그, 저장 응답을 못 받으면 재시도하지 않음(`save_unconfirmed`) / stdio MCP 서버(`python -m board.mcp_server`, 도구 1개). MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않아 6절의 동시 접근 금지를 지키면서 웹 작성과 같은 `create_post`·RagSync 즉시 색인을 밟는다 |
-| `rag_api.py`, `rag_answer.py` | RAG 질문·일반 설명·노트 초안 HTTP 경로, 글별 색인 상태 `GET /api/rag/posts/{id}`(읽기 전용: 조각 지문이 현재 내용과 같으면 indexed, 옛 지문 stale, 없음 not_indexed) / Gemini 설명·출처 있는 답변·근거 부족 처리 |
+| `mcp_tools.py`, `mcp_server.py` | MCP 도구 본체: Markdown 한 건을 실행 중인 게시판 서버의 웹 경로로 저장(`POST /api/editor/suggest` → `POST /api/posts` → `GET /api/rag/posts/{id}`·`/api/graph/posts/{id}/links`로 색인·간선 확인). 로컬 http 원점만 허용, 입력 검증·오류 코드·`board.mcp` 호출 로그, 저장 응답을 못 받으면 재시도하지 않음(`save_unconfirmed`) / 읽기 도구 `search_notes`·`get_study_status`(고른 Notebook만 `POST /api/study/concepts/{id}/summary`로 서버 AI 내용 요약 1회, 실패 시 `available: false`) / stdio MCP 서버(`python -m board.mcp_server`, 도구 3개). MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않아 6절의 동시 접근 금지를 지키면서 웹 작성과 같은 `create_post`·RagSync 즉시 색인을 밟는다 |
+| `rag_api.py`, `rag_answer.py` | RAG 질문·목록 의미 검색(`POST /api/rag/search`: 조각 상위 30개를 Notebook별 최고 점수로 묶고 `RAG_MIN_SCORE` 미만 제외, LLM 없음)·일반 설명·노트 초안 HTTP 경로, 글별 색인 상태 `GET /api/rag/posts/{id}`(읽기 전용: 조각 지문이 현재 내용과 같으면 indexed, 옛 지문 stale, 없음 not_indexed) / Gemini 설명·출처 있는 답변·근거 부족 처리 |
 | `note_draft.py` | AI 설명을 Markdown note 초안으로 만들고 원문 내 중복 위치 확인(저장은 별도) |
 | `rag_documents.py`, `rag_index.py` | 게시글·댓글의 검색 문서·조각·지문 / Gemini embedding, Chroma 검색·색인·저장 후 갱신 |
 | `graph_api.py`, `graph_links.py` | 연결선 API(전체, 글 하나) / 저장된 게시글 벡터의 내용 유사도로 추천 연결 계산 |
@@ -80,7 +80,7 @@ flowchart LR
 | `graph.js`, `graph_layout.js` | 홈 그래프 데이터·노드·간선·학습 온도 / 결정적 배치·맞춤 배율·확대·레이블 배치 계산 |
 | `guide.js`, `concept.js` | 학습 가이드 태그 그래프·태그별 노트 그래프·온도 링·퀴즈 공통 UI / 구간별 개념 상세·재응답·직접 이웃 그래프 |
 | `posts.js`, `editor.js` | 노트 목록·상세·댓글·Markdown 표시 / 작성·수정·이미지·AI 제안 |
-| `assistant.js`, `ask.js` | 노트 상세의 일반 AI 설명·note 초안 / 독립 RAG 질문 화면 |
+| `assistant.js` | 노트 상세의 일반 AI 설명·Sticky Memo 초안(독립 RAG 질문 화면 `ask.js`는 2026-12-16 제거, 통합 계획은 [PLAN](PLAN.md#agent와-ai-도우미-통합--계획-미구현)) |
 | `math.js`, `mermaid.js` | KaTeX 수식 렌더링 / Mermaid 다이어그램 렌더링·조작 |
 | `index.html`, `style.css` | 화면 공통 뼈대·내비게이션 / 토큰·반응형 배치·시각 상태 |
 
@@ -89,7 +89,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     UI["브라우저: main.js"] --> P["posts.js · editor.js · graph.js"]
-    UI --> S["guide.js · concept.js · ask.js"]
+    UI --> S["guide.js · concept.js"]
     P --> FETCH["api.js"]
     S --> FETCH
     FETCH --> APP["Flask: board/__init__.py"]
@@ -115,12 +115,12 @@ flowchart LR
 | 경로 | 화면 구조 | 데이터·표시 기준 |
 |---|---|---|
 | `#/` | 왼쪽 소개·작성 링크, 오른쪽 화면 전체에 노트 그래프 | `GET /api/posts`의 모든 노드와 `/api/graph/links`의 실제 연결만 사용. 점은 `/api/study/status`의 0~100 학습 점수 온도(실패하면 색 없이), 제목은 기본 숨김·호버/키보드 포커스 때 표시(2026-12-16), 점 8px, **점수 숫자 없음**. 휠 확대·축소, Tab/Enter 이동 유지 |
-| `#/list` | 제목·태그·작성일·댓글 수의 노트 목록 | 저장된 글 목록. 항목을 누르면 상세 이동 |
+| `#/list` | 의미 검색 폼, Page Flags pill, 제목·Page Flags·작성일·Sticky Memo 수의 Notebook 목록 | 저장된 글 목록. 의미 검색(`POST /api/rag/search`)을 하면 결과만 점수 순으로 보이고 pill 거르기와 교집합(pill 개수도 결과 기준), 빈 결과·실패는 안내하고 실패 때 이전 목록 유지. 항목을 누르면 상세 이동 |
 | `#/posts/{id}` | Markdown 본문·댓글, 수정·삭제, AI 설명 패널 | 본문은 `rendering.py`가 안전하게 HTML 변환하고 수식·Mermaid는 필요할 때 렌더링. AI 설명은 노트 본문을 근거로 검색하지 않음; note 초안은 확인 후에만 저장 |
 | `#/new`, `#/posts/{id}/edit` | 화면 높이 안 2열: 왼쪽 본문·이미지 첨부, 오른쪽 제목·태그·수정 제안 상자·저장(좁은 화면은 본문/검토 전환) | 제목·태그는 레이블과 같은 행의 입력칸이며 새 글 점검 결과로 채워지거나 사람이 직접 고침(수정 화면은 AI 제목·태그 추천을 보이지 않음). 제안 상자에는 내용 수정 제안만. 새 글은 점검 전 제목·태그 자리표시, 점검 뒤 같은 자리에 입력을 엶. AI 본문 제안은 명시적으로 선택한 한 건씩 초안에만 적용·되돌리고, 모호·겹침·수동 변경 구절은 직접 수정. 저장은 별도 동작이며 기존 글·댓글·작성자 보존 |
 | `#/assistant` | 평균 학습 온도 링·다음 학습·태그 그래프(노드 클릭 시 같은 영역이 그 태그의 전체 노트 그래프, `← 태그 그래프`로 복귀) | `/api/study/status`의 `tags`·`score`. 태그 이름은 기본 표시, **점수는 호버·포커스에**. `현재 확인 상태` 평균과 `다음 학습`은 기본(태그 그래프)에서 전체 노트, 태그·`태그 없음`을 열면 그 범주의 노트만 기준(태그 이름·노트 수 표시, 다음 학습은 그 범위에서 서버 우선순위 첫 노트), 뒤로가기로 전체 복원. 태그 온도 = 그 태그 노트 점수 평균, 태그 간 선 = 같은 노트에 함께 붙은 태그 쌍만. 복수 태그 노트는 각 범주에 1회, 태그 없는 노트는 간선 없는 `태그 없음` 범주. 노트 그래프에서는 첫 노트 제목만 기본 표시. 연결은 실제 유사도 링크만 표시 |
 | `#/assistant/concepts/{id}` | 왼쪽 구간 목록, 오른쪽 이해도 점수·관련 노트; 구간 상세창(모바일 하단 시트) | 구간 상태(점수 기준)·질문별 최신 AI 판단, 점수는 100점 기준이며 숙달 판정 아님. 그래프에는 현재 노드와 **직접 유사도 연결된 이웃만**, 제목은 현재 노드 상시·이웃 호버/포커스, 숫자는 패널에만 표시 |
-| `#/ask` | 노트 근거 질문·답변·참고 글 | RAG 검색 결과와 출처를 표시하고 근거 부족을 구분. 별도 AI 제안은 노트 내용처럼 제시하지 않음 |
+| ~~`#/ask`~~ | 2026-12-16 제거(메뉴·화면). 주소는 홈으로 처리 | 근거 답변 API(`/api/study/ask`, `/api/rag/ask`)는 유지. 학습 가이드 통합은 [PLAN](PLAN.md#agent와-ai-도우미-통합--계획-미구현)의 계획 |
 
 - **공통 그래프:** 동일한 점수 온도(0 붉음 → 50 중간색 → 100 푸름), 호버·포커스 강조, 노드보다 아래의 간선·노드보다 위의 레이블, 글자 뒤 흐릿한 검은 영역을 적용한다. 점수 노출은 학습 가이드 그래프에서만 한다. 세부 기준은 [학습 가이드 UI](LEARNING_GUIDE_UI.md#그래프-노드레이블-통일-2026-12-15).
 - **학습 상태:** 마지막 퀴즈의 판단과 노트별 학습 점수는 다른 값이다. 노트 작성만으로 이해를 확정하지 않고, 수정 후 이전 확인 기록은 따로 표시한다. 구간 점수·우선순위 기준은 [7절](#7-학습-가이드--현재-계약).
@@ -263,10 +263,11 @@ MongoDB `posts` 문서 안에 `comments` 배열을 둔다. 화면에서는 이�
 | ~~`study_profile`~~ | 옛 목적·관심사 문서. 더 읽거나 쓰지 않고 지우지도 않는다. `/api/study/profile`·`/interests`·`/direction`은 제거됨 |
 | `study_checks`, `study_quiz_questions` | 현재 판단 기록 및 발급한 질문의 중복 방지용 예약. 게시글 댓글이나 RAG 근거로 넣지 않음 |
 | `GET /api/study/status` | 노트 점수·최근 상태·수정 후 표지·퀴즈 가능 여부·각 노트 `tags`를 학습 우선순위 순으로 반환 |
-| `POST /api/study/ask` | `/api/rag/ask`의 출처 있는 답변과 별도 AI 제안. 화면은 `#/ask` |
+| `POST /api/study/ask` | `/api/rag/ask`의 출처 있는 답변과 별도 AI 제안. 현재 이를 부르는 화면 없음(`#/ask` 제거, 학습 가이드 통합 계획) |
 | `GET /api/study/concepts/{id}` | 현재 노트·구간·점수·질문별 최신 기록·직접 이웃. 이웃의 `score`는 내용 유사도, `learning_score`는 그 노트 학습 점수 |
 | `POST /api/study/quiz`, `POST /api/study/checks`, `POST /api/study/concepts/{id}/checks/{check_id}/retry` | 새 질문 발급, 답 판단·기록, 같은 질문 재응답용 서명 재발급 |
 | `POST /api/study/concepts/{id}/related-topics` | AI 일반 개념 추천. API는 있지만 현재 개념 상세 화면에서 호출하지 않음 |
+| `POST /api/study/concepts/{id}/summary` | Notebook 본문 전체와 최근 Sticky Memo 30개(작성자 포함)를 게시판 AI chat에 한 번 보내 내용 요지(`notebook_summary` ≤600자, `sticky_memo_summary` ≤400자 또는 null)를 돌려준다. 저장·캐시 없음, 형식 오류·LLM 실패는 503. MCP `get_study_status(notebook_id)`만 호출 |
 
 ### 태그와 화면 기준
 
@@ -278,6 +279,6 @@ MongoDB `posts` 문서 안에 `comments` 배열을 둔다. 화면에서는 이�
 
 ## 8. 남은 결정과 검증
 
-- **과제 기능:** seed 게시글 30개 이상과 그 데이터로 검색 기준을 재평가해야 한다. MCP는 기본 도구 `save_markdown_note` 1개만 있어 tool 3개 요건은 미충족이며, Agent 요청 유형 4개 및 통합 시연은 아직 구현되지 않았다([TODO](TODO.md)).
+- **과제 기능:** seed 게시글 30개 이상과 그 데이터로 검색 기준을 재평가해야 한다. MCP 도구 3개(저장·검색·학습 상태)는 구현했고 실제 MCP 프로토콜 메모리 세션 테스트로 확인했다. 외부 MCP 호스트 연결은 확인하지 않았다. 과제 AI 도우미 화면(질문 입력·답변·참고 글)은 `#/ask` 제거로 현재 화면이 없고, Agent 요청 유형 4개 및 통합 시연은 아직 구현되지 않았다([PLAN](PLAN.md#agent와-ai-도우미-통합--계획-미구현), [TODO](TODO.md)).
 - **제품 선택:** AI 추천 연결의 저장·갱신 방식, Nginx 필요성, RAG 태그 추천 활용, 개념 추천의 노트 상세 이전 여부는 아직 열려 있다.
 - **검증 경계:** 자동 테스트나 격리 가짜 LLM 화면 확인을 실제 Gemini 품질 또는 사용자 시각 승인으로 표시하지 않는다.

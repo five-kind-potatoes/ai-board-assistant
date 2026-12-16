@@ -10,7 +10,8 @@ from .rag_api import NOT_CONFIGURED, UNAVAILABLE
 from .graph_links import MIN_SCORE, post_vectors, recommend_links
 from .rendering import render_markdown
 from .study import (GuideUnavailable, QUIZ_ATTEMPTS, RECORD_GOAL, SESSION_QUESTIONS, concept_board, exclude_known_topics,
-                    question_key, linked_notes, note_version, quiz_sections, section_hash, section_titles, related_notes, study_status)
+                    question_key, linked_notes, note_version, quiz_sections, section_hash, display_section_titles, related_notes,
+                    study_status)
 
 bp = Blueprint("study", __name__, url_prefix="/api/study")
 
@@ -23,11 +24,11 @@ def _validated(validate):
 
 
 GUIDE_UNAVAILABLE = "AI 퀴즈·판단을 지금 만들 수 없습니다. 잠시 후 다시 시도해 주세요."
-QUIZ_MISMATCH = "이 퀴즈는 지금 노트와 맞지 않습니다. 퀴즈를 다시 받아 주세요."
-NOTE_CHANGED = "노트가 바뀌었습니다. 퀴즈를 다시 받아 주세요."
-RETRY_LEGACY = "노트 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
-RETRY_CHANGED = "이 기록 이후 노트가 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
-QUIZ_EXHAUSTED = ("이 노트에서 이전과 다른 새 질문을 만들지 못했습니다. 잠시 후 다시 시도하거나, "
+QUIZ_MISMATCH = "이 퀴즈는 지금 Notebook과 맞지 않습니다. 퀴즈를 다시 받아 주세요."
+NOTE_CHANGED = "Notebook이 바뀌었습니다. 퀴즈를 다시 받아 주세요."
+RETRY_LEGACY = "Notebook 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
+RETRY_CHANGED = "이 기록 이후 Notebook이 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요."
+QUIZ_EXHAUSTED = ("이 Notebook에서 이전과 다른 새 질문을 만들지 못했습니다. 잠시 후 다시 시도하거나, "
                   "이미 답한 질문은 확인 기록의 '이 질문에 다시 답하기'로 풀 수 있습니다.")
 
 
@@ -48,7 +49,7 @@ def _guide():
 def _post(post_id):
     post = current_app.extensions["post_store"].get(post_id)
     if post is None:
-        abort(404, description="게시글을 찾을 수 없습니다.")
+        abort(404, description="Notebook을 찾을 수 없습니다.")
     assert post is not None  # abort가 반환하지 않음을 정적 검사에도 알린다.
     return post
 
@@ -83,7 +84,7 @@ def concept(post_id):
     post = next((p for p in posts if p["id"] == post_id), None)
     row = next((n for n in notes if n["id"] == post_id), None)
     if post is None or row is None:
-        abort(404, description="게시글을 찾을 수 없습니다.")
+        abort(404, description="Notebook을 찾을 수 없습니다.")
     assert post is not None and row is not None
     tags = {p["id"]: p["tags"] for p in posts}
     version = note_version(post["title"], post["body"])
@@ -91,7 +92,7 @@ def concept(post_id):
     # shortcut: 한 사람용이라 그 노트의 기록을 모두 읽는다, 기록이 수천 개로 늘면 질문·구간별 집계 쿼리로 바꾼다.
     checks = _study().recent_checks(RECORD_GOAL, post["id"], limit=0)
     sections = quiz_sections(post["body"])
-    board = concept_board(checks, sections, version, section_titles(sections, post.get("section_meta")))
+    board = concept_board(checks, sections, version, display_section_titles(sections, post.get("section_meta")))
     return jsonify(concept={**row, "tags": tags[post["id"]]},
                    checks=board["questions"][:5],  # 질문별 최신 1건의 최근 5개
                    **board,
@@ -119,6 +120,21 @@ def related_topics(post_id):
         current_app.logger.warning("관련 주제 추천 실패: %s", e)
         abort(503, description="AI 추천을 지금 만들 수 없습니다. 잠시 후 다시 시도해 주세요.")
     return jsonify(items=exclude_known_topics(items, [post["title"], *titles]))
+
+
+@bp.post("/concepts/<post_id>/summary")
+def summary(post_id):
+    """Notebook 본문·Sticky Memo 내용 요약(요청할 때만 LLM 1회, 저장하지 않음). MCP get_study_status(notebook_id)가 쓴다.
+    LLM 실패·형식 오류는 503(앞부분 발췌로 대신 채우지 않는다)."""
+    guide = _guide()
+    post = _post(post_id)
+    try:
+        result = guide.summarize(post["title"], post["body"], post["comments"])
+    except GuideUnavailable as e:
+        current_app.logger.warning("Notebook 요약 실패: %s", e)  # 본문·Sticky Memo 내용은 남기지 않는다
+        abort(503, description="Notebook 요약을 지금 만들 수 없습니다. 잠시 후 다시 시도해 주세요.")
+    return jsonify(post_id=post["id"], generated_by="ai", notebook_summary=result["notebook"],
+                   sticky_memo_summary=result["sticky_memos"], sticky_memo_count=len(post["comments"]))
 
 
 @bp.post("/ask")
@@ -150,7 +166,7 @@ def quiz():
     post_id, wanted = _validated(validate_quiz_request)
     goal, post = RECORD_GOAL, _post(post_id)
     sections = quiz_sections(post["body"])
-    titles = section_titles(sections, post.get("section_meta"))
+    titles = display_section_titles(sections, post.get("section_meta"))
     version = note_version(post["title"], post["body"])
     if wanted is not None:
         # 개념 상세 구간 상세창의 '이 구간 새 퀴즈': 그 구간 한 문항. 회전 세션의 시작점은 건드리지 않는다.
@@ -225,7 +241,7 @@ def retry_check(post_id, check_id):
             abort(409, description=RETRY_CHANGED)  # 같은 버전이면 생기지 않지만 깨진 기록을 판단에 쓰지 않는다
         claims.update(section_index=index, section_hash=section_hash(sections[index]))
         result["section"] = {"index": index, "total": len(sections),
-                             "title": section_titles(sections, post.get("section_meta"))[index]}
+                             "title": display_section_titles(sections, post.get("section_meta"))[index]}
     return jsonify(**result, quiz_token=_quiz_signer().dumps(claims))
 
 
@@ -259,7 +275,7 @@ def add_check():
             abort(409, description=NOTE_CHANGED)
         section = sections[index]
         section_evidence = {"section_index": index, "section_total": len(sections),
-                            "section_title": section_titles(sections, post.get("section_meta"))[index]}
+                            "section_title": display_section_titles(sections, post.get("section_meta"))[index]}
     try:
         judged = _guide().judge(post["title"], section, fields["question"], fields["answer"])
     except GuideUnavailable as e:

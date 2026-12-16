@@ -20,8 +20,8 @@ const VERDICT_MARK = { understood: "✓", partial: "◐", not_yet: "✕" };
 const LEVELS = ["understood", "partial", "not_yet", "incomplete"];
 const LEVEL = { understood: ["✓", "이해 완료"], partial: ["◐", "부분 완료"], not_yet: ["✕", "아직 아님"], incomplete: ["○", "미완료"] };
 const RETRY_OFF = {
-  false: "이 기록 이후 노트가 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈 받기로 확인하세요.",
-  null: "노트 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈 받기로 확인하세요.",
+  false: "이 기록 이후 Notebook이 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈 받기로 확인하세요.",
+  null: "Notebook 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈 받기로 확인하세요.",
 };
 
 const hidden = (node) => { node.setAttribute("aria-hidden", "true"); return node; };
@@ -37,7 +37,7 @@ export async function renderConcept(id, token) {
     el("section", { className: "guide-section concept-summary" },
       el("h2", { textContent: "이해도 점수" }), score,
       el("div", { className: "concept-action-row" },
-        el("a", { href: `#/posts/${encodeURIComponent(data.concept.id)}`, textContent: "노트 보기" }))),
+        el("a", { href: `#/posts/${encodeURIComponent(data.concept.id)}`, textContent: "Notebook 보기" }))),
     related);
   const list = el("ol", { className: "concept-section-list" });
   // 스크롤 힌트: 위·아래에 가려진 구간이 있을 때만 그쪽 가장자리를 흐린다(CSS 마스크, 데스크톱 목록에서만 보임). 1px 미만은 끝으로 본다.
@@ -61,7 +61,7 @@ export async function renderConcept(id, token) {
   close.setAttribute("aria-label", "구간 상세 닫기");
   const stateLine = el("p", { className: "concept-section-state" });
   const open = el("button", { type: "button", className: "editor-save concept-quiz-open", textContent: NEW_QUIZ });
-  const noteLink = el("a", { className: "concept-section-note", textContent: "노트에서 이 구간 보기" });
+  const noteLink = el("a", { className: "concept-section-note", textContent: "Notebook에서 이 구간 보기" });
   const actions = el("div", { className: "concept-action-row" }, open, noteLink);
   const quizBox = el("div", { className: "concept-section-quiz" });
   const evidence = el("section", { className: "concept-evidence" });
@@ -83,10 +83,10 @@ export async function renderConcept(id, token) {
     const s = current === LEGACY ? null : data.sections.find((x) => x.index === current);
     const mine = data.questions.filter((q) => sectionOf(q) === current);
     panelTitle.textContent = s ? `구간 ${s.index + 1} · ${s.title}` : current === LEGACY ? "구간 정보 없는 이전 기록"
-      : `현재 노트에 없는 이전 구간 ${current + 1} · ${mine[0]?.section?.title ?? ""}`;
+      : `현재 Notebook에 없는 이전 구간 ${current + 1} · ${mine[0]?.section?.title ?? ""}`;
     stateLine.replaceChildren(...(s ? [levelBadge(s.level), ` ${countText(mine)}`]
-      : current === LEGACY ? ["구간을 나누기 전 방식의 기록입니다. 노트 전체를 근거로 판단했습니다."]
-        : ["지금 노트에는 이 구간이 없습니다. 노트가 바뀌었을 수 있습니다."]));
+      : current === LEGACY ? ["구간을 나누기 전 방식의 기록입니다. Notebook 전체를 근거로 판단했습니다."]
+        : ["지금 Notebook에는 이 구간이 없습니다. Notebook이 바뀌었을 수 있습니다."]));
     if (s) {
       if (!actions.children.length) actions.append(open, noteLink);
       noteLink.href = `#/posts/${encodeURIComponent(data.concept.id)}`;
@@ -170,7 +170,7 @@ export async function renderConcept(id, token) {
       const title = mine[0].section.title;
       return block(index, "is-previous",
         el("span", { className: "concept-section-index", textContent: String(index + 1) }),
-        el("span", { className: "concept-section-name", textContent: `현재 노트에 없는 이전 구간 · ${title}`, title }),
+        el("span", { className: "concept-section-name", textContent: `현재 Notebook에 없는 이전 구간 · ${title}`, title }),
         el("span", { className: "concept-section-count", textContent: countText(mine) }));
     }), ...(legacy.length ? [block(LEGACY, "is-legacy",
       el("span", { className: "concept-section-name", textContent: "구간 정보 없는 이전 기록" }),
@@ -367,10 +367,10 @@ function graphNode(tag, props, title, score) {
 }
 
 function drawRelated(box, data) {
-  const heading = el("h2", { textContent: "관련 노트" });
+  const heading = el("h2", { textContent: "관련 Notebook" });
   const center = graphNode("span", { className: "concept-graph-center" }, data.concept.title, data.concept.score);
   const empty = !data.links_available ? "내용 유사도 연결을 계산할 수 없습니다. 홈 그래프 연결이 준비되면 보입니다."
-    : !data.neighbors.length ? "내용 유사도로 직접 연결된 노트가 없습니다." : null;
+    : !data.neighbors.length ? "내용 유사도로 직접 연결된 Notebook이 없습니다." : null;
   if (empty) {
     box.replaceChildren(heading, el("div", { className: "concept-graph is-alone" }, center),
       el("p", { className: "meta concept-graph-note", textContent: empty }));

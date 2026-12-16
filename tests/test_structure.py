@@ -66,7 +66,7 @@ def test_rendering_and_validation_do_not_touch_storage():
 # --- 프런트엔드 ---
 
 JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js", "math.js",
-              "assistant.js", "graph_layout.js", "guide.js", "concept.js", "ask.js"]
+              "assistant.js", "graph_layout.js", "guide.js", "concept.js"]  # ask.js(#/ask)는 2026-12-16 제거
 
 
 def js_imports(name):

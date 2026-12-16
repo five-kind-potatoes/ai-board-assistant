@@ -36,8 +36,8 @@ test("수정 화면은 note 분류([Note] 새 구간 포함)를 보이고 저장
   await done;
   const panel = byClass(env.root, "editor-suggestions")[0];
   assert.deepEqual(heads(env.root), ["구간 제목", "내용 점검"]);
-  assert.match(panel.textContent, /note → 구간 1 · 본문/);
-  assert.match(panel.textContent, /note → \[Note\] 보충/);
+  assert.match(panel.textContent, /Sticky Memo → 구간 1 · 본문/);
+  assert.match(panel.textContent, /Sticky Memo → \[Note\] 보충/);
   submitForm(env.root);
   // 점검 당시 note 지문·구간 번호를 그대로 돌려보내고, 점검한 note 범위(c3은 분류 없음 = 해제)도 함께 보낸다.
   assert.deepEqual(JSON.parse(env.pending[2].opts.body), { title: "원제", body: "기존 본문", tags: [],

@@ -117,9 +117,9 @@ function sectionReview(result) {
   }
   if (!titled.length && !notes.length) return { fields, view: [] };
   const items = [...titled.map((s) => `구간 ${s.index + 1} · ${s.title}`),
-    ...notes.map((n) => `note → ${n.section ? `구간 ${n.section_index + 1} · ${n.title}` : n.title}`)];
+    ...notes.map((n) => `Sticky Memo → ${n.section ? `구간 ${n.section_index + 1} · ${n.title}` : n.title}`)];
   return { fields, view: [suggestionSection("구간 제목",
-    el("p", { className: "meta", textContent: "구간 경계는 그대로 두고 제목·note 분류만 저장 때 함께 기록합니다." }),
+    el("p", { className: "meta", textContent: "구간 경계는 그대로 두고 제목·Sticky Memo 분류만 저장 때 함께 기록합니다." }),
     el("ul", { className: "editor-section-titles" }, ...items.map((text) => el("li", { textContent: text }))))] };
 }
 
@@ -137,7 +137,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   const tagInput = el("input", { id: "p-tags", maxLength: TAG_LEN, autocomplete: "off", value: "" });
   tagInput.setAttribute("aria-describedby", "p-tags-hint");
   const addTag = el("button", { type: "button", className: "editor-tag-add-button", textContent: "추가" });
-  const chipList = el("ul", { className: "editor-tag-chips", ariaLabel: "고른 태그" });
+  const chipList = el("ul", { className: "editor-tag-chips", ariaLabel: "고른 Page Flags" });
   const existing = el("select", { id: "p-tag-existing", className: "editor-tag-select" });
   const aiButton = el("button", { type: "button", className: "editor-ai-button", textContent: "AI 제안 받기" });
   const aiStatus = el("p", { className: "editor-ai-status", role: "status" });
@@ -145,31 +145,31 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   const suggestions = el("section", { className: "editor-suggestions", "ariaLabel": "AI 제안", tabIndex: -1 });
   // 태그 검사·안내. 제목·태그 행을 늘리지 않게 하단 상태 줄에 두고, 알릴 때만 채운다.
   const tagPreview = el("p", { className: "editor-tag-preview", ariaLive: "polite" });
-  const PENDING_TAG = "새 태그 칸의 글자를 추가하거나 지워 주세요. 그다음 저장할 수 있습니다.";
+  const PENDING_TAG = "새 Page Flag 칸의 글자를 추가하거나 지워 주세요. 그다음 저장할 수 있습니다.";
   // focusAt: 칩을 지운 뒤 포커스를 둘 칩 위치(그 자리 칩의 제거 버튼, 없으면 앞 칩, 칩이 없으면 새 태그 입력).
   function renderTags(focusAt = null) {
     chipList.replaceChildren(...selectedTags.map((tag, i) => {
       const remove = el("button", { type: "button", className: "editor-tag-remove", textContent: "×", disabled: waiting });
-      remove.setAttribute("aria-label", `${tag} 태그 제거`);
+      remove.setAttribute("aria-label", `${tag} Page Flag 제거`);
       remove.addEventListener("click", () => removeTag(i));
       return el("li", { className: "editor-tag-chip" }, el("span", { className: "editor-tag-text", textContent: tag }), remove);
     }));
-    existing.replaceChildren(el("option", { value: "", textContent: knownFailed ? "기존 태그를 불러오지 못했습니다" : "기존 태그 선택" }),
+    existing.replaceChildren(el("option", { value: "", textContent: knownFailed ? "기존 Page Flags를 불러오지 못했습니다" : "기존 Page Flag 선택" }),
       ...knownTags.filter((t) => !selectedTags.includes(t)).map((t) => el("option", { value: t, textContent: t })));
     existing.value = "";
     if (focusAt !== null) (chipList.children[Math.min(focusAt, selectedTags.length - 1)]?.children[1] ?? tagInput).focus();
   }
   const setTags = (list) => {
     selectedTags = [...new Set(list)];
-    tagPreview.textContent = selectedTags.length > TAG_MAX ? `태그 ${selectedTags.length}개 · 최대 ${TAG_MAX}개를 넘어 저장할 수 없습니다` : "";
+    tagPreview.textContent = selectedTags.length > TAG_MAX ? `Page Flags ${selectedTags.length}개 · 최대 ${TAG_MAX}개를 넘어 저장할 수 없습니다` : "";
     renderTags();
   };
   // AI 대기 중에는 버튼·드롭다운이 막혀 있지만, 직접 불린 핸들러도 waiting으로 막는다.
   function tryAddTag(raw) {
     if (waiting) return false;
     const tag = raw.trim();
-    const error = !tag ? "태그를 입력해 주세요." : tag.length > TAG_LEN ? `태그는 ${TAG_LEN}자 이하로 입력해 주세요.`
-      : selectedTags.includes(tag) ? "이미 고른 태그입니다." : selectedTags.length >= TAG_MAX ? `태그는 최대 ${TAG_MAX}개까지 고를 수 있습니다.` : "";
+    const error = !tag ? "Page Flag를 입력해 주세요." : tag.length > TAG_LEN ? `Page Flag는 ${TAG_LEN}자 이하로 입력해 주세요.`
+      : selectedTags.includes(tag) ? "이미 고른 Page Flag입니다." : selectedTags.length >= TAG_MAX ? `Page Flags는 최대 ${TAG_MAX}개까지 고를 수 있습니다.` : "";
     tagPreview.textContent = error;
     if (error) return false;
     selectedTags = [...selectedTags, tag];
@@ -201,12 +201,12 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
   // 새 글은 AI 점검이나 직접 입력 전까지 제목·태그를 숨긴다(숨긴 동안 required도 끈다).
   const metaFields = el("div", { className: "editor-meta-fields", hidden: twoStep },
     metaRow(metaLabel("p-title", "제목"), title),
-    metaRow(metaLabel("p-tags", "태그"), el("div", { className: "editor-tag-add" }, tagInput, addTag), fieldNote({ id: "p-tags-hint" }),
+    metaRow(metaLabel("p-tags", "Page Flags"), el("div", { className: "editor-tag-add" }, tagInput, addTag), fieldNote({ id: "p-tags-hint" }),
       chipList,
-      el("div", { className: "editor-tag-existing" }, el("label", { htmlFor: "p-tag-existing", textContent: "기존 태그" }), existing)));
+      el("div", { className: "editor-tag-existing" }, el("label", { htmlFor: "p-tag-existing", textContent: "기존 Page Flags" }), existing)));
   // 점검 전 빈 자리. 진행 중처럼 보이지 않게 정적이며, 실제 진행은 상태 문구와 aria-busy로만 알린다.
   const placeholder = twoStep ? el("div", { className: "editor-meta-placeholder" },
-    metaSkeleton("제목"), metaSkeleton("태그", fieldNote())) : null;
+    metaSkeleton("제목"), metaSkeleton("Page Flags", fieldNote())) : null;
   const reviewBox = el("section", { className: "editor-review-box", ariaLabel: "수정 제안" },
     el("p", { className: "editor-review-label", textContent: "수정 제안" }),
     suggestions,
@@ -297,7 +297,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     const review = sectionReview(result);
     sectionFields = review.fields;
     suggestions.replaceChildren(...review.view,
-      ...(result.comment_count ? [el("p", { className: "meta", textContent: `기존 note ${result.comment_count}개를 참고했습니다. 내용은 직접 확인해 주세요.` })] : []),
+      ...(result.comment_count ? [el("p", { className: "meta", textContent: `기존 Sticky Memo ${result.comment_count}개를 참고했습니다. 내용은 직접 확인해 주세요.` })] : []),
       suggestionSection(heading,
         result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })));
     showResult();
@@ -308,7 +308,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     suggestions.replaceChildren();
     sectionFields = {};
     aiStatus.textContent = "";
-    openMetaFields("제목과 태그(0~3개)를 직접 입력하고 최종 저장을 눌러 주세요.");
+    openMetaFields("제목과 Page Flags(0~3개)를 직접 입력하고 최종 저장을 눌러 주세요.");
   });
 
   // 새 글 첫 단계: AI 제안을 받아 제목·태그를 채운다. 글은 저장하지 않는다.
@@ -323,7 +323,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     // disabled로 바꾸면 포커스가 body로 빠진다: 상태만 알리고 중복 제출은 checking이 막는다.
     setLoading(submit, true);
     beginWait();
-    stepStatus.textContent = `AI가 제목·태그와 내용을 점검하는 중… 아직 저장되지 않습니다.\n${WAIT_LOCK}`;
+    stepStatus.textContent = `AI가 제목·Page Flags와 내용을 점검하는 중… 아직 저장되지 않습니다.\n${WAIT_LOCK}`;
     try {
       const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
       if (!isCurrent(token) || step !== "draft") return; // 이탈했거나 직접 입력으로 넘어갔다

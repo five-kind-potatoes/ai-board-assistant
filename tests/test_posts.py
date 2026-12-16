@@ -59,7 +59,7 @@ def test_invalid_id_is_404_without_db_lookup():
     app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True})
     res = app.test_client().get("/api/posts/not-an-object-id")
     assert res.status_code == 404
-    assert res.get_json()["error"]["message"] == "게시글을 찾을 수 없습니다."
+    assert res.get_json()["error"]["message"] == "Notebook을 찾을 수 없습니다."
 
 
 def test_unreachable_db_returns_503_json():
@@ -280,7 +280,7 @@ def test_note_without_author_records_unknown_and_keeps_comments_contract(client)
     detail = client.get(f"/api/posts/{post['id']}").get_json()
     assert detail["comments"][0]["body"] == "기록"
     msg = client.post(f"/api/posts/{post['id']}/comments", json={"body": " "}).get_json()["error"]["message"]
-    assert "note" in msg and "댓글" not in msg
+    assert "Sticky Memo" in msg and "댓글" not in msg and "note" not in msg
 
 
 @needs_mongo
@@ -370,8 +370,8 @@ def test_delete_note_removes_only_that_note(client):
 def test_note_update_and_delete_missing_post_or_note_is_404(client):
     post = new_post(client).get_json()
     note = add_note(client, post["id"]).get_json()
-    for pid, nid, message in (("0" * 24, note["id"], "게시글을 찾을 수 없습니다."), ("not-an-id", note["id"], "게시글을 찾을 수 없습니다."),
-                              (post["id"], "0" * 24, "note를 찾을 수 없습니다."), (post["id"], "nope", "note를 찾을 수 없습니다.")):
+    for pid, nid, message in (("0" * 24, note["id"], "Notebook을 찾을 수 없습니다."), ("not-an-id", note["id"], "Notebook을 찾을 수 없습니다."),
+                              (post["id"], "0" * 24, "Sticky Memo를 찾을 수 없습니다."), (post["id"], "nope", "Sticky Memo를 찾을 수 없습니다.")):
         for res in (client.put(f"/api/posts/{pid}/comments/{nid}", json={"body": "b"}),
                     client.delete(f"/api/posts/{pid}/comments/{nid}")):
             assert res.status_code == 404 and res.get_json()["error"]["message"] == message

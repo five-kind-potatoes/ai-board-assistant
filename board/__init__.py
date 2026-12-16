@@ -107,7 +107,7 @@ def create_app(config=None):
 
     @app.errorhandler(RequestEntityTooLarge)
     def too_large(e):
-        return jsonify(error={"code": e.name, "message": "요청이 너무 큽니다. 이미지는 5MB, 글·note 요청은 1MB 이하여야 합니다."}), 413
+        return jsonify(error={"code": e.name, "message": "요청이 너무 큽니다. 이미지는 5MB, Notebook·Sticky Memo 요청은 1MB 이하여야 합니다."}), 413
 
     @app.errorhandler(PyMongoError)
     def db_error(e):

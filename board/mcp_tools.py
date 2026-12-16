@@ -1,4 +1,11 @@
-"""MCP 도구 본체(SDK를 모른다): Markdown 한 건을 실행 중인 게시판 서버의 웹과 같은 HTTP 경로로 저장한다.
+"""MCP 도구 본체(SDK를 모른다). 세 도구 모두 실행 중인 게시판 서버의 HTTP 경로만 부른다.
+
+- save_markdown_note: Markdown 한 건을 웹과 같은 경로로 저장(아래 흐름).
+- search_notes: 키워드·Page Flags·기간으로 Notebook 찾기(GET /api/posts/search, 읽기 전용).
+- get_study_status: Page Flags별·Notebook별 학습 상태(GET /api/study/status)와, 고른 Notebook이면 구간 이해도·Sticky Memo 발췌
+  (GET /api/study/concepts/{id}, /api/posts/{id})와 서버 AI 내용 요약(POST /api/study/concepts/{id}/summary). 저장하지 않는다.
+
+save_markdown_note 흐름:
 
 흐름: POST /api/editor/suggest(웹 새 글 'AI 점검'과 같은 제목·태그·구간 제목) → POST /api/posts(웹 '최종 저장'과 같은
 posts_service.create_post → RagSync 즉시 색인) → GET /api/rag/posts/{id}(현재 내용의 색인 여부) → GET /api/graph/posts/{id}/links(새 글의 간선).
@@ -10,13 +17,14 @@ MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않는다(ARCHITECTUR
 """
 import json
 import logging
+import re
 import socket
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
-from .posts_validation import LIMITS
+from .posts_validation import LIMITS, SEARCH_MAX_RESULTS, ValidationError, validate_search
 
 log = logging.getLogger("board.mcp")
 TOOL = "save_markdown_note"
@@ -86,9 +94,163 @@ def _message(data, default):
     return error.get("message") or default if isinstance(error, dict) else default
 
 
-def _error(code, message, started):
-    log.warning("tool=%s status=error code=%s ms=%d", TOOL, code, (time.monotonic() - started) * 1000)
+def _error(code, message, started, tool=TOOL):
+    log.warning("tool=%s status=error code=%s ms=%d", tool, code, (time.monotonic() - started) * 1000)
     return {"ok": False, "error": {"code": code, "message": message}}
+
+
+def _read(client, path, tool, started, failed_code, method="GET"):
+    """저장하지 않는 요청: (JSON, None) 또는 (None, 오류 결과). 부작용이 없어 연결 실패·시간 초과도 그냥 멈춘다."""
+    try:
+        status, data = client.request(method, path)
+    except BoardUnavailable:
+        return None, _error("server_unavailable", f"게시판 서버({client.base})에 연결할 수 없습니다. 서버를 켠 뒤 다시 시도해 주세요.",
+                            started, tool)
+    except (BoardTimeout, BoardNoResponse):
+        return None, _error("timeout", "게시판 서버 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.", started, tool)
+    if status == 404:
+        return None, _error("not_found", _message(data, "Notebook을 찾을 수 없습니다."), started, tool)
+    if status == 400:
+        return None, _error("invalid_input", _message(data, "요청이 올바르지 않습니다."), started, tool)
+    if status != 200 or not isinstance(data, dict):
+        return None, _error(failed_code, _message(data, f"게시판 서버 요청이 실패했습니다(HTTP {status})."), started, tool)
+    return data, None
+
+
+SEARCH_TOOL, SEARCH_DEFAULT = "search_notes", 10
+
+
+def search_notes(client, keyword=None, page_flags=None, date_from=None, date_to=None, limit=SEARCH_DEFAULT):
+    """키워드(제목·본문·Sticky Memo)·Page Flags(모두 포함)·기간(KST 날짜, 양끝 포함)으로 Notebook을 최신순으로 찾는다.
+    조건은 하나 이상 필요하다. 검증 규칙은 서버와 같은 validate_search를 쓴다."""
+    started = time.monotonic()
+    if page_flags is not None and not isinstance(page_flags, list):
+        return _error("invalid_input", "page_flags는 문자열 목록이어야 합니다.", started, SEARCH_TOOL)
+    if type(limit) is not int:  # bool·문자열·실수는 정수로 바꾸지 않고 거부한다
+        return _error("invalid_input", f"limit은 1~{SEARCH_MAX_RESULTS} 사이 정수여야 합니다.", started, SEARCH_TOOL)
+    params = {k: v for k, v in (("q", [keyword]), ("tag", page_flags or []), ("from", [date_from]), ("to", [date_to]),
+                                ("limit", [limit])) if v and v != [None]}
+    try:
+        criteria = validate_search(params)
+    except ValidationError as e:
+        return _error("invalid_input", str(e), started, SEARCH_TOOL)
+    if not (criteria["q"] or criteria["tags"] or criteria["from"] or criteria["to"]):
+        return _error("invalid_input", "keyword·page_flags·date_from·date_to 중 하나 이상을 주세요.", started, SEARCH_TOOL)
+    query = [("q", criteria["q"])] if criteria["q"] else []
+    query += [("tag", t) for t in criteria["tags"]]
+    query += [(k, criteria[k].isoformat()) for k in ("from", "to") if criteria[k]]
+    query.append(("limit", criteria["limit"]))
+    data, failed = _read(client, "/api/posts/search?" + urlencode(query), SEARCH_TOOL, started, "search_failed")
+    if failed:
+        return failed
+    try:
+        notebooks = [{"id": p["id"], "title": p["title"], "page_flags": p["tags"], "created_at": p["created_at"],
+                      "sticky_memo_count": p["comment_count"], "excerpt": p["excerpt"]} for p in data["posts"]]
+        total = data["total"]
+    except (KeyError, TypeError):
+        return _error("search_failed", "게시판 서버 응답 형식이 올바르지 않습니다.", started, SEARCH_TOOL)
+    log.info("tool=%s status=ok results=%d total=%d ms=%d", SEARCH_TOOL, len(notebooks), total,
+             (time.monotonic() - started) * 1000)
+    return {"ok": True, "total": total, "notebooks": notebooks}
+
+
+STATUS_TOOL = "get_study_status"
+STATUS_LABEL = {"unchecked": "미확인", "checked": "최근 퀴즈 이해함", "review": "다시 볼 것"}
+LEVEL_LABEL = {"incomplete": "미완료", "not_yet": "아직 아님", "partial": "부분 완료", "understood": "이해 완료"}
+ADVICE = {"review": "Notebook을 다시 읽고, 기억나는 내용을 먼저 설명한 뒤 퀴즈로 확인해 보세요.",
+          "unchecked": "Notebook을 덮고 핵심을 떠올려 본 뒤 퀴즈로 확인해 보세요.",
+          "checked": "이미 확인한 Notebook입니다. 시간을 두고 다시 떠올려 보세요."}
+NO_FLAGS = "Page Flags 없음"
+_OBJECT_ID = re.compile(r"[0-9a-f]{24}")
+MEMO_EXCERPT = 160
+
+
+def _average(scores):
+    return round(sum(scores) / len(scores), 1) if scores else None
+
+
+def get_study_status(client, notebook_id=None):
+    """학습 가이드 형태의 상태: 전체 평균, Page Flags별(평균 낮은 순)·Notebook별(학습 우선순위 순) 점수·상태, 다음 학습.
+    notebook_id를 주면 그 Notebook의 구간 이해도, Sticky Memo 앞부분 발췌(요약 아님)와 서버 AI의 Notebook·Sticky Memo 내용 요약
+(POST /api/study/concepts/{id}/summary, 그 Notebook에만 LLM 1회)을 더한다. notebook_id가 없으면 AI를 부르지 않는다.
+    점수·상태는 최근 퀴즈 판단으로 계산한 값이며 Notebook 전체 숙달을 뜻하지 않는다."""
+    started = time.monotonic()
+    if notebook_id is not None and (not isinstance(notebook_id, str) or not _OBJECT_ID.fullmatch(notebook_id)):
+        return _error("invalid_input", "notebook_id는 24자리 16진수 Notebook ID여야 합니다.", started, STATUS_TOOL)
+    data, failed = _read(client, "/api/study/status", STATUS_TOOL, started, "status_failed")
+    if failed:
+        return failed
+    try:
+        notebooks = [{"id": n["id"], "title": n["title"], "page_flags": n["tags"], "score": n["score"], "status": n["status"],
+                      "status_label": STATUS_LABEL[n["status"]], "updated_after_check": n["updated_after_check"]}
+                     for n in data["notes"]]
+    except (KeyError, TypeError):
+        return _error("status_failed", "게시판 서버 응답 형식이 올바르지 않습니다.", started, STATUS_TOOL)
+    groups = {}
+    for n in notebooks:
+        for flag in n["page_flags"] or [None]:
+            groups.setdefault(flag, []).append(n)
+    flags = [{"name": flag, "label": flag or NO_FLAGS, "notebooks": len(members),
+              "average_score": _average([m["score"] for m in members]),
+              **{status: sum(m["status"] == status for m in members) for status in STATUS_LABEL}}
+             for flag, members in groups.items()]
+    flags.sort(key=lambda f: (f["name"] is None, f["average_score"], f["label"]))
+    first = notebooks[0] if notebooks else None
+    result = {"ok": True, "overall": {"notebooks": len(notebooks), "average_score": _average([n["score"] for n in notebooks])},
+              "page_flags": flags, "notebooks": notebooks,
+              "next": first and {"id": first["id"], "title": first["title"], "score": first["score"],
+                                 "status_label": first["status_label"], "advice": ADVICE[first["status"]]}}
+    guide = [f"전체 Notebook {len(notebooks)}개, 평균 학습 점수 {result['overall']['average_score']}"
+             if notebooks else "아직 Notebook이 없습니다."]
+    if flags and flags[0]["name"] is not None:
+        guide.append(f"가장 낮은 Page Flag: {flags[0]['label']} (평균 {flags[0]['average_score']}, Notebook {flags[0]['notebooks']}개)")
+    if first:
+        guide.append(f"다음 학습: {first['title']} ({first['status_label']}, {round(first['score'])}점) — {ADVICE[first['status']]}")
+    result["guide"] = guide
+    if notebook_id:
+        result["notebook"], failed = _notebook_detail(client, notebook_id, started)
+        if failed:
+            return failed
+    log.info("tool=%s status=ok notebooks=%d flags=%d detail=%s ms=%d", STATUS_TOOL, len(notebooks), len(flags),
+             "yes" if notebook_id else "no", (time.monotonic() - started) * 1000)
+    return result
+
+
+def _notebook_detail(client, notebook_id, started):
+    path_id = quote(notebook_id, safe="")
+    concept, failed = _read(client, f"/api/study/concepts/{path_id}", STATUS_TOOL, started, "status_failed")
+    if failed:
+        return None, failed
+    post, failed = _read(client, f"/api/posts/{path_id}", STATUS_TOOL, started, "status_failed")
+    if failed:
+        return None, failed
+    try:
+        sections = [{"title": s["title"], "score": s["score"], "answered": s["answered"], "level": s["level"],
+                     "level_label": LEVEL_LABEL[s["level"]]} for s in concept["sections"]]
+        memos = [{"author": c["author"], "created_at": c["created_at"], "excerpt": c["body"][:MEMO_EXCERPT]}
+                 for c in post["comments"]]
+        detail = {"id": post["id"], "title": post["title"], "page_flags": post["tags"], "score": concept["concept"]["score"],
+                  "status_label": STATUS_LABEL[concept["concept"]["status"]], "sections": sections,
+                  "sticky_memo_count": len(memos), "sticky_memos": memos}
+    except (KeyError, TypeError):
+        return None, _error("status_failed", "게시판 서버 응답 형식이 올바르지 않습니다.", started, STATUS_TOOL)
+    detail["summary"] = _summary(client, path_id, started)
+    return detail, None
+
+
+def _summary(client, path_id, started):
+    """고른 Notebook만 서버 AI 요약을 1회 요청한다. 실패해도 상태 결과는 돌려주고 요약이 없음을 명시한다(발췌로 대신하지 않는다)."""
+    data, failed = _read(client, f"/api/study/concepts/{path_id}/summary", STATUS_TOOL, started, "summary_failed", "POST")
+    if failed is None:
+        try:
+            return {"available": True, "generated_by": "ai", "notebook": data["notebook_summary"],
+                    "sticky_memos": data["sticky_memo_summary"]}
+        except (KeyError, TypeError):
+            failed = _error("summary_failed", "요약 응답 형식이 올바르지 않습니다.", started, STATUS_TOOL)
+    error = failed["error"]
+    if error["code"] not in ("server_unavailable", "timeout"):
+        error = {"code": "summary_failed", "message": error["message"]}
+    return {"available": False, "error": error}
 
 
 def save_markdown_note(client, markdown):
@@ -103,10 +265,10 @@ def save_markdown_note(client, markdown):
         return _error("server_unavailable", f"게시판 서버({client.base})에 연결할 수 없습니다. 서버를 켠 뒤 다시 시도해 주세요. "
                       "저장하지 않았습니다.", started)
     except (BoardTimeout, BoardNoResponse):
-        return _error("timeout", "AI 제목·태그 응답을 받지 못했습니다. 저장하지 않았습니다.", started)
+        return _error("timeout", "AI 제목·Page Flags 응답을 받지 못했습니다. 저장하지 않았습니다.", started)
     if status != 200 or not isinstance(suggested, dict):
         code = "invalid_input" if status in (400, 413) else "suggest_failed"
-        return _error(code, _message(suggested, f"AI 제목·태그를 만들지 못했습니다(HTTP {status}).") + " 저장하지 않았습니다.",
+        return _error(code, _message(suggested, f"AI 제목·Page Flags를 만들지 못했습니다(HTTP {status}).") + " 저장하지 않았습니다.",
                       started)
 
     # 2) 웹 '최종 저장'과 같은 요청: 서버의 create_post가 저장하고 같은 프로세스의 RagSync가 바로 색인한다.

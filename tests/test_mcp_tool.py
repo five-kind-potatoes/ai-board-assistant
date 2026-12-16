@@ -101,7 +101,8 @@ def test_mcp_save_goes_through_running_server_to_rag_chunks_and_threshold_graph_
 
     with caplog.at_level(logging.INFO, logger="board.mcp"):
         tools, (result, bad, missing) = call_over_protocol(BoardClient(base), {"markdown": NOTE}, {"markdown": "  "}, {})
-    assert [t.name for t in tools] == ["save_markdown_note"] and tools[0].inputSchema["required"] == ["markdown"]
+    save_tool = next(t for t in tools if t.name == "save_markdown_note")  # 도구 3개(읽기 2개는 test_mcp_read_tools)
+    assert save_tool.inputSchema["required"] == ["markdown"]
     data = json.loads(result.content[0].text)
     assert result.isError is False and data["ok"] is True and chat.calls == 1
     assert bad.isError is True and "invalid_input" in bad.content[0].text and missing.isError is True

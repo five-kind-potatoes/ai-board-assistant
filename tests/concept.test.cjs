@@ -1,6 +1,6 @@
 // 개념 상세 화면(#/assistant/concepts/{id}). 2026-12-15 사용자 시안(.agent/refs/concept-detail-mockup.png) 기준 재구성:
 // 위 타이틀·태그, 왼쪽 구간 리스트(구간마다 블록 → 오른쪽 열을 덮는 구간 상세창: 질문별 기록·재답변·노트 위치·이 구간 새 퀴즈),
-// 오른쪽 이해도 점수(이전 '퀴즈 상태', 전역 새 퀴즈 버튼 없음, 노트 보기) → 관련 노트 그래프. 함께 알면 좋은 개념은 제거(향후 노트 내부).
+// 오른쪽 이해도 점수(이전 '퀴즈 상태', 전역 새 퀴즈 버튼 없음, Notebook 보기) → 관련 Notebook 그래프. 함께 알면 좋은 개념은 제거(향후 노트 내부).
 // 실행: node --experimental-vm-modules --test tests/concept.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -63,7 +63,7 @@ function openSection(env, which = 0) {
 
 // --- 시안 구조 ---
 
-test("관련 노트 유사도 점수가 높을수록 중심과 가까운 반경이다", async () => {
+test("관련 Notebook 유사도 점수가 높을수록 중심과 가까운 반경이다", async () => {
   const neighbors = [
     { id: B, title: "MCP", status: "review", updated_after_check: false, score: 0.8682, learning_score: 20 },
     { id: C, title: "RAG", status: "review", updated_after_check: false, score: 0.8294, learning_score: 40 },
@@ -143,7 +143,7 @@ test("데스크톱은 제목·태그(왼쪽 위)와 오른쪽 열을 고정하�
   assert.doesNotMatch(rule(base, ".concept-section-list"), /overflow/);
 });
 
-test("데스크톱 오른쪽 열은 자체 스크롤·잘림 없이 관련 노트 그래프가 남은 높이에 맞춰 늘고 줄며, 읽을 수 있는 최소 높이 아래로는 페이지가 스크롤된다", () => {
+test("데스크톱 오른쪽 열은 자체 스크롤·잘림 없이 관련 Notebook 그래프가 남은 높이에 맞춰 늘고 줄며, 읽을 수 있는 최소 높이 아래로는 페이지가 스크롤된다", () => {
   const css = require("node:fs").readFileSync("board/static/style.css", "utf8");
   const desktop = css.match(/@media \(min-width: 901px\) \{([\s\S]*?)\n\}/)[1].replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = (sel) => [...desktop.matchAll(/(?:^|\n)\s*([^{}]+)\{([^}]*)\}/g)]
@@ -209,7 +209,7 @@ test("태그는 제목 오른쪽이 아니라 제목 바로 아래 줄에 쌓인
   assert.deepEqual(h.children.map((n) => n.tag === "h1" ? "h1" : n.className), ["h1", "concept-tags"]);
 });
 
-test("시안 배치: 타이틀·태그 위, 왼쪽 구간 리스트, 오른쪽 이해도 점수→관련 노트(함께 알면 좋은 개념 없음), 구간 상세창은 따로", async () => {
+test("시안 배치: 타이틀·태그 위, 왼쪽 구간 리스트, 오른쪽 이해도 점수→관련 Notebook(함께 알면 좋은 개념 없음), 구간 상세창은 따로", async () => {
   const env = await concept();
   assert.equal(env.root.dataset.view, "concept");
   const [layout] = byClass(env.root, "concept-layout");
@@ -224,7 +224,7 @@ test("시안 배치: 타이틀·태그 위, 왼쪽 구간 리스트, 오른쪽 �
   const [summary] = byClass(env.root, "concept-summary");
   assert.equal(all(summary, (n) => n.tag === "h2")[0].textContent, "이해도 점수"); // 이전 '퀴즈 상태'
   assert.match(summary.textContent, /다시 볼 것[\s\S]*확인 후 수정됨/);
-  assert.equal(links(summary).find((a) => a.textContent === "노트 보기").href, `#/posts/${A}`);
+  assert.equal(links(summary).find((a) => a.textContent === "Notebook 보기").href, `#/posts/${A}`);
   assert.equal(buttons(env.root, "새 퀴즈 받기").length, 0); // 전역 새 퀴즈 버튼 없음(구간 상세창에서)
   assert.equal(byClass(env.root, "concept-understanding").length, 0); // 칸 띠는 구간 리스트로 대체
   assert.equal(all(byClass(env.root, "concept-sections")[0], (n) => n.tag === "h2")[0].textContent, "구간 리스트");
@@ -278,7 +278,7 @@ test("구간 블록을 누르면 오른쪽 열을 덮는 라벨 붙은 비모달
     assert.equal(panel.focused, true);
     assert.deepEqual(cardsIn(env).map((c) => byClass(c, "guide-question")[0].textContent), ["연결?"]);
     assert.equal(buttons(panel, "이 구간 새 퀴즈 받기").length, 1);
-    assert.equal(links(panel).find((a) => a.textContent === "노트에서 이 구간 보기").href, `#/posts/${A}`);
+    assert.equal(links(panel).find((a) => a.textContent === "Notebook에서 이 구간 보기").href, `#/posts/${A}`);
     openSection(env, 1); // 다른 블록을 누르면 그 구간으로 바뀐다
     assert.equal(all(panel, (n) => n.id === panel.attrs["aria-labelledby"])[0].textContent, "구간 2 · 흐름");
     assert.deepEqual(cardsIn(env).map((c) => byClass(c, "guide-question")[0].textContent), ["흐름?"]);
@@ -316,9 +316,9 @@ test("현재 노트에서 사라진 이전 구간 기록은 번호별 묶음에�
   const env = await concept(detail({ questions: [old, { ...old, id: "other", question: "다른 질문?", section: { index: 5, total: 6, title: "뒤 장" } }] }));
   const previous = blocks(env).filter((b) => cls(b, "is-previous"));
   assert.equal(previous.length, 2);
-  assert.match(previous[0].textContent, /5[\s\S]*현재 노트에 없는 이전 구간[\s\S]*삭제된 장/);
+  assert.match(previous[0].textContent, /5[\s\S]*현재 Notebook에 없는 이전 구간[\s\S]*삭제된 장/);
   previous[0].listeners.click();
-  assert.match(all(panelOf(env), (n) => n.id === "concept-section-title")[0].textContent, /현재 노트에 없는 이전 구간/);
+  assert.match(all(panelOf(env), (n) => n.id === "concept-section-title")[0].textContent, /현재 Notebook에 없는 이전 구간/);
   assert.match(panelOf(env).textContent, /옛 구간 질문\?[\s\S]*기존 답[\s\S]*기존 피드백/);
   assert.doesNotMatch(panelOf(env).textContent, /다른 질문\?/);
   assert.equal(links(panelOf(env)).length, 0);
@@ -331,7 +331,7 @@ test("구간 정보 없는 이전 기록 묶음은 그 기록만 보이고 새 �
   assert.equal(all(panel, (n) => n.id === panel.attrs["aria-labelledby"])[0].textContent, "구간 정보 없는 이전 기록");
   const items = cardsIn(env);
   assert.equal(items.length, 2);
-  assert.match(items[0].textContent, /부분 이해[\s\S]*연결 순서는\?[\s\S]*노트가 바뀌어/);
+  assert.match(items[0].textContent, /부분 이해[\s\S]*연결 순서는\?[\s\S]*Notebook이 바뀌어/);
   assert.match(items[1].textContent, /이해함[\s\S]*옛 질문[\s\S]*버전 정보가 없는/);
   const [mine] = all(items[0], (n) => n.tag === "details");
   assert.deepEqual(byClass(mine, "markdown").map((n) => n._text), ["<p>ACK가 빠졌다</p>\n"]); // 내 답·피드백은 접어 둔다
@@ -365,7 +365,7 @@ test("이해도 점수는 노트 점수 x / 100(정수 반올림)과 구간 a/b 
   assert.match(s2.textContent, /구간 0\/1 확인/);
 });
 
-test("관련 노트 SVG 연결선은 점과 제목 묶음이 아닌 상태 점 중심에 고정된다", () => {
+test("관련 Notebook SVG 연결선은 점과 제목 묶음이 아닌 상태 점 중심에 고정된다", () => {
   const css = require("node:fs").readFileSync("board/static/style.css", "utf8");
   // 2026-12-16: 점 지름 이웃 16→8px, 중앙 22→11px. 중심 = 노드 위 패딩 4px + 반지름(4px / 5.5px)
   assert.match(css, /\.concept-graph-list li\s*\{[^}]*transform:\s*translate\(-50%,\s*-8px\)/);
@@ -378,7 +378,7 @@ test("관련 노트 SVG 연결선은 점과 제목 묶음이 아닌 상태 점 �
   assert.match(css, /\.concept-graph-list \.concept-graph-node \{ vertical-align: top; \}/);
 });
 
-test("관련 노트는 현재 노드를 가운데 둔 그래프로 직접 연결된 노트만 학습 점수 온도 점과 함께 보이고 AI 추천과 섞이지 않는다", async () => {
+test("관련 Notebook은 현재 노드를 가운데 둔 그래프로 직접 연결된 노트만 학습 점수 온도 점과 함께 보이고 AI 추천과 섞이지 않는다", async () => {
   const env = await concept();
   const [related] = byClass(env.root, "concept-related");
   assert.deepEqual(links(related).map((a) => a.href), [B, C].map((id) => `#/assistant/concepts/${id}`));
@@ -403,7 +403,7 @@ test("관련 노트는 현재 노드를 가운데 둔 그래프로 직접 연결
     assert.match(byClass(box, "concept-graph-center")[0].textContent, /TCP/);
     assert.equal(links(box).length, 0);
     assert.equal(all(box, (n) => n.tag === "line").length, 0);
-    assert.match(box.textContent, over.links_available === false ? /내용 유사도 연결을 계산할 수 없습니다/ : /직접 연결된 노트가 없습니다/);
+    assert.match(box.textContent, over.links_available === false ? /내용 유사도 연결을 계산할 수 없습니다/ : /직접 연결된 Notebook이 없습니다/);
   }
 });
 
@@ -704,10 +704,10 @@ test("다시 답하기 확인값 발급이 거절되면 그 카드 안에 이유
   const [again] = buttons(panelOf(env), "이 질문에 다시 답하기");
   again.focus();
   const opening = again.listeners.click();
-  env.pending.at(-1).resolve(ok({ error: { message: "이 기록 이후 노트가 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요." } }, 409));
+  env.pending.at(-1).resolve(ok({ error: { message: "이 기록 이후 Notebook이 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈를 받아 주세요." } }, 409));
   await opening;
   const [card] = cardsIn(env);
-  assert.match(byClass(card, "concept-retry-box")[0].textContent, /노트가 바뀌어[\s\S]*새 퀴즈를 받아 주세요/);
+  assert.match(byClass(card, "concept-retry-box")[0].textContent, /Notebook이 바뀌어[\s\S]*새 퀴즈를 받아 주세요/);
   assert.equal(buttons(panelOf(env), "이 질문에 다시 답하기")[0], again);
   assert.notEqual(again.disabled, true);
   assert.equal(again.focused, true);
@@ -813,7 +813,7 @@ test("카드 안 재응답 상자는 같은 창의 새 퀴즈 제출로 다시 �
 
 async function openNoteFromSection(index, sections, headings) {
   const env = await concept(detail({ sections }));
-  const link = links(openSection(env, index)).find((a) => a.textContent === "노트에서 이 구간 보기");
+  const link = links(openSection(env, index)).find((a) => a.textContent === "Notebook에서 이 구간 보기");
   link.listeners.click({}); // 링크 기본 동작(href 이동)은 막지 않는다
   env.location.hash = link.href;
   env.window.scrollTo = (x, y) => { env.scrolledTo = [x, y]; };
@@ -831,7 +831,7 @@ async function openNoteFromSection(index, sections, headings) {
   return env;
 }
 
-test("노트에서 이 구간 보기는 노트 보기로 가서 그 구간이 속한 헤딩으로, 헤딩 없는 구간은 노트 맨 위로 스크롤한다", async () => {
+test("Notebook에서 이 구간 보기는 Notebook 보기로 가서 그 구간이 속한 헤딩으로, 헤딩 없는 구간은 노트 맨 위로 스크롤한다", async () => {
   const sections = [{ index: 0, title: "본문", level: "incomplete", answered: 0, score: 50, heading: null },
     { index: 1, title: "흐름", level: "partial", answered: 1, score: 35, heading: 1 }];
   let heads = [new Element("h1"), new Element("h2")];
@@ -846,7 +846,7 @@ test("노트에서 이 구간 보기는 노트 보기로 가서 그 구간이 �
   assert.ok(heads.every((h) => !h.scrolledIntoView));
 });
 
-test("구간 이동 값은 한 번만 쓰이고 다른 노트나 직접 연 노트 보기에는 영향이 없다", async () => {
+test("구간 이동 값은 한 번만 쓰이고 다른 노트나 직접 연 Notebook 보기에는 영향이 없다", async () => {
   const heads = [new Element("h1"), new Element("h2")];
   const env = await openNoteFromSection(0, [{ index: 0, title: "흐름", level: "partial", answered: 1, score: 35, heading: 1 }], heads);
   assert.equal(heads[1].scrolledIntoView, true);

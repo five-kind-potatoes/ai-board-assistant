@@ -2,12 +2,12 @@
 from flask import Blueprint, abort, current_app, jsonify, request
 
 from .posts_service import create_post as create_post_record, update_post as update_post_record
-from .posts_validation import ValidationError, validate_comment, validate_comment_update
+from .posts_validation import ValidationError, validate_comment, validate_comment_update, validate_search
 
 bp = Blueprint("posts", __name__, url_prefix="/api/posts")
 
-NOT_FOUND = "게시글을 찾을 수 없습니다."
-NOTE_NOT_FOUND = "note를 찾을 수 없습니다."
+NOT_FOUND = "Notebook을 찾을 수 없습니다."
+NOTE_NOT_FOUND = "Sticky Memo를 찾을 수 없습니다."
 
 
 def _store():
@@ -41,6 +41,14 @@ def _sync_rag(post_id, deleted=False):
 @bp.get("")
 def list_posts():
     return jsonify(posts=_store().list_summaries())
+
+
+@bp.get("/search")
+def search_posts():
+    """키워드·Page Flags·기간 검색(MCP search_notes용). 읽기 전용이며 RAG·LLM을 부르지 않는다."""
+    criteria = _validated(lambda _: validate_search(request.args.to_dict(flat=False)))
+    total, posts = _store().search(criteria["q"], criteria["tags"], criteria["from"], criteria["to"], criteria["limit"])
+    return jsonify(total=total, posts=posts)
 
 
 @bp.get("/<post_id>")

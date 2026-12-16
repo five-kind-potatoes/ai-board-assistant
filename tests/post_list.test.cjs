@@ -1,4 +1,4 @@
-// 게시글 목록의 태그 탭(수정 Task 7, 2026-12-16): 전체 + 기존 태그별(+ 실제 있을 때 태그 없음), 글 목록 API 데이터로 화면 안에서 거른다.
+// Notebook 목록의 태그 탭(수정 Task 7, 2026-12-16): 전체 + 기존 태그별(+ 실제 있을 때 태그 없음), 글 목록 API 데이터로 화면 안에서 거른다.
 // 실행: node --experimental-vm-modules --test tests/post_list.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -25,13 +25,13 @@ test("목록 위에 전체·기존 태그(이름 순)·태그 없음(있을 때�
   const { root } = await list();
   const group = byClass(root, "post-tabs")[0];
   assert.equal(group.getAttribute("role"), "group");
-  assert.equal(group.getAttribute("aria-label"), "태그로 글 거르기");
+  assert.equal(group.getAttribute("aria-label"), "Page Flags로 Notebook 거르기");
   assert.ok(tabs(root).every((b) => b.tag === "button" && b.type === "button"));
-  assert.deepEqual(tabLabels(root), ["전체 4", "C,C++ 1", "LLM 2", "RAG 1", "태그 없음 1"]); // 쉼표가 든 태그도 하나
+  assert.deepEqual(tabLabels(root), ["전체 4", "C,C++ 1", "LLM 2", "RAG 1", "Page Flags 없음 1"]); // 쉼표가 든 태그도 하나
   assert.deepEqual(pressed(root), ["전체 4"]);
   assert.deepEqual(titles(root), ["노트 1", "노트 2", "노트 3", "노트 4"]);
   const none = await list(posts.filter((p) => p.tags.length));
-  assert.ok(!tabLabels(none.root).some((t) => t.startsWith("태그 없음")));
+  assert.ok(!tabLabels(none.root).some((t) => t.startsWith("Page Flags 없음")));
 });
 
 test("태그 탭을 누르면 그 태그 글만(복수 태그 글은 각 탭에) 원래 순서로 보이고, 전체 탭으로 되돌린다", async () => {
@@ -46,7 +46,7 @@ test("태그 탭을 누르면 그 태그 글만(복수 태그 글은 각 탭에)
   assert.equal(tabs(root).find((b) => b.textContent === "LLM 2"), llm);
   tab("RAG 1").listeners.click();
   assert.deepEqual(titles(root), ["노트 1"]);
-  tab("태그 없음 1").listeners.click();
+  tab("Page Flags 없음 1").listeners.click();
   assert.deepEqual(titles(root), ["노트 2"]);
   tab("C,C++ 1").listeners.click();
   assert.deepEqual(titles(root), ["노트 3"]);
@@ -60,7 +60,7 @@ test("태그 탭을 누르면 그 태그 글만(복수 태그 글은 각 탭에)
 test("글이 없으면 탭 없이 기존 빈 안내를 보인다", async () => {
   const { root } = await list([]);
   assert.equal(tabs(root).length, 0);
-  assert.match(root.textContent, /아직 게시글이 없습니다/);
+  assert.match(root.textContent, /아직 Notebook이 없습니다/);
 });
 
 test("탭은 줄바꿈되는 버튼 줄이고 선택 상태가 보이며 포커스 윤곽을 지우지 않는다(CSS)", () => {

@@ -71,7 +71,7 @@ test("삭제 확인을 취소하면 요청을 보내지 않는다", async () => 
   button(env.root, "삭제").listeners.click(); // 요청이 나가면 응답을 기다리며 멈추므로 await하지 않는다
   await tick();
   assert.equal(env.confirms.length, 1);
-  assert.match(env.confirms[0], /"원래 제목" 글을 삭제할까요\?/);
+  assert.match(env.confirms[0], /"원래 제목" Notebook을 삭제할까요\?/);
   assert.equal(env.pending.length, 1);
   assert.equal(env.location.hash, `#/posts/${ID}`);
 });
@@ -227,7 +227,7 @@ test("같은 상세에 있으면 note 저장 후 다시 불러와 갱신한다",
   assert.equal(env.pending[2].url, `/api/posts/${ID}`);
   env.pending[2].resolve(ok(post({ comments: [{ author: "a", body: "c", body_html: "<p>c</p>\n", created_at: "2026-12-11T00:00:00.000Z" }] })));
   await done;
-  assert.ok(all(env.root, (n) => n.tag === "h2" && n.textContent === "note 1개").length === 1);
+  assert.ok(all(env.root, (n) => n.tag === "h2" && n.textContent === "Sticky Memo 1개").length === 1);
 });
 
 test("같은 상세에서 note 재조회 중 삭제가 끝나도 홈으로 이동한다", async () => {
@@ -245,7 +245,7 @@ test("같은 상세에서 note 재조회 중 삭제가 끝나도 홈으로 이�
   assert.equal(env.location.hash, "#/");
 });
 
-// --- note 수정·삭제 ---
+// --- Sticky Memo 수정·삭제 ---
 
 const NID = "c".repeat(24);
 const note = (extra = {}) => ({ id: NID, author: "AI", body: "Q: 질문\n\nA : 설명", body_html: "<p>Q: 질문</p>\n<p>A : 설명</p>\n",
@@ -261,7 +261,7 @@ test("각 note에 수정·삭제가 있고, 수정된 note는 수정 시각을 �
   assert.doesNotMatch(texts(legacy), /· 수정 /);
 });
 
-test("note 수정은 원문을 채운 입력에서 PUT으로 저장하고 상세를 다시 불러온다", async () => {
+test("Sticky Memo 수정은 원문을 채운 입력에서 PUT으로 저장하고 상세를 다시 불러온다", async () => {
   const env = await detail({}, post({ comments: [note()] }));
   button(noteBox(env.root), "수정").listeners.click();
   const form = all(noteBox(env.root), (n) => n.tag === "form")[0];
@@ -286,7 +286,7 @@ test("note 수정은 원문을 채운 입력에서 PUT으로 저장하고 상세
   assert.match(texts(noteBox(env.root)), /· 수정 /);
 });
 
-test("note 수정을 취소하면 요청 없이 원래 내용으로 돌아간다", async () => {
+test("Sticky Memo 수정을 취소하면 요청 없이 원래 내용으로 돌아간다", async () => {
   const env = await detail({}, post({ comments: [note()] }));
   button(noteBox(env.root), "수정").listeners.click();
   byName(noteBox(env.root), "body").value = "버릴 내용";
@@ -296,7 +296,7 @@ test("note 수정을 취소하면 요청 없이 원래 내용으로 돌아간다
   assert.deepEqual(byClass(noteBox(env.root), "markdown").map((n) => n._text), [note().body_html]);
 });
 
-test("note 수정 실패는 오류를 보이고 입력을 유지한다", async () => {
+test("Sticky Memo 수정 실패는 오류를 보이고 입력을 유지한다", async () => {
   const env = await detail({}, post({ comments: [note()] }));
   button(noteBox(env.root), "수정").listeners.click();
   const form = all(noteBox(env.root), (n) => n.tag === "form")[0];
@@ -309,7 +309,7 @@ test("note 수정 실패는 오류를 보이고 입력을 유지한다", async (
   assert.equal(env.pending.length, 2);
 });
 
-test("note 수정이 끝나기 전에 화면을 떠나면 상세를 다시 불러오지 않는다", async () => {
+test("Sticky Memo 수정이 끝나기 전에 화면을 떠나면 상세를 다시 불러오지 않는다", async () => {
   const env = await detail({}, post({ comments: [note()] }));
   button(noteBox(env.root), "수정").listeners.click();
   const done = all(noteBox(env.root), (n) => n.tag === "form")[0].listeners.submit({ preventDefault() {} });
@@ -326,7 +326,7 @@ test("note 삭제 확인을 취소하면 요청을 보내지 않는다", async (
   const env = await detail({ confirm: () => false }, post({ comments: [note()] }));
   button(noteBox(env.root), "삭제").listeners.click();
   await tick();
-  assert.match(env.confirms[0], /note를 삭제할까요\?/);
+  assert.match(env.confirms[0], /Sticky Memo를 삭제할까요\?/);
   assert.equal(env.pending.length, 1);
 });
 
@@ -340,7 +340,7 @@ test("note 삭제를 확인하면 DELETE 후 상세를 다시 불러온다", asy
   assert.equal(env.pending[2].url, `/api/posts/${ID}`);
   env.pending[2].resolve(ok(post()));
   await done;
-  assert.ok(all(env.root, (n) => n.tag === "h2" && n.textContent === "note 0개")[0]);
+  assert.ok(all(env.root, (n) => n.tag === "h2" && n.textContent === "Sticky Memo 0개")[0]);
 });
 
 test("note 삭제 실패는 오류를 보이고 다시 누를 수 있다", async () => {

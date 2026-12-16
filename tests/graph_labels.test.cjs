@@ -47,6 +47,15 @@ for (const [where, selector] of [["홈", ".graph-canvas .node .label"], ["학습
     const [, blur, spread] = (d["box-shadow"] ?? "").match(/^0 0 (\d+)px (\d+)px var\(--surface-translucent-overlay\)$/) ?? [];
     assert.ok(Number(blur) >= 10 && Number(spread) >= 4, d["box-shadow"]);
   });
+
+  // 2026-12-16 요청 6: 줄 수 제한용 overflow:hidden이 border-radius 50%(타원)로 글자 모서리를 잘랐다.
+  // 가로는 잘라내지 않고(줄바꿈으로 폭 안에 든다) 세로만 clip해 줄 수 제한은 유지한다. 둥근 바탕·그림자는 그대로.
+  test(`${where} 레이블 글자는 타원 바탕 모양으로 잘리지 않는다(가로 visible, 세로 clip)`, () => {
+    const d = declared(selector);
+    assert.equal(d["overflow-x"], "visible", selector);
+    assert.equal(d["overflow-y"], "clip", selector);
+    assert.notEqual(d.overflow, "hidden", selector);
+  });
 }
 
 // 제목 기본 표시(2026-12-15 검토 후속): 개념 상세는 학습 가이드처럼 가운데(현재 노트) 제목만 늘, 이웃은 호버·키보드 포커스 때.

@@ -67,7 +67,7 @@ test("연결된 점은 연결 안 된 어떤 두 점보다 가깝고, 연결 없
   }
 });
 
-test("실제 세 관련 노트의 점수 순서가 홈 배치 거리에서 읽힌다", async () => {
+test("실제 세 관련 Notebook의 점수 순서가 홈 배치 거리에서 읽힌다", async () => {
   const m = await layoutModule();
   const links = [link("mcp", "llm", 0.8682), link("rag", "llm", 0.8294), link("rag", "mcp", 0.7752)];
   const p = m.layoutGraph(["llm", "mcp", "rag", "tcp", "btree"], links, 0.77).positions;

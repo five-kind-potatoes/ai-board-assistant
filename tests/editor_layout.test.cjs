@@ -102,10 +102,10 @@ test("제목·태그는 레이블과 입력칸이 같은 행이고, 새 글 자�
   // 수정 Task 8: 태그 칸은 새 태그 입력+추가 줄, 보조 안내, 고른 칩, 기존 태그 드롭다운 순이다.
   assert.deepEqual(cells(fields), [["input"], ["editor-tag-add", "editor-field-note", "editor-tag-chips", "editor-tag-existing"]]);
   assert.deepEqual(cells(placeholder), [["editor-skeleton-field"], ["editor-skeleton-field", "editor-field-note"]]);
-  assert.deepEqual(fields.children.map(r => r.children[0].children[0].textContent), ["제목", "태그"]);
-  assert.deepEqual(placeholder.children.map(r => r.children[0].children[0].textContent), ["제목", "태그"]);
+  assert.deepEqual(fields.children.map(r => r.children[0].children[0].textContent), ["제목", "Page Flags"]);
+  assert.deepEqual(placeholder.children.map(r => r.children[0].children[0].textContent), ["제목", "Page Flags"]);
   // 레이블은 이름 한 줄뿐: 보조 안내는 입력칸 아래로 옮겼다.
-  assert.deepEqual([...fields.children, ...placeholder.children].map(r => r.children[0].textContent), ["제목", "태그", "제목", "태그"]);
+  assert.deepEqual([...fields.children, ...placeholder.children].map(r => r.children[0].textContent), ["제목", "Page Flags", "제목", "Page Flags"]);
   assert.deepEqual(fields.children.map(r => r.children[0].htmlFor), ["p-title", "p-tags"]);
   const edited = await edit();
   assert.deepEqual(rowsOf(byClass(edited.root, "editor-meta-fields")[0]), rowsOf(fields));
@@ -208,7 +208,7 @@ test("새 글 점검 대기 중 상태와 잠금 안내는 각자 한 줄로 나
   const env = await setup("#/new");
   byName(env.root, "body").value = "본문";
   submit(env.root);
-  assert.equal(stepStatus(env.root), "AI가 제목·태그와 내용을 점검하는 중… 아직 저장되지 않습니다.\nAI 제안을 기다리는 동안에는 편집할 수 없습니다.");
+  assert.equal(stepStatus(env.root), "AI가 제목·Page Flags와 내용을 점검하는 중… 아직 저장되지 않습니다.\nAI 제안을 기다리는 동안에는 편집할 수 없습니다.");
 });
 test("새 글 점검 완료는 완료·미저장 안내 한 줄만 보인다", async () => {
   const env = await setup("#/new");

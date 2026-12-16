@@ -59,23 +59,11 @@ test("상세 AI 질문과 note 초안 만들기: 대기 중 로딩, 끝나면 �
   assert.ok(loading(submit));
   env.pending[0].resolve(ok({ answer: "a", answer_html: "<p>a</p>" })); await done; await tick();
   assert.ok(idle(submit));
-  const prepare = button(env.root, "AI 설명을 note로 저장");
+  const prepare = button(env.root, "AI 설명을 Sticky Memo로 저장");
   const drafting = prepare.listeners.click();
   assert.ok(loading(prepare));
   env.pending[1].resolve(fail); await drafting;
   assert.ok(idle(prepare) && !prepare.disabled);
-});
-
-test("노트 질문(#/ask): 대기 중 로딩, 끝나면 복구", async () => {
-  const env = await setup("#/ask");
-  const form = all(env.root, (n) => n.tag === "form" && n.className.includes("guide-ask"))[0];
-  const submit = all(form, (n) => n.tag === "button" && n.type === "submit")[0];
-  byName(form, "question").value = "TCP?";
-  const done = form.listeners.submit(ev);
-  await tick();
-  assert.ok(loading(submit));
-  env.pending[0].resolve(fail); await done;
-  assert.ok(idle(submit));
 });
 
 test("개념 상세 새 퀴즈 받기와 답 제출: 대기 중 로딩·비활성, 끝나면 복구", async () => {

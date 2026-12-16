@@ -1,6 +1,7 @@
 """게시글·note(저장 필드 comments)·AI 도우미 질문 입력 검증. HTTP와 저장소를 모르며, 잘못된 입력은 ValidationError로 알린다."""
 
 import re
+from datetime import date
 
 # 로그인 연결 전 작성자 기본값. 로그인을 붙이면 이 값 대신 세션 사용자 이름을 넣는 자리다.
 DEFAULT_AUTHOR = "unknown"
@@ -40,11 +41,11 @@ def _text(data, field, limit, label):
 def _tags(data):
     tags = data.get("tags", [])
     if not isinstance(tags, list) or len(tags) > LIMITS["tags"]:
-        raise ValidationError(f"태그는 {LIMITS['tags']}개 이하의 문자열 배열이어야 합니다.")
+        raise ValidationError(f"Page Flags는 {LIMITS['tags']}개 이하의 문자열 배열이어야 합니다.")
     result = []
     for tag in tags:
         if not isinstance(tag, str) or not tag.strip() or len(tag.strip()) > LIMITS["tag"]:
-            raise ValidationError(f"각 태그는 1~{LIMITS['tag']}자의 문자열이어야 합니다.")
+            raise ValidationError(f"각 Page Flag는 1~{LIMITS['tag']}자의 문자열이어야 합니다.")
         if tag.strip() not in result:
             result.append(tag.strip())
     return result
@@ -83,11 +84,11 @@ def _section_fields(data):
     if "comment_sections" in data:
         notes = data["comment_sections"]
         if not isinstance(notes, dict) or len(notes) > 200:
-            raise ValidationError("note 구간 분류는 note ID를 키로 하는 객체여야 합니다.")
+            raise ValidationError("Sticky Memo 구간 분류는 Sticky Memo ID를 키로 하는 객체여야 합니다.")
         result = {}
         for cid, target in notes.items():
             if not isinstance(cid, str) or not 0 < len(cid) <= 64 or not isinstance(target, dict):
-                raise ValidationError("note 구간 분류가 올바르지 않습니다.")
+                raise ValidationError("Sticky Memo 구간 분류가 올바르지 않습니다.")
             # 분류마다 점검 당시 note 내용 지문(body_hash)과, 구간이면 점검 당시 구간 번호·지문을 함께 받는다.
             is_hash = lambda v: isinstance(v, str) and bool(_HASH.fullmatch(v))  # noqa: E731
             section = (set(target) == {"section", "section_index", "body_hash"} and is_hash(target["section"])
@@ -95,8 +96,8 @@ def _section_fields(data):
             title = (set(target) == {"title", "body_hash"} and isinstance(target["title"], str)
                      and target["title"].startswith("[Note] ") and target["title"][7:].strip())
             if not (section or title) or not is_hash(target["body_hash"]):
-                raise ValidationError("note 구간 분류가 올바르지 않습니다.")
-            result[cid] = dict(target) if section else {"title": _section_label(target["title"], "note 구간 제목"),
+                raise ValidationError("Sticky Memo 구간 분류가 올바르지 않습니다.")
+            result[cid] = dict(target) if section else {"title": _section_label(target["title"], "Sticky Memo 구간 제목"),
                                                          "body_hash": target["body_hash"]}
         fields["comment_sections"] = result
     if "reviewed_comment_ids" in data:
@@ -104,7 +105,7 @@ def _section_fields(data):
         reviewed = data["reviewed_comment_ids"]
         if (not isinstance(reviewed, list) or len(reviewed) > 200
                 or any(not isinstance(c, str) or not 0 < len(c) <= 64 for c in reviewed)):
-            raise ValidationError("점검한 note ID 목록이 올바르지 않습니다.")
+            raise ValidationError("점검한 Sticky Memo ID 목록이 올바르지 않습니다.")
         fields["reviewed_comment_ids"] = reviewed
     return fields
 
@@ -136,14 +137,14 @@ def validate_comment(data):
     data = _object(data, COMMENT_FIELDS)
     return {
         "author": _author(data) or DEFAULT_AUTHOR,
-        "body": _text(data, "body", LIMITS["comment"], "note").strip(),
+        "body": _text(data, "body", LIMITS["comment"], "Sticky Memo").strip(),
     }
 
 
 def validate_comment_update(data):
     """note 수정은 내용만 바꾼다. 작성자는 바꿀 수 없으므로 author 필드도 거부한다."""
     data = _object(data, COMMENT_UPDATE_FIELDS)
-    return {"body": _text(data, "body", LIMITS["comment"], "note").strip()}
+    return {"body": _text(data, "body", LIMITS["comment"], "Sticky Memo").strip()}
 
 
 def validate_question(data):
@@ -176,7 +177,7 @@ def validate_quiz_request(data):
     """퀴즈 요청(POST /api/study/quiz): 노트 ID 문자열과 선택 필드 section_index(0 이상 정수, 그 구간 한 문항).
     (post_id, section_index 또는 None)을 돌려준다."""
     data = _object(data, {"post_id", "section_index"})
-    post_id = _text(data, "post_id", 100, "노트 ID")
+    post_id = _text(data, "post_id", 100, "Notebook ID")
     if "section_index" not in data:
         return post_id, None
     index = data["section_index"]
@@ -191,7 +192,59 @@ def validate_check(data):
     section_index = data.get("section_index")
     if section_index is not None and (type(section_index) is not int or section_index < 0):
         raise ValidationError("퀴즈 구간 번호가 올바르지 않습니다.")
-    return {"post_id": _text(data, "post_id", 100, "노트 ID"),
+    return {"post_id": _text(data, "post_id", 100, "Notebook ID"),
             "question": _text(data, "question", LIMITS["question"], "퀴즈 질문"),
             "answer": _text(data, "answer", LIMITS["answer"], "답").strip(),
             "quiz_token": _text(data, "quiz_token", 4000, "퀴즈 확인값"), "section_index": section_index}
+
+
+SEARCH_FIELDS = {"q", "tag", "from", "to", "limit"}
+SEARCH_KEYWORD_LIMIT, SEARCH_MAX_RESULTS, SEARCH_DEFAULT_RESULTS = 100, 50, 20
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _one(params, key):
+    values = params.get(key) or []
+    if len(values) > 1:
+        raise ValidationError(f"{key}는 한 번만 줄 수 있습니다.")
+    return values[0] if values else None
+
+
+def _date(value, label):
+    try:
+        if not isinstance(value, str) or not _DATE.fullmatch(value):
+            raise ValueError
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValidationError(f"{label}은(는) YYYY-MM-DD 형식의 날짜여야 합니다.") from None
+
+
+def validate_search(params):
+    """Notebook 검색 조건(GET /api/posts/search, MCP search_notes 공통). params: {키: [값, ...]}.
+    q: 키워드(제목·본문·Sticky Memo, 100자 이하), tag: Page Flags(모두 포함, 3개 이하), from/to: KST 날짜(포함), limit: 1~50.
+    {"q", "tags", "from", "to", "limit"}를 돌려준다(없는 조건은 None·빈 목록)."""
+    unknown = set(params) - SEARCH_FIELDS
+    if unknown:
+        raise ValidationError(f"알 수 없는 검색 조건: {', '.join(sorted(unknown))}")
+    q = _one(params, "q")
+    if q is not None:
+        if not isinstance(q, str) or not q.strip() or len(q.strip()) > SEARCH_KEYWORD_LIMIT:
+            raise ValidationError(f"키워드는 비어 있지 않은 {SEARCH_KEYWORD_LIMIT}자 이하 문자열이어야 합니다.")
+        q = q.strip()
+    tags = _tags({"tags": list(params.get("tag") or [])})
+    start = _one(params, "from")
+    end = _one(params, "to")
+    start = start and _date(start, "시작 날짜")
+    end = end and _date(end, "끝 날짜")
+    if start and end and start > end:
+        raise ValidationError("시작 날짜가 끝 날짜보다 늦습니다.")
+    limit = _one(params, "limit")
+    if limit is None:
+        limit = SEARCH_DEFAULT_RESULTS
+    elif type(limit) is int or (isinstance(limit, str) and re.fullmatch(r"[0-9]{1,3}", limit)):  # ASCII 숫자만(² 등 제외)
+        limit = int(limit)
+    else:
+        limit = 0
+    if not 1 <= limit <= SEARCH_MAX_RESULTS:
+        raise ValidationError(f"limit은 1~{SEARCH_MAX_RESULTS} 사이 정수여야 합니다.")
+    return {"q": q, "tags": tags, "from": start, "to": end, "limit": limit}

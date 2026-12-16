@@ -46,7 +46,7 @@ test("현재 확인 상태: 노트 점수 정밀 평균을 정수 반올림한 �
   assert.equal(all(ring, (n) => n.tag === "strong")[0].textContent, "51점"); // (0+50+100+52)/4 = 50.5 → 51
   assert.equal(ring.style.vars["--guide-share"], "50.5%");
   assert.equal(ring.style.vars["--guide-temp"], scoreColor(50.5));
-  assert.match(ring.getAttribute("aria-label"), /노트 4개.*학습 점수 평균 51점/);
+  assert.match(ring.getAttribute("aria-label"), /Notebook 4개.*학습 점수 평균 51점/);
   assert.equal(byClass(overview, "guide-status-key").length, 0); // 상태 3분류 범례 대신
   assert.doesNotMatch(overview.textContent, /다시 볼 것|미확인|최근 퀴즈 이해함/);
   const [scale] = byClass(overview, "guide-temp-scale");
@@ -67,7 +67,7 @@ test("노트 0개면 평균 온도를 0이나 50으로 만들지 않고 빈 상�
   const [ring] = byClass(overview, "guide-share-ring");
   assert.equal(all(ring, (n) => n.tag === "strong")[0].textContent, "—");
   assert.equal(ring.style.vars["--guide-temp"], undefined);
-  assert.match(ring.getAttribute("aria-label"), /노트 0개.*평균 없음/);
+  assert.match(ring.getAttribute("aria-label"), /Notebook 0개.*평균 없음/);
   assert.doesNotMatch(overview.textContent, /\d+점/);
   assert.equal(byClass(overview, "guide-temp-marker").length, 0);
 });
@@ -94,7 +94,7 @@ test("같은 가이드의 다음 학습·태그 노드·범주 노트 노드도 
   assert.equal(byClass(next, "guide-status-mark").length, 0);
   const [net, none] = byClass(env.root, "guide-tag-node");
   assert.equal(net.style.vars["--guide-temp"], scoreColor(35)); // (20+50)/2
-  assert.equal(none.style.vars["--guide-temp"], scoreColor(52.5)); // 태그 없음: (51+52+53+54)/4, 색은 정밀 평균
+  assert.equal(none.style.vars["--guide-temp"], scoreColor(52.5)); // Page Flags 없음: (51+52+53+54)/4, 색은 정밀 평균
   assert.match(byClass(env.root, "guide-graph-hint")[0].textContent, /학습 점수 평균 온도/);
   net.listeners.click();
   assert.deepEqual(byClass(env.root, "guide-map-node").map((n) => n.style.vars["--guide-temp"]), [scoreColor(20), scoreColor(50)]);

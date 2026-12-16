@@ -85,6 +85,20 @@ def section_titles(sections, meta=None):
     return [heading_title(s) or titles.get(section_hash(s), UNTITLED) for s in sections]
 
 
+# 선행 목차 번호: '2.2 ', '1.2.3. '(여러 단계) 또는 '1. ', '3) '. '3-way'처럼 붙은 숫자와 '80 포트'처럼 모호한 단일 숫자는 둔다.
+_TOC_NUMBER = re.compile(r"^(?:\d+(?:\.\d+)+\.?|\d+[.)])\s+")
+
+
+def strip_toc_number(title):
+    """표시용 구간 제목에서 선행 목차 번호만 뺀다. 번호만 남는 제목은 원문 그대로."""
+    return _TOC_NUMBER.sub("", title, count=1).strip() or title
+
+
+def display_section_titles(sections, meta=None):
+    """화면·퀴즈 기록·MCP에 보이는 구간 제목. 색인 지문은 section_titles 원문을 그대로 쓴다(재색인 불필요)."""
+    return [strip_toc_number(t) for t in section_titles(sections, meta)]
+
+
 def build_section_meta(body, comments, titles, comment_map):
     """저장 직전 현재 본문·note로 거른 section_meta. 지금 헤딩 없는 구간의 지문, 지금 있는 사람 note만 남긴다."""
     sections = quiz_sections(body)

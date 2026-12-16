@@ -88,7 +88,7 @@
 | T30 | 화면 — 근거 부족·오류 | 근거 부족과 오류를 답변과 구분되게 표시한다 |
 | T31 | 답변 Markdown 표시 | 답변의 코드·강조·목록이 HTML로 표시되고, 답변 속 원문 HTML·`javascript:` 링크는 게시글과 같이 무력화된다 |
 
-노트 상세 패널은 RAG 없이 일반 설명만 보인다(`/api/explain`, `tests/assistant.test.cjs`). T29·T30의 화면 확인(답변·참고 글 링크·근거 부족·오류)은 독립 `#/ask` 화면 테스트(`tests/ask.test.cjs`)가 맡는다. T25~T28·T31의 `/api/rag/ask` 자동 테스트는 그대로다.
+노트 상세 패널은 RAG 없이 일반 설명만 보인다(`/api/explain`, `tests/assistant.test.cjs`). T29·T30의 화면 확인(답변·참고 글 링크·근거 부족·오류)을 맡던 `#/ask` 화면과 `tests/ask.test.cjs`는 2026-12-16 제거됐다. 화면 확인은 학습 가이드 통합([계획](PLAN.md#agent와-ai-도우미-통합--계획-미구현)) 때 다시 둔다. T25~T28·T31의 `/api/rag/ask` 자동 테스트는 그대로다.
 
 ## 7. 글별 색인 상태·MCP 저장 (자동 테스트 기준)
 

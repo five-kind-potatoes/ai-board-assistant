@@ -11,7 +11,7 @@ const button = (root, label) => all(root, (n) => n.tag === "button" && n.textCon
 const form = (root) => all(root, (n) => n.tag === "form")[0];
 const submitForm = (root) => form(root).listeners.submit({ preventDefault() {} });
 const chips = (root) => byClass(root, "editor-tag-chip").map((c) => byClass(c, "editor-tag-text")[0].textContent);
-const removeButton = (root, tag) => all(root, (n) => n.tag === "button" && n.getAttribute("aria-label") === `${tag} 태그 제거`)[0];
+const removeButton = (root, tag) => all(root, (n) => n.tag === "button" && n.getAttribute("aria-label") === `${tag} Page Flag 제거`)[0];
 const select = (root) => byId(root, "p-tag-existing");
 const options = (root) => select(root).children.map((o) => o.value);
 const newTag = (root) => byId(root, "p-tags");
@@ -77,7 +77,7 @@ test("새 태그는 입력 후 Enter(폼 제출 없이)나 추가 버튼으로 �
 test("빈 값·31자·중복·네 번째 태그는 추가하지 않고 이유를 알린다(입력은 남긴다)", async () => {
   const env = await editPage(["a", "b"]);
   typeTag(env.root, "   ");
-  assert.match(message(env.root), /태그를 입력/);
+  assert.match(message(env.root), /Page Flag를 입력/);
   typeTag(env.root, "x".repeat(31));
   assert.match(message(env.root), /30자/);
   assert.equal(newTag(env.root).value, "x".repeat(31));
@@ -188,7 +188,7 @@ test("새 글 AI 점검이 태그를 3개 넘게 주면 칩은 그대로 보이�
   env.pending[0].resolve(ok({ title: "t", tags: ["a", "b", "c", "d"], existing_tags: [], issues: [] }));
   await tick(); await tick();
   assert.deepEqual(chips(env.root), ["a", "b", "c", "d"]);
-  assert.match(message(env.root), /태그 4개[\s\S]*최대 3개를 넘어 저장할 수 없습니다/);
+  assert.match(message(env.root), /Page Flags 4개[\s\S]*최대 3개를 넘어 저장할 수 없습니다/);
   removeButton(env.root, "d").listeners.click();
   assert.equal(message(env.root), "");
 });

@@ -1,5 +1,4 @@
 // 화면 라우팅: 주소의 # 경로에 맞는 화면을 그린다.
-import { renderAsk } from "./ask.js";
 import { assistantWidget } from "./assistant.js";
 import { renderConcept } from "./concept.js";
 import { app, showError } from "./dom.js";
@@ -17,7 +16,7 @@ export async function route() {
   const concept = hash.match(/^#\/assistant\/concepts\/([^/]+)$/);
   // 화면 종류를 CSS에 알린다(상세만 가운데 좁은 읽기 폭).
   app.dataset.view = detail ? "detail" : edit ? "edit" : concept ? "concept"
-    : { "#/new": "new", "#/assistant": "assistant", "#/ask": "ask", "#/list": "list" }[hash] ?? "graph";
+    : { "#/new": "new", "#/assistant": "assistant", "#/list": "list" }[hash] ?? "graph";
   for (const link of document.querySelectorAll("header nav a")) {
     if (link.getAttribute("href") === hash) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -28,7 +27,6 @@ export async function route() {
     else if (concept) await renderConcept(decodeURIComponent(concept[1]), token);
     else if (hash === "#/new") renderNew(token);
     else if (hash === "#/assistant") await renderGuide(token);
-    else if (hash === "#/ask") renderAsk();
     else if (hash === "#/list") await renderList(token);
     else await renderGraph(token);
   } catch (err) {

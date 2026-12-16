@@ -40,7 +40,7 @@ test("상세 화면은 댓글 대신 note라고 부르고, note 작성에 작성
   await tick(); await tick();
   const text = visible(env.root);
   assert.doesNotMatch(text, /댓글/);
-  assert.match(text, /note 1개/);
+  assert.match(text, /Sticky Memo 1개/);
   assert.match(text, /기록/); // 기존 comments 데이터가 note로 보인다
   const form = all(env.root, (n) => n.tag === "form")[0];
   assert.equal(form.children.find((n) => n.name === "author"), undefined);
@@ -55,13 +55,13 @@ test("삭제 확인 문구와 목록도 댓글 대신 note를 쓴다", async () 
   env.pending[0].resolve(ok(post()));
   await tick(); await tick();
   all(env.root, (n) => n.tag === "button" && n.textContent === "삭제")[0].listeners.click();
-  assert.match(env.confirms[0], /note/);
+  assert.match(env.confirms[0], /Sticky Memo/);
   assert.doesNotMatch(env.confirms[0], /댓글/);
 
   const list = await setup("#/list");
   list.pending[0].resolve(ok({ posts: [{ id: ID, title: "T", author: "unknown", tags: [], created_at: post().created_at, comment_count: 2 }] }));
   await tick();
-  assert.match(visible(list.root), /note 2/);
+  assert.match(visible(list.root), /Sticky Memo 2/);
   assert.doesNotMatch(visible(list.root), /댓글/);
 });
 
@@ -102,7 +102,7 @@ test("Mermaid 초기화가 실패해도 본문·note는 남고 다이어그램 �
   await tick(); await tick();
   const text = visible(env.root);
   assert.ok(all(env.root, (n) => n.tag === "article").length === 1, "상세 본문 유지");
-  assert.match(text, /note 1개/);
+  assert.match(text, /Sticky Memo 1개/);
   assert.match(text, /다이어그램을 그리지 못했습니다: Unsupported color format/);
   assert.match(text, /flowchart LR\nA-->B/);
 });

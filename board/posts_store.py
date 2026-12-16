@@ -1,5 +1,6 @@
 """MongoDB `posts` 컬렉션 조회·변경과 API 응답 형태로의 직렬화."""
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, time, timedelta, timezone
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -54,6 +55,21 @@ def _detail_out(doc):
     return out
 
 
+KST = timezone(timedelta(hours=9))  # 검색 기간의 날짜 기준(사용자 지역). 저장 시각은 UTC다.
+EXCERPT = 200
+
+
+def _excerpt(doc, q):
+    """키워드가 처음 나온 본문(없으면 Sticky Memo) 주변 200자, 키워드가 없거나 제목에만 있으면 본문 앞 200자."""
+    texts = [doc.get("body", "")] + [c.get("body", "") for c in doc.get("comments", [])]
+    for text in texts if q else []:
+        at = text.lower().find(q.lower())
+        if at >= 0:
+            start = max(0, at - EXCERPT // 3)
+            return text[start:start + EXCERPT]
+    return texts[0][:EXCERPT]
+
+
 class PostStore:
     """없는 글이나 잘못된 ID는 None/False로 돌려준다. 입력 검증은 호출하는 쪽 책임이다."""
 
@@ -68,6 +84,28 @@ class PostStore:
         # shortcut: 페이지네이션 없음, 게시글이 수백 개를 넘으면 limit/skip 추가
         docs = self._collection.find({}, {"body": 0}).sort([("created_at", -1), ("_id", -1)])
         return [_summary_out(d) for d in docs]
+
+    def search(self, q=None, tags=(), start=None, end=None, limit=20):
+        """키워드(제목·본문·Sticky Memo, 대소문자 무시, 글자 그대로)·Page Flags(모두 포함)·KST 날짜 기간(양끝 포함)으로 거른
+        (전체 수, 최신순 limit개 요약+발췌)."""
+        query = {}
+        if q:
+            pattern = {"$regex": re.escape(q), "$options": "i"}
+            query["$or"] = [{"title": pattern}, {"body": pattern}, {"comments.body": pattern}]
+        if tags:
+            query["tags"] = {"$all": list(tags)}
+        # 표현 가능한 첫·마지막 날짜는 그쪽 끝을 열어 둔다(다음 날·UTC 변환이 datetime 범위를 넘는다). 결과는 같다.
+        start = start if start and start > date.min else None
+        end = end if end and end < date.max else None
+        if start or end:
+            query["created_at"] = {}
+            if start:
+                query["created_at"]["$gte"] = datetime.combine(start, time(), KST)
+            if end:
+                query["created_at"]["$lt"] = datetime.combine(end + timedelta(days=1), time(), KST)
+        total = self._collection.count_documents(query)
+        docs = self._collection.find(query).sort([("created_at", -1), ("_id", -1)]).limit(limit)
+        return total, [{**_summary_out(d), "excerpt": _excerpt(d, q)} for d in docs]
 
     def list_for_index(self):
         """RAG 재색인용 전체 글: 색인에 쓰는 필드(제목·본문·태그·댓글 작성자·내용)만."""

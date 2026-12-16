@@ -48,15 +48,15 @@ test("가이드는 목적·관심사 설정 없이 그리고, 설정 링크·관
 
 test("첫 그래프는 모든 태그와 '태그 없음'을 노드로 그리고, 태그 온도는 속한 노트 점수 평균, 점수 낮은 순·태그 없음은 끝이다", async () => {
   const env = await guide();
-  assert.deepEqual(labels(env.root), ["전송", "DB", "네트워크", "태그 없음"]); // 40, 50, 50.5 / 태그 없음은 별도 범주로 마지막
+  assert.deepEqual(labels(env.root), ["전송", "DB", "네트워크", "Page Flags 없음"]); // 40, 50, 50.5 / Page Flags 없음은 별도 범주로 마지막
   const net = tagNode(env.root, "네트워크");
   assert.equal(net.tag, "button");
   assert.equal(net.type, "button");
   const { scoreColor } = env.module("guide.js");
   assert.equal(net.style.vars["--guide-temp"], scoreColor(50.5)); // (40+61)/2
   assert.equal(byClass(net, "guide-node-score")[0].textContent, "51점");
-  assert.equal(net.getAttribute("aria-label"), "네트워크 태그, 노트 2개, 평균 학습 점수 51점");
-  assert.equal(tagNode(env.root, "태그 없음").getAttribute("aria-label"), "태그 없음, 노트 1개, 평균 학습 점수 50점");
+  assert.equal(net.getAttribute("aria-label"), "네트워크 Page Flag, Notebook 2개, 평균 학습 점수 51점");
+  assert.equal(tagNode(env.root, "Page Flags 없음").getAttribute("aria-label"), "Page Flags 없음, Notebook 1개, 평균 학습 점수 50점");
   assert.ok(byClass(env.root, "guide-focus-map")[0].className.includes("is-tags"));
   // 아래의 태그 버튼 목록 UI는 없앴다
   assert.equal(byClass(env.root, "guide-tags").length, 0);
@@ -69,7 +69,7 @@ test("태그 사이 선은 같은 노트에 함께 붙은 두 태그만, 쌍마�
     { id: id("f"), title: "인덱스", status: "unchecked", updated_after_check: false, score: 50, tags: ["DB", "DB"] }];
   const env = await guide({ notes: more }, [{ source: id("a"), target: id("d"), score: 0.95 }]); // 유사도는 태그 선이 아니다
   assert.deepEqual(endpoints(env.root), ["네트워크–전송"]);
-  assert.equal(tagNode(env.root, "DB").getAttribute("aria-label"), "DB 태그, 노트 2개, 평균 학습 점수 50점"); // 같은 태그 두 번은 한 번
+  assert.equal(tagNode(env.root, "DB").getAttribute("aria-label"), "DB Page Flag, Notebook 2개, 평균 학습 점수 50점"); // 같은 태그 두 번은 한 번
 });
 
 test("태그를 누르면 같은 그래프 영역이 그 태그의 모든 노트로 바뀌고, 노트 사이 선은 범주 안 내용 유사도만, 뒤로가기로 돌아온다", async () => {
@@ -82,13 +82,13 @@ test("태그를 누르면 같은 그래프 영역이 그 태그의 모든 노트
     [["a", `#/assistant/concepts/${id("a")}`], ["a", `#/assistant/concepts/${id("c")}`]]); // 서버 학습 우선순위 순
   assert.deepEqual(endpoints(env.root), ["TCP–UDP"]); // TCP–B+트리(DB)는 범주 밖이라 그리지 않는다
   assert.ok(!byClass(env.root, "guide-focus-map")[0].className.includes("is-tags"));
-  assert.match(all(graphSection(env.root), (n) => n.tag === "h2")[0].textContent, /네트워크 · 노트 2개/);
+  assert.match(all(graphSection(env.root), (n) => n.tag === "h2")[0].textContent, /네트워크 · Notebook 2개/);
   const back = backButton(env.root);
   assert.equal(back.hidden, false);
   assert.equal(back.tag, "button");
   assert.equal(back.focused, true); // 바뀐 그래프의 시작점으로 키보드 포커스
   back.listeners.click();
-  assert.deepEqual(labels(env.root), ["전송", "DB", "네트워크", "태그 없음"]);
+  assert.deepEqual(labels(env.root), ["전송", "DB", "네트워크", "Page Flags 없음"]);
   assert.equal(back.hidden, true);
   assert.equal(tagNode(env.root, "네트워크").focused, true); // 연 태그로 포커스를 돌린다
 });
@@ -107,7 +107,7 @@ test("여러 태그 노트는 각 범주에 한 번씩, 태그 없는 노트는 
   tagNode(env.root, "전송").listeners.click();
   assert.deepEqual(labels(env.root), ["TCP"]);
   backButton(env.root).listeners.click();
-  tagNode(env.root, "태그 없음").listeners.click();
+  tagNode(env.root, "Page Flags 없음").listeners.click();
   assert.deepEqual(labels(env.root), ["태그 없는 노트"]);
   assert.equal(lines(env.root).length, 0);
   backButton(env.root).listeners.click();
@@ -118,7 +118,7 @@ test("여러 태그 노트는 각 범주에 한 번씩, 태그 없는 노트는 
 
 test("태그 없는 노트만 있으면 '태그 없음' 노드 하나, 단독 태그는 선 없이 노드 하나다", async () => {
   const none = await guide({ notes: notes.map((n) => ({ ...n, tags: [] })) });
-  assert.deepEqual(labels(none.root), ["태그 없음"]);
+  assert.deepEqual(labels(none.root), ["Page Flags 없음"]);
   assert.equal(lines(none.root).length, 0);
   const solo = await guide({ notes: [notes[3]] });
   assert.deepEqual(labels(solo.root), ["DB"]);
@@ -140,11 +140,11 @@ test("태그 그래프는 모든 태그 이름을 늘 보이고, 노트 그래�
   assert.doesNotMatch(css, /\.guide-tag-list|\.guide-tag \{/); // 태그 버튼 목록 스타일 제거
 });
 
-test("이전 서버가 tags 없는 상태 응답을 주면 태그 그래프 대신 서버 업데이트 안내와 전체 노트 그래프를 보인다", async () => {
+test("이전 서버가 tags 없는 상태 응답을 주면 태그 그래프 대신 서버 업데이트 안내와 전체 Notebook 그래프를 보인다", async () => {
   const env = await guide({ notes: notes.map(({ tags, ...n }) => n) });
   const [notice] = all(graphSection(env.root), (n) => n.role === "status");
   assert.match(notice.textContent, /서버[\s\S]*(다시 시작|업데이트)/);
-  assert.doesNotMatch(graphSection(env.root).textContent, /태그 없음/);
+  assert.doesNotMatch(graphSection(env.root).textContent, /Page Flags 없음/);
   assert.equal(nodes(env.root).length, 4); // 노트는 사라지지 않는다
   assert.ok(nodes(env.root).every((n) => n.tag === "a"));
   assert.equal(backButton(env.root).hidden, true);
@@ -166,7 +166,7 @@ test("가이드 화면에는 노트 질문 폼이 없다(#/ask로 옮김)", asyn
 test("노트가 없으면 빈 노트 안내를 보인다", async () => {
   const env = await guide({ notes: [] });
   assert.equal(byClass(env.root, "guide-note-row").length, 0);
-  assert.match(env.root.textContent, /아직 노트가 없습니다/);
+  assert.match(env.root.textContent, /아직 Notebook이 없습니다/);
 });
 
 // --- 2026-12-16 사용자 요청: 상태 요약·다음 학습은 지금 열린 그래프 범위를 따른다 ---
@@ -177,33 +177,33 @@ const nextOf = (root) => byClass(root, "guide-next")[0];
 test("상태 요약과 다음 학습은 열린 범위를 따른다: 전체 → 태그 → 뒤로(전체) → 태그 없음, 범위 이름을 화면·읽기 이름에 쓴다", async () => {
   const env = await guide();
   // 전체: (40+50+61+50)/4 = 50.25 → 50점, 다음 학습 = 서버 순서 첫 노트(TCP)
-  assert.match(overviewOf(env.root).textContent, /전체 노트 · 노트 4개/);
-  assert.match(ringLabel(env.root), /^전체 노트 4개의 학습 점수 평균 50점/);
-  assert.match(nextOf(env.root).textContent, /다음 학습 · 전체 노트[\s\S]*TCP/);
+  assert.match(overviewOf(env.root).textContent, /전체 Notebook · Notebook 4개/);
+  assert.match(ringLabel(env.root), /^전체 Notebook 4개의 학습 점수 평균 50점/);
+  assert.match(nextOf(env.root).textContent, /다음 학습 · 전체 Notebook[\s\S]*TCP/);
   tagNode(env.root, "네트워크").listeners.click();
-  assert.match(overviewOf(env.root).textContent, /네트워크 태그 · 노트 2개/);
-  assert.match(ringLabel(env.root), /^네트워크 태그 노트 2개의 학습 점수 평균 51점/); // (40+61)/2
-  assert.match(nextOf(env.root).textContent, /다음 학습 · 네트워크 태그[\s\S]*TCP/);
+  assert.match(overviewOf(env.root).textContent, /네트워크 Page Flag · Notebook 2개/);
+  assert.match(ringLabel(env.root), /^네트워크 Page Flag Notebook 2개의 학습 점수 평균 51점/); // (40+61)/2
+  assert.match(nextOf(env.root).textContent, /다음 학습 · 네트워크 Page Flag[\s\S]*TCP/);
   backButton(env.root).listeners.click();
-  assert.match(ringLabel(env.root), /^전체 노트 4개의 학습 점수 평균 50점/);
-  assert.match(nextOf(env.root).textContent, /다음 학습 · 전체 노트[\s\S]*TCP/);
+  assert.match(ringLabel(env.root), /^전체 Notebook 4개의 학습 점수 평균 50점/);
+  assert.match(nextOf(env.root).textContent, /다음 학습 · 전체 Notebook[\s\S]*TCP/);
   tagNode(env.root, "DB").listeners.click(); // 한 노트 범주의 다음 학습은 그 노트
-  assert.match(nextOf(env.root).textContent, /다음 학습 · DB 태그[\s\S]*B\+ 트리/);
+  assert.match(nextOf(env.root).textContent, /다음 학습 · DB Page Flag[\s\S]*B\+ 트리/);
   backButton(env.root).listeners.click();
-  tagNode(env.root, "태그 없음").listeners.click();
-  assert.match(overviewOf(env.root).textContent, /태그 없음 · 노트 1개/);
-  assert.match(ringLabel(env.root), /^태그 없는 노트 1개의 학습 점수 평균 50점/);
-  assert.match(nextOf(env.root).textContent, /다음 학습 · 태그 없음[\s\S]*태그 없는 노트/);
+  tagNode(env.root, "Page Flags 없음").listeners.click();
+  assert.match(overviewOf(env.root).textContent, /Page Flags 없음 · Notebook 1개/);
+  assert.match(ringLabel(env.root), /^Page Flags 없는 Notebook 1개의 학습 점수 평균 50점/);
+  assert.match(nextOf(env.root).textContent, /다음 학습 · Page Flags 없음[\s\S]*태그 없는 노트/);
   assert.doesNotMatch(nextOf(env.root).textContent, /TCP/);
   // 상태 요약·다음 학습은 같은 자리(그래프 앞·뒤)에서 바뀐다
   assert.deepEqual(byClass(env.root, "guide-overview")[0].children.map((c) => c.className),
     ["guide-hero", "guide-status-overview", "guide-notes", "guide-next is-compact"]);
 });
 
-test("이전 서버(tags 없음) 전체 노트 그래프에서도 상태 요약은 전체 범위다", async () => {
+test("이전 서버(tags 없음) 전체 Notebook 그래프에서도 상태 요약은 전체 범위다", async () => {
   const env = await guide({ notes: notes.map(({ tags, ...n }) => n) });
-  assert.match(ringLabel(env.root), /^전체 노트 4개의 학습 점수 평균 50점/);
-  assert.match(nextOf(env.root).textContent, /다음 학습 · 전체 노트/);
+  assert.match(ringLabel(env.root), /^전체 Notebook 4개의 학습 점수 평균 50점/);
+  assert.match(nextOf(env.root).textContent, /다음 학습 · 전체 Notebook/);
 });
 
 // 2026-12-16 칸 배치 지터(균일 격자 완화)는 배치 개편으로 노트 그래프에서 칸 배치 자체가 없어져 함께 지웠다.

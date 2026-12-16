@@ -43,5 +43,5 @@ def test_section_quiz_rejects_bad_index_without_llm_call(guide):  # noqa: F811
         res = client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": bad})
         assert res.status_code == 400, bad
     res = client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": 3})  # 화면이 본 뒤 노트가 줄었다
-    assert res.status_code == 409 and "노트가 바뀌었습니다" in res.get_json()["error"]["message"]
+    assert res.status_code == 409 and "Notebook이 바뀌었습니다" in res.get_json()["error"]["message"]
     assert chat.of("quiz") == []

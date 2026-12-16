@@ -100,8 +100,8 @@ test("글 0개: 점 없이 빈 상태와 작성 링크를 보여 준다", async 
   assert.equal(byClass(root, "home-title")[0].textContent, "Note it. Own it.");
   assert.equal(byClass(root, "home-note")[0].textContent, "임시 화면입니다.");
   assert.equal(byClass(root, "graph-meta")[0].className, "graph-meta");
-  assert.equal(byClass(root, "graph-count")[0].textContent, "노트 0개");
-  assert.match(text(root), /아직 노트가 없습니다/);
+  assert.equal(byClass(root, "graph-count")[0].textContent, "Notebook 0개");
+  assert.match(text(root), /아직 Notebook이 없습니다/);
   assert.ok(all(root, (n) => n.href === "#/new").length === 1);
 });
 
@@ -116,8 +116,8 @@ test("글 1개: 점 하나가 상세 링크이고 레이블이 제목이다", as
   assert.equal(nodes[0].tag, "a");
   assert.equal(nodes[0].href, `#/posts/${post(1).id}`);
   assert.equal(byClass(nodes[0], "label")[0].textContent, "노트 1");
-  assert.equal(all(root, (n) => n.attrs["aria-label"] === "노트 1개").length, 1);
-  assert.equal(byClass(root, "graph-count")[0].textContent, "노트 1개");
+  assert.equal(all(root, (n) => n.attrs["aria-label"] === "Notebook 1개").length, 1);
+  assert.equal(byClass(root, "graph-count")[0].textContent, "Notebook 1개");
   assert.match(byClass(root, "graph-help")[0].textContent, /Tab → Enter/);
 });
 
@@ -250,7 +250,7 @@ test("목록 항목 전체가 상세 링크이고 작성자·날짜·note 수를
   const { root, navLinks, pending } = await setup("#/list");
   pending[0].resolve(ok({ posts: [post(1)] }));
   await tick();
-  assert.match(text(root), /게시글 목록/);
+  assert.match(text(root), /Notebook 목록/);
   assert.equal(byClass(root, "node").length, 0);
   const row = byClass(root, "post-row")[0];
   assert.equal(byClass(root, "card")[0].firstElementChild, row);
@@ -260,7 +260,7 @@ test("목록 항목 전체가 상세 링크이고 작성자·날짜·note 수를
   assert.equal(details.length, 3);
   assert.deepEqual(details.map((item) => item.tag), ["span", "time", "span"]);
   assert.equal(details[0].textContent, "a");
-  assert.equal(details[2].textContent, "note 0");
+  assert.equal(details[2].textContent, "Sticky Memo 0");
   assert.deepEqual(navLinks.map((a) => a.attrs["aria-current"] ?? null), [null, "page", null, null]);
 });
 

@@ -1,32 +1,57 @@
-"""게시판 MCP 서버(stdio): 현재는 기본 도구 save_markdown_note 하나만 노출한다(과제의 tool 3개 목표는 미완료).
+"""게시판 MCP 서버(stdio): save_markdown_note(저장), search_notes(Notebook 찾기), get_study_status(학습 상태·요약) 3개를 노출한다.
 
 실행: 게시판 서버(`.venv/bin/python run.py`, 기본 http://127.0.0.1:5001)를 먼저 켠 뒤 `.venv/bin/python -m board.mcp_server`.
-이 프로세스는 Mongo·Chroma·Gemini를 직접 쓰지 않고 실행 중인 게시판 서버의 웹 API로 저장한다(같은 색인·그래프 경로).
+이 프로세스는 Mongo·Chroma·Gemini를 직접 쓰지 않고 실행 중인 게시판 서버의 웹 API만 부른다(같은 색인·그래프 경로).
 설정: BOARD_API_URL(로컬 http 원점만, 기본 http://127.0.0.1:5001), BOARD_API_TIMEOUT(초, 기본 120: AI 응답 포함).
 stdout은 MCP 프로토콜이 쓰므로 호출 로그(board.mcp)는 stderr로 보낸다.
 """
 import json
 import logging
 import os
+from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import WithJsonSchema
 
-from .mcp_tools import BoardClient, save_markdown_note
+from .mcp_tools import BoardClient, get_study_status, save_markdown_note, search_notes
+
+# SDK(Pydantic)는 int 인자에 true→1, "5"→5를 바꿔 넣는다. 값은 그대로 받아 search_notes가 정수만 허용하고(오류도 board.mcp 로그),
+# 스키마는 정수로 알린다.
+StrictLimit = Annotated[Any, WithJsonSchema({"type": "integer", "minimum": 1, "maximum": 50, "default": 10})]
+
+
+def _reply(result):
+    if not result["ok"]:
+        raise ToolError(f"{result['error']['code']}: {result['error']['message']}")
+    return json.dumps(result, ensure_ascii=False)
 
 
 def build_server(client):
     server = FastMCP("ai-board")
 
     @server.tool(name="save_markdown_note",
-                 description="Markdown 노트 한 건을 받아 게시판 서버의 AI 점검으로 제목·태그(최대 3개)를 만들고 새 글로 저장한다. "
+                 description="Markdown 한 건을 받아 게시판 서버의 AI 점검으로 제목·Page Flags(최대 3개)를 만들고 새 Notebook으로 저장한다. "
                              "저장 즉시 서버가 RAG 색인과 그래프 계산에 넣는다. 파일 경로나 여러 건은 받지 않는다. "
                              "save_unconfirmed 오류면 다시 호출하기 전에 글이 이미 저장됐는지 확인한다.")
     def save_markdown_note_tool(markdown: str) -> str:
-        result = save_markdown_note(client, markdown)
-        if not result["ok"]:
-            raise ToolError(f"{result['error']['code']}: {result['error']['message']}")
-        return json.dumps(result, ensure_ascii=False)
+        return _reply(save_markdown_note(client, markdown))
+
+    @server.tool(name="search_notes",
+                 description="Notebook(학습 기록 글)을 키워드(제목·본문·Sticky Memo, 100자 이하)·Page Flags(모두 포함, 최대 3개)·"
+                             "기간(date_from/date_to, YYYY-MM-DD KST, 양끝 포함)으로 최신순 검색한다. 조건은 하나 이상 필요하다. "
+                             "결과는 id·제목·Page Flags·작성일·Sticky Memo 수·본문 발췌(200자)다. 읽기 전용.")
+    def search_notes_tool(keyword: str | None = None, page_flags: list[str] | None = None, date_from: str | None = None,
+                          date_to: str | None = None, limit: StrictLimit = 10) -> str:
+        return _reply(search_notes(client, keyword, page_flags, date_from, date_to, limit))
+
+    @server.tool(name="get_study_status",
+                 description="학습 가이드 형태의 공부 상태: 전체 평균, Page Flags별 평균 점수·상태 수(낮은 순), Notebook별 점수·상태"
+                             "(학습 우선순위 순), 다음 학습 제안. notebook_id(24자리)를 주면 그 Notebook의 구간 이해도와 "
+                             "Sticky Memo 앞부분 발췌와 서버 AI의 Notebook·Sticky Memo 내용 요약(summary, 실패 시 available=false)을 더한다. 점수는 최근 퀴즈 판단 기반이며 "
+                             "숙달 증명이 아니다. 읽기 전용.")
+    def get_study_status_tool(notebook_id: str | None = None) -> str:
+        return _reply(get_study_status(client, notebook_id))
 
     return server
 

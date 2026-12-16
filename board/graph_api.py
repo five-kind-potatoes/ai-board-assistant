@@ -27,7 +27,7 @@ def links_for_post(post_id):
         abort(503, description=NOT_CONFIGURED)
     post_ids = [p["id"] for p in current_app.extensions["post_store"].list_summaries()]
     if post_id not in post_ids:
-        abort(404, description="게시글을 찾을 수 없습니다.")
+        abort(404, description="Notebook을 찾을 수 없습니다.")
     # shortcut: 저장된 본문 벡터 전체를 읽는다(쌍 계산만 줄임). 글이 많아져 읽기가 병목이면 필요한 글 벡터만 읽는다.
     vectors = post_vectors(rag.index.body_vectors())
     return jsonify(links=post_links(post_id, post_ids, vectors), min_score=MIN_SCORE)

@@ -96,7 +96,7 @@ test("수정 추천은 기존 note 참고 수를 알리되 본문을 자동 변�
   const done = button(env.root, "AI 제안 받기").listeners.click();
   env.pending[1].resolve(ok({ ...suggestion, comment_count: 2 }));
   await done;
-  assert.match(byClass(env.root, "editor-suggestions")[0].textContent, /note 2개를 참고/);
+  assert.match(byClass(env.root, "editor-suggestions")[0].textContent, /Sticky Memo 2개를 참고/);
   assert.equal(byName(env.root, "body").value, "기존 본문");
 });
 
@@ -147,7 +147,7 @@ test("지적이 없으면 빈 상태 문구를 보이고 적용 버튼을 만들
 test("입력 레이블은 이름과 보조 안내를 분리한다(태그 안내는 입력칸 아래, editor_layout.test.cjs)", async () => {
   const env = await page();
   const label = all(env.root, n => n.tag === "label" && n.htmlFor === "p-tags")[0];
-  assert.equal(label.textContent, "태그");
+  assert.equal(label.textContent, "Page Flags");
   const image = all(env.root, n => n.tag === "label" && n.htmlFor === "p-image")[0];
   assert.equal(image.children[0].textContent, "이미지 첨부");
   assert.match(byClass(image, "field-hint")[0].textContent, /5MB/);

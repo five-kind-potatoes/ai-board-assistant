@@ -28,7 +28,7 @@ def suggest():
     if post_id is not None:
         post = store.get(post_id)
         if post is None:
-            abort(404, description="게시글을 찾을 수 없습니다.")
+            abort(404, description="Notebook을 찾을 수 없습니다.")
         comments = post["comments"][-10:]
     try:
         result = (suggester.suggest(title, body, existing_tags, comments) if post_id is not None

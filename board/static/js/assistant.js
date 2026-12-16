@@ -44,7 +44,7 @@ function saveNoteAction(postId, note, label, onSaved) {
   const save = el("button", { type: "button", className: "assistant-save-note", textContent: label });
   if (note.length > 5000) {
     save.disabled = true;
-    status.textContent = "note가 길이 제한(5000자)을 넘었습니다.";
+    status.textContent = "Sticky Memo가 길이 제한(5000자)을 넘었습니다.";
   }
   save.addEventListener("click", async () => {
     if (save.disabled) return;
@@ -53,7 +53,7 @@ function saveNoteAction(postId, note, label, onSaved) {
     try {
       await api(`${postUrl(postId)}/comments`, { method: "POST",
         body: JSON.stringify({ author: "AI", body: note }) });
-      status.textContent = "AI 작성자 note를 저장했습니다.";
+      status.textContent = "AI 작성자 Sticky Memo를 저장했습니다.";
       if (onSaved) await onSaved();
     } catch (err) {
       status.className = "error";
@@ -67,18 +67,18 @@ function saveNoteAction(postId, note, label, onSaved) {
 function prepareNoteAction(postId, question, answer, onSaved) {
   const status = el("p", { className: "meta", role: "status" });
   const preview = el("div", { className: "assistant-note-preview" });
-  const prepare = el("button", { type: "button", className: "assistant-save-note", textContent: "AI 설명을 note로 저장" });
+  const prepare = el("button", { type: "button", className: "assistant-save-note", textContent: "AI 설명을 Sticky Memo로 저장" });
   prepare.addEventListener("click", async () => {
     if (prepare.disabled) return;
     prepare.disabled = true;
     setLoading(prepare, true);
     status.className = "meta";
-    status.textContent = "본문과 비교해 note 초안을 만드는 중…";
+    status.textContent = "본문과 비교해 Sticky Memo 초안을 만드는 중…";
     try {
       const data = await api("/api/explain/note-draft", { method: "POST",
         body: JSON.stringify({ post_id: postId, question, answer }) });
-      preview.replaceChildren(el("p", { className: "meta", textContent: "저장할 note 미리보기" }),
-        markdownBlock(data.note_html), saveNoteAction(postId, data.note, "이 내용으로 note 저장", onSaved));
+      preview.replaceChildren(el("p", { className: "meta", textContent: "저장할 Sticky Memo 미리보기" }),
+        markdownBlock(data.note_html), saveNoteAction(postId, data.note, "이 내용으로 Sticky Memo 저장", onSaved));
       await renderMath(preview);
       status.textContent = "내용을 확인한 뒤 저장해 주세요.";
     } catch (err) {
@@ -97,7 +97,7 @@ function generalView(data, { postId, onSaved, question }) {
     el("p", { className: "assistant-label", textContent: "AI 설명" }),
     markdownBlock(data.answer_html));
   if (postId) {
-    general.append(el("p", { className: "meta", textContent: "본문과 비교한 note 초안을 확인한 뒤 저장하면 작성자는 AI로 표시됩니다." }),
+    general.append(el("p", { className: "meta", textContent: "본문과 비교한 Sticky Memo 초안을 확인한 뒤 저장하면 작성자는 AI로 표시됩니다." }),
       prepareNoteAction(postId, question, data.answer, onSaved));
   }
   return general;

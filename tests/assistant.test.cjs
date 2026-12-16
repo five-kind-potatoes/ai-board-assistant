@@ -109,7 +109,7 @@ test("초안 생성에 실패하면 설명을 유지하고 다시 생성할 수 
   const { done } = await ask(env, "TCP란?");
   env.pending[0].resolve(ok(general));
   await done;
-  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 Sticky Memo로 저장")[0];
   let drafted = save.listeners.click();
   env.pending[1].resolve(ok({ error: { message: "데이터베이스에 연결할 수 없습니다." } }, 503));
   await drafted;
@@ -129,7 +129,7 @@ test("저장 버튼은 먼저 Markdown 초안을 만들어 본문 위치와 요�
   env.pending[0].resolve(ok(general));
   await done;
   byName(env.root, "question").value = "다른 질문";
-  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 Sticky Memo로 저장")[0];
   const drafted = save.listeners.click();
   assert.equal(env.pending[1].url, "/api/explain/note-draft");
   assert.deepEqual(JSON.parse(env.pending[1].opts.body), {
@@ -139,7 +139,7 @@ test("저장 버튼은 먼저 Markdown 초안을 만들어 본문 위치와 요�
   await drafted;
   assert.equal(env.pending.length, 2); // 초안은 아직 DB에 쓰이지 않는다
   assert.deepEqual(markdownHtml(panel(env.root)).slice(-1), ["<h3>TCP 연결 수립</h3><p>본문의 연결 수립 절</p>"]);
-  const confirm = all(env.root, n => n.tag === "button" && n.textContent === "이 내용으로 note 저장")[0];
+  const confirm = all(env.root, n => n.tag === "button" && n.textContent === "이 내용으로 Sticky Memo 저장")[0];
   const saved = confirm.listeners.click();
   assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: note });
   env.pending[2].resolve(ok({}, 201));
@@ -153,7 +153,7 @@ test("초안 생성 중 버튼을 다시 눌러도 생성 요청은 하나다", 
   const { done } = await ask(env, "TCP?");
   env.pending[0].resolve(ok(general));
   await done;
-  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 Sticky Memo로 저장")[0];
   const first = save.listeners.click();
   const second = save.listeners.click();
   await tick();
@@ -168,11 +168,11 @@ test("note 저장 실패 후 같은 초안으로 다시 저장할 수 있다", a
   const { done } = await ask(env, "TCP?");
   env.pending[0].resolve(ok(general));
   await done;
-  const prepare = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  const prepare = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 Sticky Memo로 저장")[0];
   const drafted = prepare.listeners.click();
   env.pending[1].resolve(ok({ note: "### TCP\n\n- 요점", note_html: "<h3>TCP</h3>" }));
   await drafted;
-  const confirm = all(env.root, n => n.tag === "button" && n.textContent === "이 내용으로 note 저장")[0];
+  const confirm = all(env.root, n => n.tag === "button" && n.textContent === "이 내용으로 Sticky Memo 저장")[0];
   const first = confirm.listeners.click();
   env.pending[2].resolve(ok({ error: { message: "저장 실패" } }, 503));
   await first;

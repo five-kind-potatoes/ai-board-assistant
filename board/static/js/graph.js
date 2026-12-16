@@ -47,14 +47,14 @@ export async function renderGraph(token) {
     el("h1", { className: "home-title", textContent: "Note it. Own it." }),
     el("p", { className: "home-note", textContent: "임시 화면입니다." }));
   const graphMeta = el("div", { className: "graph-meta" },
-    el("p", { className: "graph-count", textContent: `노트 ${posts.length}개` }),
+    el("p", { className: "graph-count", textContent: `Notebook ${posts.length}개` }),
     el("p", { className: "graph-help", textContent: posts.length
       ? "점을 클릭해 글을 엽니다. 키보드는 Tab → Enter."
-      : "아직 노트가 없습니다. 첫 노트를 작성해 보세요." }));
+      : "아직 Notebook이 없습니다. 첫 Notebook을 작성해 보세요." }));
   const left = el("div", { className: "home-left" }, intro,
     el("a", { className: "home-create", href: "#/new" },
       el("span", { className: "home-create-icon" }),
-      el("span", { textContent: posts.length ? "새 노트 작성" : "첫 노트 작성" })));
+      el("span", { textContent: posts.length ? "새 Notebook 작성" : "첫 Notebook 작성" })));
 
   const shown = new Set(posts.map((p) => p.id));
   const links = (linkData?.links ?? []).filter((l) => shown.has(l.source) && shown.has(l.target));
@@ -77,7 +77,7 @@ export async function renderGraph(token) {
     return { id: p.id, link, item };
   });
   const list = el("ul", { className: "graph-area" }, ...nodes.map((n) => n.item));
-  list.setAttribute("aria-label", `노트 ${posts.length}개`);
+  list.setAttribute("aria-label", `Notebook ${posts.length}개`);
   // 그래프 층은 화면 전체(position: fixed)라 오른쪽 영역에 갇히지 않고 화면 가장자리에서만 잘린다.
   const canvas = el("div", { className: "graph-canvas" }, list);
   const area = el("div", { className: "graph-fit" }); // 맞춤 배율과 피봇의 기준이 되는 오른쪽 영역(빈 자리, 여백 안쪽)
@@ -123,7 +123,7 @@ export async function renderGraph(token) {
     zoom = zoomBy(zoom, e.deltaY, e.ctrlKey);
     draw();
   }, { passive: false });
-  stage.setAttribute("aria-label", "노트 홈");
+  stage.setAttribute("aria-label", "Notebook 홈");
   app.replaceChildren(stage);
   draw();
   if (typeof ResizeObserver !== "undefined") {

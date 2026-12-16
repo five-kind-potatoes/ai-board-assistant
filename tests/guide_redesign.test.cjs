@@ -49,7 +49,7 @@ test('첫 화면은 상태 요약을 다음 학습보다 먼저 읽고, 학습 �
 test('노트가 없으면 다음 학습과 상태 분포가 빈 상태를 설명한다', async () => {
   const env = await setup('#/assistant');
   await render(env, { notes: [] });
-  assert.match(byClass(env.root, 'guide-next')[0].textContent, /노트를 작성/);
+  assert.match(byClass(env.root, 'guide-next')[0].textContent, /Notebook을 작성/);
   assert.equal(all(byClass(env.root, 'guide-next')[0], (n) => n.tag === 'a')[0].href, '#/new');
   assert.equal(byClass(env.root, 'guide-note-row').length, 0);
   assert.match(byClass(env.root, 'guide-status-overview')[0].textContent, /0개/);
@@ -122,7 +122,7 @@ test('상태 요약은 노트 학습 점수 평균 온도를 보이고 이해함
   assert.match(overview.textContent, /52점[\s\S]*평균 학습 온도/); // (45+50+60)/3, 자세한 계약은 tests/temperature.test.cjs
   assert.doesNotMatch(overview.textContent, /%|최근 퀴즈 이해함/);
   assert.equal(byClass(overview, 'guide-evidence-note').length, 0);
-  assert.match(byClass(overview, 'guide-share-ring')[0].getAttribute('aria-label'), /노트 3개의 학습 점수 평균 52점/);
+  assert.match(byClass(overview, 'guide-share-ring')[0].getAttribute('aria-label'), /Notebook 3개의 학습 점수 평균 52점/);
 });
 
 // --- 가이드 개선(6건): 노드 캡션·레이블 겹침·히어로 제목 ---

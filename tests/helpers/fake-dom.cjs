@@ -141,6 +141,6 @@ const addTag = (root, text) => {
   tagField(root).value = text;
   byClass(root, "editor-tag-add-button")[0].listeners.click();
 };
-const removeTag = (root, tag) => all(root, (n) => n.tag === "button" && n.getAttribute("aria-label") === `${tag} 태그 제거`)[0].listeners.click();
+const removeTag = (root, tag) => all(root, (n) => n.tag === "button" && n.getAttribute("aria-label") === `${tag} Page Flag 제거`)[0].listeners.click();
 
 module.exports = { CSS_VARS, Element, all, byName, byClass, newFormRoot, tick, ok, setup, tagChips, tagField, addTag, removeTag };

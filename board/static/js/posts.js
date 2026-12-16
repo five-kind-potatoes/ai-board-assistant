@@ -1,6 +1,6 @@
 // 글 목록과 상세(본문·댓글·수정 링크·삭제).
 import { api, postUrl } from "./api.js";
-import { app, el, formatDate, formValues, tags } from "./dom.js";
+import { app, el, formatDate, formValues, setLoading, tags } from "./dom.js";
 import { renderMermaid } from "./mermaid.js";
 import { renderMath } from "./math.js";
 import { isCurrent, rememberEditPosition, takeNoteHeading } from "./view.js";
@@ -9,7 +9,7 @@ export async function renderList(token) {
   const { posts } = await api("/api/posts");
   if (!isCurrent(token)) return;
   if (posts.length === 0) {
-    app.replaceChildren(el("p", { className: "card", textContent: "아직 게시글이 없습니다. 상단 '글 작성'으로 첫 글을 작성해 보세요." }));
+    app.replaceChildren(el("p", { className: "card", textContent: "아직 Notebook이 없습니다. 상단 'Notebook 작성'으로 첫 Notebook을 작성해 보세요." }));
     return;
   }
   const row = (p) => el("li", { className: "card" },
@@ -18,35 +18,91 @@ export async function renderList(token) {
       el("div", { className: "post-row-meta" },
         el("span", { textContent: p.author }),
         el("time", { dateTime: p.created_at, textContent: formatDate(p.created_at) }),
-        el("span", { textContent: `note ${p.comment_count}` })),
+        el("span", { textContent: `Sticky Memo ${p.comment_count}` })),
       tags(p.tags)));
   // 태그 탭: 전체 + 글에 저장된 태그(이름 순) + 태그 없음(있을 때만). 받은 목록을 화면 안에서 거르고(추가 요청 없음),
-  // 탭은 다시 만들지 않고 목록만 바꿔 누른 버튼의 키보드 포커스를 지킨다. 탭은 기존 글에서만 만들어 빈 결과가 없다.
+  // 탭은 다시 만들지 않고 목록만 바꿔 누른 버튼의 키보드 포커스를 지킨다.
   const names = [...new Set(posts.flatMap((p) => p.tags))].sort((a, b) => a.localeCompare(b));
   const filters = [{ label: "전체", match: () => true }, ...names.map((t) => ({ label: t, match: (p) => p.tags.includes(t) }))];
-  if (posts.some((p) => !p.tags.length)) filters.push({ label: "태그 없음", match: (p) => !p.tags.length });
+  if (posts.some((p) => !p.tags.length)) filters.push({ label: "Page Flags 없음", match: (p) => !p.tags.length });
   const list = el("ul", { className: "posts" });
-  const buttons = filters.map((f) => {
-    const button = el("button", { type: "button", className: "post-tab", textContent: `${f.label} ${posts.filter(f.match).length}` });
-    button.addEventListener("click", () => select(f, button));
+  // 의미 검색(RAG 색인) 결과가 있으면 그 글만 점수 순으로(base), 없으면 받은 목록 전체. 태그 탭은 base 안에서 거른다.
+  let base = posts, searching = false, active = filters[0];
+  const counts = filters.map(() => el("span", { className: "post-tab-count" }));
+  const buttons = filters.map((f, i) => {
+    const button = el("button", { type: "button", className: "post-tab" }, f.label, " ", counts[i]);
+    button.addEventListener("click", () => { active = f; show(); });
     return button;
   });
-  function select(filter, current) {
-    for (const b of buttons) b.setAttribute("aria-pressed", String(b === current));
-    list.replaceChildren(...posts.filter(filter.match).map(row));
+  function show() {
+    filters.forEach((f, i) => { counts[i].textContent = String(base.filter(f.match).length); });
+    for (const [i, b] of buttons.entries()) b.setAttribute("aria-pressed", String(filters[i] === active));
+    const shown = base.filter(active.match);
+    list.replaceChildren(...(shown.length ? shown.map(row)
+      : [el("li", { className: "posts-empty meta", textContent: searching ? "검색 결과가 없습니다." : "이 Page Flag의 Notebook이 없습니다." })]));
   }
   const bar = el("div", { className: "post-tabs" }, ...buttons);
   bar.setAttribute("role", "group");
-  bar.setAttribute("aria-label", "태그로 글 거르기");
-  select(filters[0], buttons[0]);
-  app.replaceChildren(el("h1", { textContent: "게시글 목록" }), bar, list);
+  bar.setAttribute("aria-label", "Page Flags로 Notebook 거르기");
+  show();
+  app.replaceChildren(el("h1", { textContent: "Notebook 목록" }), searchForm(posts, token, (found) => {
+    searching = found !== null;
+    base = found ?? posts;
+    show();
+  }), bar, list);
+}
+
+// 목록 의미 검색: 기존 RAG 색인으로 뜻이 가까운 글(POST /api/rag/search). onResult(글 배열 | null=검색 해제).
+// 실패하면 지금 목록을 그대로 두고 오류만 알린다. 새 검색이 시작되면 늦게 온 이전 응답은 버린다.
+function searchForm(posts, token, onResult) {
+  const byId = new Map(posts.map((p) => [p.id, p]));
+  const input = el("input", { id: "post-search-q", name: "question", type: "search", maxLength: 1000, autocomplete: "off" });
+  const submit = el("button", { type: "submit", className: "post-search-submit", textContent: "검색" });
+  const clear = el("button", { type: "button", className: "post-search-clear", textContent: "검색 지우기", hidden: true });
+  const status = el("p", { className: "post-search-status meta" });
+  status.setAttribute("role", "status");
+  const form = el("form", { className: "post-search" },
+    el("label", { htmlFor: input.id, textContent: "의미 검색" }),
+    el("div", { className: "post-search-row" }, input, submit, clear), status);
+  form.setAttribute("role", "search");
+  let seq = 0;
+  const say = (text, role = "status") => { status.setAttribute("role", role); status.textContent = text; };
+  clear.addEventListener("click", () => {
+    seq++;
+    setLoading(submit, false);
+    clear.hidden = true;
+    say("");
+    onResult(null);
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = input.value.trim();
+    if (!question) { say("검색어를 입력해 주세요."); return; }
+    const mine = ++seq;
+    setLoading(submit, true);
+    say("뜻이 가까운 Notebook을 찾는 중입니다…");
+    try {
+      const { results } = await api("/api/rag/search", { method: "POST", body: JSON.stringify({ question }) });
+      if (mine !== seq || !isCurrent(token)) return;
+      const found = results.map((r) => byId.get(r.id)).filter(Boolean); // 목록을 받은 뒤 생긴 글은 다시 열면 보인다
+      clear.hidden = false;
+      say(`"${question}" 의미 검색 결과 ${found.length}개 · Page Flags와 함께 거릅니다.`);
+      onResult(found);
+    } catch (err) {
+      if (mine !== seq || !isCurrent(token)) return;
+      say(`${err.message} 지금 목록을 그대로 보입니다.`, "alert");
+    } finally {
+      if (mine === seq) setLoading(submit, false);
+    }
+  });
+  return form;
 }
 
 function postActions(post, token, body) {
   const status = el("p", { className: "error", role: "alert" });
   const remove = el("button", { type: "button", className: "danger", textContent: "삭제" });
   remove.addEventListener("click", async () => {
-    if (!confirm(`"${post.title}" 글을 삭제할까요? 이 글의 note도 함께 사라지며 되돌릴 수 없습니다.`)) return;
+    if (!confirm(`"${post.title}" Notebook을 삭제할까요? 이 Notebook의 Sticky Memo도 함께 사라지며 되돌릴 수 없습니다.`)) return;
     remove.disabled = true;
     try {
       await api(postUrl(post.id), { method: "DELETE" });
@@ -88,7 +144,7 @@ function noteView(postId, note, token, refresh) {
     const cancel = el("button", { type: "button", textContent: "취소" });
     const formStatus = el("p", { className: "error", role: "alert" });
     const form = el("form", { className: "note-edit" },
-      el("label", { htmlFor: input.id, textContent: "note 수정" }), input,
+      el("label", { htmlFor: input.id, textContent: "Sticky Memo 수정" }), input,
       el("div", { className: "note-edit-actions" }, cancel, save), formStatus);
     let busy = false; // 비활성 버튼만으로는 이미 시작된 제출을 막지 못한다
     cancel.addEventListener("click", () => {
@@ -115,7 +171,7 @@ function noteView(postId, note, token, refresh) {
     input.focus();
   });
   remove.addEventListener("click", async () => {
-    if (!confirm("이 note를 삭제할까요? 되돌릴 수 없습니다.")) return;
+    if (!confirm("이 Sticky Memo를 삭제할까요? 되돌릴 수 없습니다.")) return;
     remove.disabled = true;
     try {
       await api(url, { method: "DELETE" });
@@ -142,9 +198,9 @@ export async function renderDetail(id, token, assistantWidget) {
 
   const status = el("p", { className: "error", role: "alert" });
   const form = el("form", {},
-    el("label", { htmlFor: "c-body", textContent: "새 note" }),
+    el("label", { htmlFor: "c-body", textContent: "새 Sticky Memo" }),
     el("textarea", { id: "c-body", name: "body", required: true, maxLength: 5000, rows: 3 }),
-    el("button", { type: "submit", textContent: "note 남기기" }),
+    el("button", { type: "submit", textContent: "Sticky Memo 남기기" }),
     status);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -172,7 +228,7 @@ export async function renderDetail(id, token, assistantWidget) {
         postActions(post, token, body)),
       body),
     el("section", { className: "card notes" },
-      el("h2", { textContent: `note ${post.comments.length}개` }),
+      el("h2", { textContent: `Sticky Memo ${post.comments.length}개` }),
       el("p", { className: "meta", textContent: "이 글을 읽으며 떠오른 보충 설명, 질문, 정정할 점을 짧게 기록해 두는 곳입니다." }),
       notes,
       form),
