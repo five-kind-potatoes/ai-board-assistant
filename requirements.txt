@@ -25,7 +25,7 @@ chromadb>=1.5,<2
 # --- MCP: tool 서버 (mcp_server/, 공식 SDK v2: MCPServer + Streamable HTTP) [Day 4, 사용 중] ---
 mcp>=2.3,<3
 
-# --- Agent [Day 5]: Gemini tool calling + 자체 루프 가드/로그 (추가 패키지 미정) ---
+# --- Agent [Day 5, 사용 중]: 추가 패키지 없음. google-genai(수동 function calling) + mcp(Client) + 자체 루프 가드/로그 ---
 
 # --- 테스트 [사용 중] ---
 pytest>=9.2,<10

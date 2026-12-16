@@ -87,6 +87,6 @@ def test_reaction_persists(client):
     assert client.post("/api/posts/9999/reactions", json={"type": "bullish"}).status_code == 404
 
 
-def test_unimplemented_endpoints_return_501(client):
-    # (/api/rag/ask는 5단계에서 구현되어 tests/test_rag_ask.py에서 확인합니다)
-    assert client.post("/api/agent/run", json={"request": "x"}).status_code == 501
+def test_agent_endpoint_rejects_bad_input(client):
+    # (정상 흐름은 tests/test_agent.py)
+    assert client.post("/api/agent/run", json={"request": "x"}).status_code == 400

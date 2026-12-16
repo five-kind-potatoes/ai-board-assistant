@@ -7,7 +7,7 @@
 - POST /api/posts/<id>/reactions     호재/악재 반응 (과제 외 추가)
 - POST /api/rag/ask                  질문 → 근거 있는 답변 (RAG)
 - GET  /api/market/tickers           마켓 탭 시세 (업비트 원화, 3초 캐시)
-- POST /api/agent/run                Day 5
+- POST /api/agent/run                자연어 요청 → Agent (챗봇 팝업, 작성 화면 "AI로 점검")
 
 오류 응답 형식: {"error": "<code>", "message": "<한국어 설명>"}
 """
@@ -82,9 +82,6 @@ def create_reaction(post_id: int):
     return jsonify(reactions) if reactions else not_found()
 
 
-@bp.post("/agent/run")
-def agent_run():
-    return error("not_implemented", "Day 5에 구현 예정입니다.", 501)
 
 
 # ---------- 마켓 시세 ----------
@@ -160,3 +157,55 @@ def rag_ask():
         if e.code in (401, 403):
             return error("not_configured", "AI 서비스 인증에 실패했습니다. 서버의 API 키 설정을 확인해 주세요.", 503)
         return error("upstream_error", "AI 서비스 호출에 실패했습니다. 잠시 후 다시 시도해 주세요.", 502)
+
+
+# ---------- Agent ----------
+
+def _agent_service():
+    """Agent 서비스도 첫 요청 때 만듭니다 (RAG와 같은 이유). 테스트는 app.extensions["agent_service"]에 미리 넣습니다."""
+    svc = current_app.extensions.get("agent_service")
+    if svc is not None:
+        return svc
+    with _rag_build_lock:
+        svc = current_app.extensions.get("agent_service")
+        if svc is None:
+            from agent.llm import GeminiAgentLLM
+            from agent.service import AgentService, AgentUnavailable
+
+            try:
+                llm = GeminiAgentLLM()
+            except UpstreamError as e:                      # 키 없음
+                raise AgentUnavailable(str(e)) from None
+            app = current_app._get_current_object()
+
+            def rag_ask(question: str) -> dict:             # 스레드에서 불리므로 앱 컨텍스트를 직접 엶
+                with app.app_context():
+                    return _rag_service().ask(question)
+
+            svc = AgentService(llm, rag_ask)
+            current_app.extensions["agent_service"] = svc
+        return svc
+
+
+@bp.post("/agent/run")
+def agent_run():
+    """본문 예:
+    챗봇:      {"question": "BTC 지금 얼마야?", "session_id": "abc", "post_id": 12(선택)}
+    AI로 점검: {"mode": "check_draft", "draft": {"title": "...", "body": "..."}}
+    실행이 중간에 멈춰도(반복 한도, tool 실패) 200으로 status="stopped"와 reason을 돌려줍니다. 화면이 그대로 보여 주면 됨.
+    """
+    from agent.service import AgentInputError, AgentRateLimited, AgentService, AgentUnavailable
+
+    data = _json_body()
+    try:
+        AgentService.parse(data)                    # 형식 오류는 키·MCP 서버가 없어도 먼저 400으로
+        return jsonify(_agent_service().run(data))
+    except AgentInputError as e:
+        return error("invalid_input", str(e), 400)
+    except AgentRateLimited as e:
+        resp, status = error("rate_limited", str(e), 429)
+        resp.headers["Retry-After"] = str(e.retry_after)
+        return resp, status
+    except AgentUnavailable as e:
+        logger.error("Agent unavailable: %s", e)
+        return error("not_configured", str(e), 503)

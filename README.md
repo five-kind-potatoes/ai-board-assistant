@@ -61,8 +61,8 @@ python run.py
 | POST | /api/posts | 게시글 작성 | 동작 |
 | POST | /api/posts/<id>/comments | 댓글 작성 | 동작 |
 | POST | /api/posts/<id>/reactions | 호재/악재 반응 (추가) | 동작 |
-| POST | /api/rag/ask | 뉴스 기반 질의응답 | 501 |
-| POST | /api/agent/run | Agent 실행 | 501 |
+| POST | /api/rag/ask | 뉴스 기반 질의응답 | 동작 |
+| POST | /api/agent/run | Agent 실행 (챗봇, "AI로 점검") | 동작 |
 
 ## 6. 데이터 구조
 
@@ -110,7 +110,13 @@ TODO ([rag/](rag/))
 
 ## 9. Agent 처리 흐름
 
-TODO ([agent/](agent/))
+```text
+질문 → [Gemini] tool 고르기 → [runner] 검사(허용 목록·반복·범위 밖) → MCP/로컬 tool 실행 → 결과를 Gemini에 → … (최대 6라운드)
+     → 최종 답변 → [verify] 근거 없는 숫자·빠진 필수 tool 검사 → 답변 + 참고 글 + 사용한 tool + 실행 로그(logs/agent_runs.jsonl)
+```
+
+판단은 Gemini의 tool calling(수동 모드), 실행·안전장치·기록은 우리 코드([agent/runner.py](agent/runner.py))입니다.
+결정 사항과 요청 유형별 tool은 [docs/agent/README.md](docs/agent/README.md), 파일 구성은 [agent/](agent/README.md)를 보세요.
 
 ## 10. 통합 시나리오 실행 결과
 

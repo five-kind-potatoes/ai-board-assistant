@@ -1,19 +1,18 @@
-{# AI 도우미 팝업 (과제 화면: AI 도우미). 지금은 스텁입니다. #}
+{# AI 도우미 팝업 (과제 화면: AI 도우미). 질문 → POST /api/agent/run → 답변, 참고 게시글, 사용한 tool (main.js) #}
 <button id="chat-toggle" class="chat-toggle" aria-expanded="false" aria-controls="chat-panel">AI 도우미</button>
 <section id="chat-panel" class="chat-panel" hidden aria-label="AI 도우미">
   <header>
     <b>AI 도우미</b>
     <button id="chat-close" aria-label="닫기">×</button>
   </header>
-  <div id="chat-log" class="chat-log">
+  <div id="chat-log" class="chat-log" aria-live="polite">
     <div class="msg bot">
-      안녕하세요. 뉴스 내용 질문은 RAG로, 시세나 통계는 도구로 찾아 답할 예정이에요.
-      지금은 예시 화면이라 실제 답변은 아직 나오지 않습니다.
+      안녕하세요. 게시판 뉴스 질문, 현재 시세, 이번 주 호재/악재 통계, 댓글 요약을 도와드려요.
+      글 상세 화면에서 열면 "이 글"에 대해 물어볼 수 있어요.
     </div>
   </div>
-  <div class="chat-refs muted" id="chat-refs">참고 게시글이 여기에 표시됩니다.</div>
   <form id="chat-form" class="chat-form">
-    <input id="chat-input" type="text" placeholder="예: 오늘 BTC 관련 악재만 모아줘" autocomplete="off">
+    <input id="chat-input" type="text" maxlength="500" placeholder="예: 이번 주 BTC 호재/악재 비율 알려줘" autocomplete="off">
     <button type="submit">보내기</button>
   </form>
 </section>
