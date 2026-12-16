@@ -1,6 +1,6 @@
 # Agent 테스트 결과
 
-`pytest -q tests/test_agent.py` → **41개 통과** (2026-12-16, 오프라인: Gemini는 `FakeAgentLLM`, MCP는 진짜 서버 객체에 네트워크 없이 연결, 시세는 가짜)
+`pytest -q tests/test_agent.py` → **42개 통과** (2026-12-16, 오프라인: Gemini는 `FakeAgentLLM`, MCP는 진짜 서버 객체에 네트워크 없이 연결, 시세는 가짜)
 
 | 묶음 | 확인한 것 |
 | --- | --- |
@@ -20,7 +20,7 @@
 | 최종 답변이 `{{...}}`로 와서 JSON을 못 읽고 원문이 화면에 그대로 나옴 (3문항) | 지시문 JSON 예시를 `{{ }}`로 적었는데 그 부분은 format을 거치지 않아 Gemini가 그대로 따라 씀 | `prompts.py` 예시를 `{ }`로, `verify.parse_final`이 겹친 중괄호도 읽게 |
 | 시세 답이 검증에서 막힘 ("근거 없는 숫자 0.3, 0.21") | tool은 등락률을 `-0.3`으로, 답변은 "0.3% 하락"으로 씀 → 부호 차이 | `verify._close`가 절댓값으로 비교 |
 | RAG 답의 근거 번호 `[1]`을 Agent가 글 ID `[#1]`로 착각 | `ask_board` 결과에 RAG 근거 번호가 그대로 있었음 | `service._ask_board`가 `[1]` → `[#글ID]`로 바꿔서 전달 |
-| 댓글 요약·운영자 보조 질문에 글 ID가 안 감 → 검색만 5라운드 | 수집 뉴스에 댓글이 하나도 없어 스크립트가 글을 못 고름 | `try_agent.py`는 댓글 글이 없으면 최신 글로. 데모 댓글은 J 결정 대기 |
+| 댓글 요약·운영자 보조 질문에 글 ID가 안 감 → 검색만 5라운드 | 수집 뉴스에 댓글이 하나도 없어 스크립트가 글을 못 고름 | `try_agent.py`는 댓글 글이 없으면 최신 글로. 데모 댓글은 `python -m db.demo_comments` (J 승인, 작성자 demo_*) |
 | 중복 후보 글에 작성일이 없음 | `detect_duplicate` 결과에 날짜가 없음 | `service.run`이 DB에서 채움 |
 | 검증에서 막힌 답을 볼 수 없음 | 로그에 고정 문장만 남음 | 실행 로그에 `rejected_answer` 추가 |
 
