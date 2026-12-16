@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84" role="img" aria-label="CoinBrief">
+  <!-- CoinBrief 스탬프 로고 (파비콘 겸용): 파란 둥근 사각형 + 흰 세리프 "CB" + 위아래 가는 선 -->
+  <rect width="84" height="84" rx="6" fill="#1D4ED8"/>
+  <line x1="16" y1="17" x2="68" y2="17" stroke="#60A5FA" stroke-width="2"/>
+  <line x1="16" y1="67" x2="68" y2="67" stroke="#60A5FA" stroke-width="2"/>
+  <text x="42" y="55" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">CB</text>
+</svg>

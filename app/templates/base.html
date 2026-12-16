@@ -4,7 +4,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}코인 피드 도우미{% endblock %}</title>
+  <title>{% block title %}CoinBrief{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo-mark.svg') }}">
   {# Astryx(meta/astryx) neutral 테마: 폰트 → 테마 토큰 → 우리 스타일 순서. 버전·라이선스는 static/vendor/astryx/README.md #}
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/astryx/fonts.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/astryx/theme-neutral.css') }}">
@@ -13,7 +14,7 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/">코인 피드 도우미</a>
+      <a class="brand" href="/" aria-label="CoinBrief 홈"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="CoinBrief"></a>
       <nav>
         <a href="/" class="{{ 'active' if request.endpoint in ('pages.index', 'pages.post_detail') }}">피드</a>
         <a href="/market" class="{{ 'active' if request.endpoint == 'pages.market' }}">마켓</a>

@@ -38,3 +38,9 @@ def test_pages_load_astryx_theme_before_own_css(client):
     assert 'data-astryx-theme="neutral"' in html
     assert html.index("vendor/astryx/theme-neutral.css") < html.index("css/style.css")
     assert client.get("/static/vendor/astryx/theme-neutral.css").status_code == 200
+
+
+def test_pages_show_coinbrief_logo_and_favicon(client):
+    html = client.get("/").get_data(as_text=True)
+    assert "<title>CoinBrief</title>" in html and "img/logo.svg" in html and "img/logo-mark.svg" in html
+    assert client.get("/static/img/logo.svg").status_code == 200

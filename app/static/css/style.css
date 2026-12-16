@@ -11,8 +11,12 @@
   --bullish: #e03131;
   --bearish: #1c7ed6;
   --neutral: #adb5bd;
-  --accent: var(--color-accent);   /* 포인트 색: neutral 테마는 거의 검정 */
-  --dark: var(--color-accent);
+  /* 브랜드 색 (CoinBrief, 파랑 계열 · J 12-16). 버튼·링크·로고 같은 화면 틀에만 씁니다.
+     호재/악재 배지와 시세 숫자에는 절대 쓰지 않습니다 (악재 파랑과 헷갈리지 않게). */
+  --accent: #1D4ED8;
+  --accent-soft: #DBEAFE;
+  --accent-point: #60A5FA;
+  --dark: var(--accent);
 }
 * { box-sizing: border-box; }
 body {
@@ -47,9 +51,11 @@ h2 { font-size: 1rem; margin: 0 0 10px; }
 /* 상단 바 */
 .topbar { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
 .topbar-inner { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
-.brand { font-weight: 800; color: var(--accent); }
+.brand { display: inline-flex; align-items: center; }
+.brand img { display: block; height: 28px; width: auto; }
+.brand:hover { text-decoration: none; }
 .topbar nav a { margin-left: 18px; color: var(--muted); }
-.topbar nav a.active { color: var(--text); font-weight: 700; }
+.topbar nav a.active { color: var(--accent); font-weight: 700; }
 .topbar nav a.disabled { opacity: .5; cursor: not-allowed; }
 
 .container { max-width: 760px; margin: 0 auto; padding: 20px 16px; }
@@ -113,7 +119,7 @@ h2 { font-size: 1rem; margin: 0 0 10px; }
 .ai-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 0.72rem; }
 .user-chip { padding: 0 7px; border-radius: 6px; background: var(--soft); color: var(--text); font-size: 0.72rem; font-weight: 600; }
 .coin-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 3px; border: 1px solid var(--line); border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
-.coin-dot { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--dark); color: var(--color-on-accent); font-size: 0.6rem; font-style: normal; }
+.coin-dot { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--text); color: var(--card); font-size: 0.6rem; font-style: normal; }
 .tag { color: var(--muted); font-size: 0.78rem; }
 .post-foot { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 0.8rem; color: var(--muted); }
 .react.bullish { color: var(--bullish); }
