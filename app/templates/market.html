@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}마켓 · CoinBrief{% endblock %}
+{% block main_class %}container wide{% endblock %}
+{% block content %}
+{# 마켓 탭 (12-12, C안)
+   - 왼쪽 시세표: market.js가 /api/market/tickers(우리 서버 → 업비트)를 5초마다 불러 숫자를 채웁니다.
+   - 오른쪽 차트: TradingView 무료 "Advanced Real-Time Chart" 위젯. 데이터는 TradingView가 직접 보내고 우리 DB에는 남지 않습니다.
+     약관상 위젯 아래 TradingView 표기/링크(.tradingview-widget-copyright)는 지우면 안 됩니다. #}
+<section class="market">
+  <header class="market-head">
+    <h1>마켓</h1>
+    <p class="muted" id="market-status" aria-live="polite">시세 불러오는 중…</p>
+  </header>
+
+  <div class="market-grid">
+    <div class="card market-table-card">
+      <table class="market-table">
+        <thead>
+          <tr><th>코인</th><th class="num">현재가(원)</th><th class="num">전일 대비</th><th class="num">거래대금(24h)</th></tr>
+        </thead>
+        <tbody id="market-rows">
+          {% for c in coins %}
+          <tr data-symbol="{{ c.symbol }}" data-tv="{{ c.tv_symbol }}" tabindex="0" aria-label="{{ c.name }} 차트 보기">
+            <td><span class="coin-name">{{ c.name }}</span> <span class="muted">{{ c.symbol }}</span></td>
+            <td class="num price">-</td>
+            <td class="num change">-</td>
+            <td class="num volume">-</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted market-note">시세: 업비트 원화 마켓 · 전일 대비는 오늘 0시(KST) 기준 · 상승 빨강, 하락 파랑</p>
+    </div>
+
+    <div class="card market-chart-card">
+      <h2 id="chart-title">비트코인 <span class="muted">BTC/KRW</span></h2>
+      {# tv-frame이 높이를 고정합니다. TradingView 스크립트는 안쪽 container의 높이를 100%로 덮어쓰므로
+         container에 직접 높이를 주면 무시됩니다. 코인을 바꿀 때 market.js가 tv-frame 안을 통째로 새로 만듭니다. #}
+      <div class="tv-frame" id="tv-frame">
+        <div class="tradingview-widget-container">
+          <div class="tradingview-widget-container__widget"></div>
+          <div class="tradingview-widget-copyright">
+            <a href="https://kr.tradingview.com/" rel="noopener nofollow" target="_blank">차트 제공: TradingView</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/market.js') }}"></script>
+{% endblock %}

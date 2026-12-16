@@ -1,0 +1,4 @@
+# Windows에서 clone해도 줄바꿈을 LF로 유지합니다 (컨테이너 안 리눅스에서 CRLF 문제 방지).
+* text=auto eol=lf
+*.png binary
+*.jpg binary

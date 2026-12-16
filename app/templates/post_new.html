@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}글쓰기 · CoinBrief{% endblock %}
+{% block content %}
+<section class="write">
+  <a class="back" href="/">← 피드</a>
+  <h1>분석글 쓰기</h1>
+
+  <form id="post-form" class="card write-form" novalidate>
+    <label>제목
+      <input name="title" maxlength="200" required placeholder="예: ETF 유입이 계속되면 BTC는 어디까지 갈까?">
+    </label>
+    <label>본문
+      <textarea name="body" rows="10" maxlength="10000" required placeholder="근거가 된 뉴스나 시세를 함께 적으면 좋아요."></textarea>
+    </label>
+    <div class="form-grid">
+      <label>작성자
+        <input name="author" maxlength="30" required placeholder="student01">
+      </label>
+      <label>내 의견
+        <select name="sentiment">
+          <option value="neutral">중립</option>
+          <option value="bullish">호재</option>
+          <option value="bearish">악재</option>
+        </select>
+      </label>
+    </div>
+    <div class="form-grid">
+      <label>태그
+        <input name="tags" placeholder="쉼표로 구분 (예: 분석, ETF)">
+      </label>
+      <label>관련 코인
+        <input name="coins" placeholder="쉼표로 구분 (예: BTC, ETH)">
+      </label>
+    </div>
+    <div class="form-foot">
+      <span id="post-error" class="error" hidden></span>
+      <button type="button" class="pill-btn" id="ai-check-btn" title="중복 글, 제목, 태그, 인용한 시세를 AI가 점검합니다">AI로 점검</button>
+      <button type="submit" class="pill-btn dark">저장</button>
+    </div>
+    <div id="ai-check-result" class="card check-result" hidden aria-live="polite"></div>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/write.js') }}"></script>{% endblock %}

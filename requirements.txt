@@ -1,0 +1,31 @@
+# 프로젝트 전체 의존성. 한 번에 설치: pip install -r requirements.txt
+# (Docker를 쓰면 이미지 빌드 때 자동 설치됩니다)
+# 하한은 2026-12 기준 확인한 버전, 상한은 다음 메이저 전까지.
+# 각 줄의 [Day N] 표시는 그 패키지를 처음 쓰는 단계입니다.
+
+# --- 웹 앱 [Day 1, 사용 중] ---
+flask>=3.1,<4
+python-dotenv>=1.2,<2
+
+# --- DB [Day 1, 사용 중]: 지금은 SQLite, 나중에 PostgreSQL로 옮길 수 있게 ORM 사용 ---
+sqlalchemy>=2.1,<3
+
+# --- 수집: 뉴스 RSS, 스케줄 [사용 중] ---
+requests>=2.34,<3
+feedparser>=6.0,<7
+apscheduler>=3.11,<4
+
+# --- LLM 연동: Gemini API를 google-genai로 직접 호출 (rag/embedding.py, rag/llm.py) [사용 중] ---
+google-genai>=3.9,<4
+pydantic>=2.14,<3
+
+# --- RAG: 직접 구현(LangChain 미사용). 벡터 저장소만 Chroma [사용 중] ---
+chromadb>=1.5,<2
+
+# --- MCP: tool 서버 (mcp_server/, 공식 SDK v2: MCPServer + Streamable HTTP) [Day 4, 사용 중] ---
+mcp>=2.3,<3
+
+# --- Agent [Day 5, 사용 중]: 추가 패키지 없음. google-genai(수동 function calling) + mcp(Client) + 자체 루프 가드/로그 ---
+
+# --- 테스트 [사용 중] ---
+pytest>=9.2,<10

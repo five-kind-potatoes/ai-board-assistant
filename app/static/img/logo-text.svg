@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 56" role="img" aria-label="CoinBrief">
+  <!-- 텍스트 로고: 세리프 굵게, "Coin" 파랑 + "Brief" 남색 (밝은 바탕용). textLength로 폰트가 달라도 폭을 고정합니다 -->
+  <text x="2" y="41" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" textLength="196" lengthAdjust="spacingAndGlyphs"><tspan fill="#1D4ED8">Coin</tspan><tspan fill="#0F172A">Brief</tspan></text>
+</svg>

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sentiment_badge, coin_chips %}
+{% block title %}{{ post.title }} · CoinBrief{% endblock %}
+{% block content %}
+<article class="detail" data-post-id="{{ post.id }}">
+  <a class="back" href="/">← 피드</a>
+  <h1>{{ post.title }}</h1>
+  {# 번역된 수집 글은 원문 제목을 작게 함께 보여줍니다 (sentiment/classify.py save_labels) #}
+  {% if post.is_ai_summary and post.title_original and post.title_original != post.title %}
+  <p class="original-title muted">원문: {{ post.title_original }}</p>
+  {% endif %}
+  <div class="detail-meta muted">
+    {{ post.created_at[:10]|replace("-", ".") }} {{ post.created_at|hhmm }}
+    · {{ post.author }}
+    {% if post.sentiment_status in ("pending", "failed") %}<span class="badge pending">분류 전</span>
+    {% else %}{{ sentiment_badge(post.sentiment) }}{% endif %}
+    {% if post.is_ai_summary %}<span class="ai-chip">AI 번역</span>{% endif %}
+  </div>
+
+  {# LLM이 분류한 글은 한 줄 이유를 보여줍니다 (sentiment/classify.py가 저장) #}
+  {% if post.sentiment_status == "llm" and post.sentiment_reason %}
+  <p class="sentiment-reason muted">AI 판단: {{ post.sentiment_reason }}</p>
+  {% endif %}
+
+  <div class="detail-body">
+    <p>{{ post.summary }}</p>
+    {% if post.body != post.summary %}<p class="muted">{{ post.body }}</p>{% endif %}
+  </div>
+
+  {# 이미지가 있는 글만 보여줍니다. 지금은 Post에 image_url이 없어서 항상 건너뛰고,
+     본문 바로 아래에 코인 칩이 이어집니다. (RSS 이미지 수집은 저작권 검토 후 별도 진행) #}
+  {% if post.image_url %}
+  <figure class="detail-image">
+    <img src="{{ post.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+  </figure>
+  {% endif %}
+
+  <div class="chips">{{ coin_chips(post.coins) }}</div>
+
+  <div class="detail-actions">
+    <button type="button" class="react-btn bullish" data-type="bullish">▲ 호재 <b>{{ post.reactions.bullish }}</b></button>
+    <button type="button" class="react-btn bearish" data-type="bearish">▼ 악재 <b>{{ post.reactions.bearish }}</b></button>
+    <span class="spacer"></span>
+    {% if post.source_url %}<a class="source" href="{{ post.source_url }}" target="_blank" rel="noopener">원문: {{ post.source }} ↗</a>{% endif %}
+    <button type="button" class="link-btn" id="share-btn">공유</button>
+  </div>
+
+  <section class="card ai-card">
+    <div>
+      <b>AI 요약·분석</b>
+      <div class="muted">글과 댓글 요약, 관련 소식</div>
+    </div>
+    <button type="button" id="ai-btn" class="pill-btn">요약 보기</button>
+  </section>
+
+  <section id="comments" class="comments">
+    <div class="comments-head">
+      <h2>커뮤니티 반응 <span class="accent">{{ post.comments|length }}</span></h2>
+      <span class="sort">
+        <a href="?sort=latest#comments" class="{{ 'active' if sort != 'oldest' }}">최신순</a> ·
+        <a href="?sort=oldest#comments" class="{{ 'active' if sort == 'oldest' }}">오래된순</a>
+      </span>
+    </div>
+
+    <form id="comment-form" class="card comment-form">
+      <input name="author" placeholder="작성자 (아무 이름)" maxlength="30" required>
+      <textarea name="body" placeholder="이 소식에 대한 생각을 남겨주세요" rows="3" maxlength="1000" required></textarea>
+      <div class="form-foot">
+        <span id="comment-error" class="error" hidden></span>
+        <button type="submit" class="pill-btn dark">댓글 등록</button>
+      </div>
+    </form>
+
+    {% for c in comments %}
+    <div class="card comment">
+      <div class="comment-meta"><span class="avatar">{{ c.author[0]|upper }}</span><b>{{ c.author }}</b>
+        <span class="muted">· {{ c.created_at[5:10]|replace("-", ".") }} {{ c.created_at|hhmm }}</span></div>
+      <p>{{ c.body }}</p>
+    </div>
+    {% else %}
+    <p class="muted">아직 댓글이 없습니다.</p>
+    {% endfor %}
+  </section>
+</article>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/detail.js') }}"></script>{% endblock %}

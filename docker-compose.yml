@@ -1,0 +1,68 @@
+services:
+  web:
+    build: .
+    image: coin-feed-assistant:dev
+    container_name: coin-feed-web
+    ports:
+      - "5000:5000"
+    # .env는 이미지에 넣지 않고 실행할 때만 주입합니다. (.env.example을 복사해서 만드세요)
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/db/coin_feed.db
+      CHROMA_PATH: /data/chroma
+    volumes:
+      # 소스 코드를 마운트해서 수정하면 바로 반영됩니다 (--debug 자동 재시작).
+      - .:/app
+      # SQLite와 Chroma 데이터는 이름 있는 볼륨에 둬서 컨테이너를 지워도 남습니다.
+      - db-data:/data/db
+      - chroma-data:/data/chroma
+
+  # 30분마다 뉴스 수집 → 호재/악재 분류 → 색인 (collector/scheduler.py).
+  # 웹과 같은 이미지·같은 데이터 볼륨을 쓰고, 실행 명령만 다릅니다.
+  # 로그: logs/collector.log 또는 `docker compose logs -f collector`
+  collector:
+    build: .
+    image: coin-feed-assistant:dev
+    container_name: coin-feed-collector
+    command: ["python", "-m", "collector.scheduler"]
+    restart: unless-stopped          # 컨테이너가 죽거나 PC를 재시작해도 Docker Desktop이 다시 띄움
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/db/coin_feed.db
+      CHROMA_PATH: /data/chroma
+      COLLECT_INTERVAL_MINUTES: "30"
+    volumes:
+      - .:/app
+      - db-data:/data/db
+      - chroma-data:/data/chroma
+
+  # MCP 서버 (mcp_server/server.py): 게시판 tool 6개를 Streamable HTTP로 제공합니다.
+  # 다른 컨테이너(web의 Agent)는 http://mcp:8000/mcp 로 접속합니다.
+  # PC에서는 http://localhost:8000/mcp (MCP Inspector 등). 127.0.0.1에만 열어서 같은 네트워크의 다른 기기는 못 들어옵니다.
+  # 호출 로그: logs/mcp_tools.jsonl
+  mcp:
+    build: .
+    image: coin-feed-assistant:dev
+    container_name: coin-feed-mcp
+    command: ["python", "-m", "mcp_server.server", "--port", "8000"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/db/coin_feed.db
+      CHROMA_PATH: /data/chroma
+    volumes:
+      - .:/app
+      - db-data:/data/db
+      - chroma-data:/data/chroma
+
+volumes:
+  db-data:
+  chroma-data:

@@ -1,0 +1,887 @@
+{
+  "_note": "테스트 전용 더미 데이터입니다. 실제 기사가 아니며, 출처와 원문 링크(example.com)도 예시입니다. 앱은 이 파일을 쓰지 않습니다 (tests/fixtures/load.py).",
+  "posts": [
+    {
+      "created_at": "2026-12-11T14:30:00",
+      "title": "비트코인 현물 ETF, 5거래일 연속 순유입",
+      "summary": "미국 비트코인 현물 ETF에 5거래일 연속 자금이 들어왔다. 누적 순유입은 약 9억 달러다. 시장에서는 가격 조정 구간에서도 기관 수요가 이어지고 있다는 해석이 나온다. 다만 유입 규모는 지난주보다 줄어 추세 전환으로 보기엔 이르다는 의견도 있다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "ETF",
+        "기관"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        264,
+        31
+      ],
+      "featured": true,
+      "comments": [
+        {
+          "author": "student02",
+          "body": "유입 규모가 지난주보다 줄어든 건 확인해봐야 할 듯.",
+          "created_at": "2026-12-11T14:40:00"
+        }
+      ],
+      "body": "미국 비트코인 현물 ETF에 5거래일 연속 자금이 들어왔다. 누적 순유입은 약 9억 달러다. 시장에서는 가격 조정 구간에서도 기관 수요가 이어지고 있다는 해석이 나온다. 다만 유입 규모는 지난주보다 줄어 추세 전환으로 보기엔 이르다는 의견도 있다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/1"
+    },
+    {
+      "created_at": "2026-12-11T14:22:00",
+      "title": "이더리움 현물 ETF도 이틀 연속 유입",
+      "summary": "이더리움 현물 ETF에 이틀 연속 순유입이 기록됐다. 규모는 크지 않지만 지난주 유출 흐름이 멈췄다는 점에서 의미가 있다는 평가다.",
+      "author": "collector",
+      "coins": [
+        "ETH"
+      ],
+      "tags": [
+        "ETF"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        120,
+        18
+      ],
+      "featured": true,
+      "comments": [],
+      "body": "이더리움 현물 ETF에 이틀 연속 순유입이 기록됐다. 규모는 크지 않지만 지난주 유출 흐름이 멈췄다는 점에서 의미가 있다는 평가다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/2"
+    },
+    {
+      "created_at": "2026-12-11T13:05:00",
+      "title": "대형 거래소 해킹 의혹, 일부 코인 출금 일시 중단",
+      "summary": "한 해외 거래소가 이상 출금을 감지해 일부 코인 출금을 멈췄다. 거래소는 고객 자산이 안전하다고 밝혔지만 피해 규모는 조사 중이다. 출금 재개 시점은 아직 공지되지 않았다.",
+      "author": "collector",
+      "coins": [
+        "BTC",
+        "ETH",
+        "XRP"
+      ],
+      "tags": [
+        "거래소",
+        "보안"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        12,
+        340
+      ],
+      "featured": true,
+      "comments": [
+        {
+          "author": "student05",
+          "body": "공지 원문도 같이 보면 좋겠네요.",
+          "created_at": "2026-12-11T13:20:00"
+        },
+        {
+          "author": "student01",
+          "body": "출금 재개 일정 나오면 알려주세요.",
+          "created_at": "2026-12-11T13:25:00"
+        },
+        {
+          "author": "student07",
+          "body": "이런 뉴스 나올 때마다 콜드월렛 생각나네요.",
+          "created_at": "2026-12-11T13:40:00"
+        },
+        {
+          "author": "student09",
+          "body": "해킹 아니라는 말도 있던데 확인된 건가요?",
+          "created_at": "2026-12-11T13:52:00"
+        },
+        {
+          "author": "student05",
+          "body": "아직 공식 확인은 없는 걸로 압니다.",
+          "created_at": "2026-12-11T14:01:00"
+        }
+      ],
+      "body": "한 해외 거래소가 이상 출금을 감지해 일부 코인 출금을 멈췄다. 거래소는 고객 자산이 안전하다고 밝혔지만 피해 규모는 조사 중이다. 출금 재개 시점은 아직 공지되지 않았다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/3"
+    },
+    {
+      "created_at": "2026-12-11T11:48:00",
+      "title": "솔라나 기반 밈코인 거래량, 하루 새 두 배",
+      "summary": "솔라나 탈중앙 거래소의 밈코인 거래량이 하루 만에 두 배로 늘었다. 네트워크 수수료도 함께 올랐다.",
+      "author": "collector",
+      "coins": [
+        "SOL"
+      ],
+      "tags": [
+        "밈코인",
+        "DEX"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        88,
+        40
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "솔라나 탈중앙 거래소의 밈코인 거래량이 하루 만에 두 배로 늘었다. 네트워크 수수료도 함께 올랐다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/4"
+    },
+    {
+      "created_at": "2026-12-11T10:15:00",
+      "title": "美 연준 위원 \"금리 인하 서두를 필요 없다\"",
+      "summary": "연준 위원이 추가 금리 인하에 신중한 입장을 밝혔다. 발언 직후 위험자산 투자 심리가 다소 위축됐고 비트코인은 1% 가량 밀렸다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "매크로",
+        "금리"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        20,
+        156
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "연준 위원이 추가 금리 인하에 신중한 입장을 밝혔다. 발언 직후 위험자산 투자 심리가 다소 위축됐고 비트코인은 1% 가량 밀렸다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/5"
+    },
+    {
+      "created_at": "2026-12-11T09:30:00",
+      "title": "이더리움 네트워크 수수료 한 달 만에 최고",
+      "summary": "디파이 거래가 늘며 이더리움 가스비가 한 달 만에 최고 수준으로 올랐다. 레이어2로 옮기는 거래도 함께 늘었다.",
+      "author": "collector",
+      "coins": [
+        "ETH"
+      ],
+      "tags": [
+        "DeFi",
+        "수수료"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        35,
+        29
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "디파이 거래가 늘며 이더리움 가스비가 한 달 만에 최고 수준으로 올랐다. 레이어2로 옮기는 거래도 함께 늘었다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/6"
+    },
+    {
+      "created_at": "2026-12-11T08:10:00",
+      "title": "BTC 단기 반등 시나리오 정리",
+      "summary": "지지선과 거래량 기준으로 단기 반등 가능성을 정리했습니다. 1억 4천만 원 선을 지키면 반등, 이탈하면 추가 조정으로 봅니다.",
+      "author": "student03",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "분석"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        45,
+        22
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student04",
+          "body": "거래량 기준은 어떤 지표 보셨나요?",
+          "created_at": "2026-12-11T08:30:00"
+        },
+        {
+          "author": "student03",
+          "body": "일봉 거래량 20일 평균 대비로 봤어요.",
+          "created_at": "2026-12-11T08:45:00"
+        }
+      ],
+      "original_lang": "ko"
+    },
+    {
+      "created_at": "2026-12-10T22:40:00",
+      "title": "리플, 국제 송금 파트너사 추가 발표",
+      "summary": "리플이 아시아 지역 송금 파트너사를 추가했다고 밝혔다. 발표 직후 XRP 거래량이 늘었다.",
+      "author": "collector",
+      "coins": [
+        "XRP"
+      ],
+      "tags": [
+        "제휴"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        130,
+        25
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "리플이 아시아 지역 송금 파트너사를 추가했다고 밝혔다. 발표 직후 XRP 거래량이 늘었다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/8"
+    },
+    {
+      "created_at": "2026-12-10T19:05:00",
+      "title": "美 11월 소비자물가 예상치 부합",
+      "summary": "미국 11월 소비자물가지수가 시장 예상치와 같게 나왔다. 코인 시장은 큰 변동 없이 보합세를 보였다.",
+      "author": "collector",
+      "coins": [
+        "BTC",
+        "ETH"
+      ],
+      "tags": [
+        "매크로",
+        "CPI"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        40,
+        38
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "미국 11월 소비자물가지수가 시장 예상치와 같게 나왔다. 코인 시장은 큰 변동 없이 보합세를 보였다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/9"
+    },
+    {
+      "created_at": "2026-12-10T16:20:00",
+      "title": "대형 고래 지갑, 비트코인 1만 개 거래소로 이체",
+      "summary": "온체인 데이터에 따르면 한 대형 지갑이 비트코인 1만 개를 거래소로 옮겼다. 매도 물량이 될 수 있다는 우려가 나온다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "온체인",
+        "고래"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        15,
+        210
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "온체인 데이터에 따르면 한 대형 지갑이 비트코인 1만 개를 거래소로 옮겼다. 매도 물량이 될 수 있다는 우려가 나온다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/10"
+    },
+    {
+      "created_at": "2026-12-10T14:00:00",
+      "title": "스테이블코인 시가총액 사상 최고치",
+      "summary": "주요 스테이블코인 시가총액 합계가 사상 최고치를 다시 썼다. 대기 자금이 늘었다는 신호로 해석된다.",
+      "author": "collector",
+      "coins": [
+        "USDT",
+        "USDC"
+      ],
+      "tags": [
+        "스테이블코인"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        98,
+        12
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "주요 스테이블코인 시가총액 합계가 사상 최고치를 다시 썼다. 대기 자금이 늘었다는 신호로 해석된다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/11"
+    },
+    {
+      "created_at": "2026-12-10T11:30:00",
+      "title": "국내 거래소, 신규 상장 심사 기준 강화",
+      "summary": "국내 한 거래소가 신규 코인 상장 심사 기준을 강화한다고 밝혔다. 유통량 공시 의무가 추가된다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "거래소",
+        "규제"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        54,
+        47
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student02",
+          "body": "유통량 공시는 진작 했어야죠.",
+          "created_at": "2026-12-10T12:00:00"
+        }
+      ],
+      "body": "국내 한 거래소가 신규 코인 상장 심사 기준을 강화한다고 밝혔다. 유통량 공시 의무가 추가된다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "ko",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/12"
+    },
+    {
+      "created_at": "2026-12-10T09:45:00",
+      "title": "솔라나 네트워크 일시 지연, 30분 만에 복구",
+      "summary": "솔라나 네트워크에서 블록 생성이 일시적으로 지연됐다가 30분 만에 정상화됐다. 원인은 조사 중이다.",
+      "author": "collector",
+      "coins": [
+        "SOL"
+      ],
+      "tags": [
+        "네트워크",
+        "장애"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        10,
+        95
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "솔라나 네트워크에서 블록 생성이 일시적으로 지연됐다가 30분 만에 정상화됐다. 원인은 조사 중이다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/13"
+    },
+    {
+      "created_at": "2026-12-10T08:20:00",
+      "title": "ETH 스테이킹 비율 정리해봤습니다",
+      "summary": "전체 공급량 대비 스테이킹 비율이 계속 오르고 있습니다. 유통 물량이 줄어드는 효과를 어떻게 봐야 할지 의견 부탁드립니다.",
+      "author": "student05",
+      "coins": [
+        "ETH"
+      ],
+      "tags": [
+        "분석",
+        "스테이킹"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        30,
+        8
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student06",
+          "body": "유통 물량 감소는 장기적으로 호재 쪽 아닐까요?",
+          "created_at": "2026-12-10T09:00:00"
+        },
+        {
+          "author": "student08",
+          "body": "언스테이킹 대기열도 같이 봐야 해요.",
+          "created_at": "2026-12-10T09:20:00"
+        }
+      ],
+      "original_lang": "ko"
+    },
+    {
+      "created_at": "2026-12-09T21:10:00",
+      "title": "유럽 코인 규제 본격 시행 앞두고 거래소 라이선스 신청 몰려",
+      "summary": "유럽 코인 규제 시행을 앞두고 주요 거래소들의 라이선스 신청이 이어지고 있다.",
+      "author": "collector",
+      "coins": [
+        "BTC",
+        "ETH"
+      ],
+      "tags": [
+        "규제",
+        "유럽"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        44,
+        30
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "유럽 코인 규제 시행을 앞두고 주요 거래소들의 라이선스 신청이 이어지고 있다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/15"
+    },
+    {
+      "created_at": "2026-12-09T18:00:00",
+      "title": "도지코인 결제 도입 소식에 거래량 증가",
+      "summary": "한 해외 온라인 쇼핑몰이 도지코인 결제를 도입한다고 밝혔다. 발표 직후 DOGE 거래량이 늘었다.",
+      "author": "collector",
+      "coins": [
+        "DOGE"
+      ],
+      "tags": [
+        "결제",
+        "밈코인"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        150,
+        60
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "한 해외 온라인 쇼핑몰이 도지코인 결제를 도입한다고 밝혔다. 발표 직후 DOGE 거래량이 늘었다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/16"
+    },
+    {
+      "created_at": "2026-12-09T15:25:00",
+      "title": "채굴 난이도 사상 최고, 채굴자 수익성 압박",
+      "summary": "비트코인 채굴 난이도가 사상 최고치를 기록했다. 채굴자 수익성이 낮아져 보유 물량 매도 가능성이 거론된다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "채굴"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        25,
+        88
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "비트코인 채굴 난이도가 사상 최고치를 기록했다. 채굴자 수익성이 낮아져 보유 물량 매도 가능성이 거론된다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/17"
+    },
+    {
+      "created_at": "2026-12-09T13:40:00",
+      "title": "이더리움 레이어2 거래 건수 월간 최고",
+      "summary": "주요 이더리움 레이어2 네트워크의 월간 거래 건수가 최고치를 기록했다.",
+      "author": "collector",
+      "coins": [
+        "ETH"
+      ],
+      "tags": [
+        "레이어2"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        77,
+        9
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "주요 이더리움 레이어2 네트워크의 월간 거래 건수가 최고치를 기록했다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/18"
+    },
+    {
+      "created_at": "2026-12-09T10:05:00",
+      "title": "리플 소송 관련 추가 판결 연기",
+      "summary": "리플 관련 소송의 추가 판결이 내년으로 연기됐다. 불확실성이 이어진다는 평가다.",
+      "author": "collector",
+      "coins": [
+        "XRP"
+      ],
+      "tags": [
+        "소송",
+        "규제"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        18,
+        73
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "리플 관련 소송의 추가 판결이 내년으로 연기됐다. 불확실성이 이어진다는 평가다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/19"
+    },
+    {
+      "created_at": "2026-12-08T20:30:00",
+      "title": "日 대형 은행, 스테이블코인 발행 시험 착수",
+      "summary": "일본 대형 은행이 엔화 스테이블코인 발행 시험에 들어갔다.",
+      "author": "collector",
+      "coins": [
+        "USDC"
+      ],
+      "tags": [
+        "스테이블코인",
+        "아시아"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        61,
+        7
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "일본 대형 은행이 엔화 스테이블코인 발행 시험에 들어갔다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/20"
+    },
+    {
+      "created_at": "2026-12-08T17:15:00",
+      "title": "비트코인 옵션 대규모 만기 앞둬",
+      "summary": "이번 주 금요일 대규모 비트코인 옵션 만기가 예정돼 있다. 만기 전후 변동성이 커질 수 있다는 분석이다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "파생상품",
+        "옵션"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        33,
+        41
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student10",
+          "body": "맥스페인 가격이 어디쯤인가요?",
+          "created_at": "2026-12-08T18:00:00"
+        }
+      ],
+      "body": "이번 주 금요일 대규모 비트코인 옵션 만기가 예정돼 있다. 만기 전후 변동성이 커질 수 있다는 분석이다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/21"
+    },
+    {
+      "created_at": "2026-12-08T14:50:00",
+      "title": "디파이 프로토콜 취약점 발견, 예치금 일부 동결",
+      "summary": "한 디파이 대출 프로토콜에서 스마트컨트랙트 취약점이 발견돼 일부 예치금이 동결됐다.",
+      "author": "collector",
+      "coins": [
+        "ETH"
+      ],
+      "tags": [
+        "DeFi",
+        "보안"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        5,
+        180
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student01",
+          "body": "감사 받은 프로토콜인데도 이러네요.",
+          "created_at": "2026-12-08T15:10:00"
+        },
+        {
+          "author": "student04",
+          "body": "감사가 만능은 아니죠.",
+          "created_at": "2026-12-08T15:30:00"
+        },
+        {
+          "author": "student01",
+          "body": "그럼 뭘 믿어야 하나요 ㅠ",
+          "created_at": "2026-12-08T15:45:00"
+        }
+      ],
+      "body": "한 디파이 대출 프로토콜에서 스마트컨트랙트 취약점이 발견돼 일부 예치금이 동결됐다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/22"
+    },
+    {
+      "created_at": "2026-12-08T11:00:00",
+      "title": "코인 투자자 보호법 시행 1년, 무엇이 달라졌나",
+      "summary": "국내 코인 투자자 보호법 시행 1년을 맞아 거래소 예치금 보호와 불공정거래 규제 변화를 정리했다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "규제",
+        "국내"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        48,
+        20
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "국내 코인 투자자 보호법 시행 1년을 맞아 거래소 예치금 보호와 불공정거래 규제 변화를 정리했다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "ko",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/23"
+    },
+    {
+      "created_at": "2026-12-08T09:15:00",
+      "title": "처음 코인 뉴스 보는 분들을 위한 용어 정리",
+      "summary": "ETF, 온체인, 펀딩비, 김치 프리미엄 같은 자주 나오는 용어를 정리했습니다. 틀린 부분은 댓글로 알려주세요.",
+      "author": "student01",
+      "coins": [
+        "BTC",
+        "ETH"
+      ],
+      "tags": [
+        "입문",
+        "용어"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        90,
+        2
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student02",
+          "body": "김프 설명 깔끔하네요.",
+          "created_at": "2026-12-08T10:00:00"
+        }
+      ],
+      "original_lang": "ko"
+    },
+    {
+      "created_at": "2026-12-07T19:30:00",
+      "title": "비트코인 해시레이트 회복세",
+      "summary": "지난달 하락했던 비트코인 해시레이트가 회복세를 보이고 있다. 네트워크 보안이 강해졌다는 해석이다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "채굴",
+        "네트워크"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        55,
+        10
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "지난달 하락했던 비트코인 해시레이트가 회복세를 보이고 있다. 네트워크 보안이 강해졌다는 해석이다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/25"
+    },
+    {
+      "created_at": "2026-12-07T16:45:00",
+      "title": "솔라나 현물 ETF 신청 추가",
+      "summary": "한 자산운용사가 솔라나 현물 ETF 신청서를 추가로 냈다.",
+      "author": "collector",
+      "coins": [
+        "SOL"
+      ],
+      "tags": [
+        "ETF"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        140,
+        22
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "한 자산운용사가 솔라나 현물 ETF 신청서를 추가로 냈다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/26"
+    },
+    {
+      "created_at": "2026-12-07T13:20:00",
+      "title": "펀딩비 과열, 롱 포지션 청산 주의",
+      "summary": "주요 거래소의 비트코인 무기한 선물 펀딩비가 과열 구간에 들어섰다. 급격한 롱 청산 가능성이 거론된다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "파생상품",
+        "펀딩비"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        22,
+        99
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "주요 거래소의 비트코인 무기한 선물 펀딩비가 과열 구간에 들어섰다. 급격한 롱 청산 가능성이 거론된다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/27"
+    },
+    {
+      "created_at": "2026-12-07T10:10:00",
+      "title": "김치 프리미엄 3%대로 확대",
+      "summary": "국내 거래소 비트코인 가격이 해외보다 3% 이상 높게 형성됐다.",
+      "author": "collector",
+      "coins": [
+        "BTC"
+      ],
+      "tags": [
+        "김치프리미엄",
+        "국내"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        60,
+        58
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "국내 거래소 비트코인 가격이 해외보다 3% 이상 높게 형성됐다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "ko",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/28"
+    },
+    {
+      "created_at": "2026-12-06T20:00:00",
+      "title": "이번 주 호재·악재 직접 정리해봤어요",
+      "summary": "이번 주 나온 뉴스를 호재와 악재로 나눠 정리했습니다. ETF 유입은 호재, 금리 발언과 거래소 이슈는 악재로 봤습니다.",
+      "author": "student08",
+      "coins": [
+        "BTC",
+        "ETH"
+      ],
+      "tags": [
+        "분석",
+        "주간정리"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        70,
+        15
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student07",
+          "body": "거래소 이슈는 단기 악재일 듯.",
+          "created_at": "2026-12-06T20:30:00"
+        },
+        {
+          "author": "student09",
+          "body": "금리 발언은 이미 반영된 것 같아요.",
+          "created_at": "2026-12-06T21:00:00"
+        }
+      ],
+      "original_lang": "ko"
+    },
+    {
+      "created_at": "2026-12-06T15:35:00",
+      "title": "도지코인 고래 지갑 대량 이동",
+      "summary": "도지코인 고래 지갑에서 대량의 코인이 거래소로 옮겨졌다.",
+      "author": "collector",
+      "coins": [
+        "DOGE"
+      ],
+      "tags": [
+        "온체인",
+        "고래"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        8,
+        66
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "도지코인 고래 지갑에서 대량의 코인이 거래소로 옮겨졌다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/30"
+    },
+    {
+      "created_at": "2026-12-06T11:25:00",
+      "title": "이더리움 다음 업그레이드 일정 확정",
+      "summary": "이더리움 개발자 회의에서 다음 네트워크 업그레이드 일정이 확정됐다. 수수료 구조 개선이 포함된다.",
+      "author": "collector",
+      "coins": [
+        "ETH"
+      ],
+      "tags": [
+        "업그레이드"
+      ],
+      "sentiment": "bullish",
+      "reactions": [
+        175,
+        14
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "이더리움 개발자 회의에서 다음 네트워크 업그레이드 일정이 확정됐다. 수수료 구조 개선이 포함된다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/31"
+    },
+    {
+      "created_at": "2026-12-05T18:40:00",
+      "title": "美 고용지표 예상 상회, 코인 약세",
+      "summary": "미국 고용지표가 예상을 웃돌며 금리 인하 기대가 줄었다. 비트코인과 이더리움이 함께 약세를 보였다.",
+      "author": "collector",
+      "coins": [
+        "BTC",
+        "ETH"
+      ],
+      "tags": [
+        "매크로",
+        "고용"
+      ],
+      "sentiment": "bearish",
+      "reactions": [
+        14,
+        120
+      ],
+      "featured": false,
+      "comments": [],
+      "body": "미국 고용지표가 예상을 웃돌며 금리 인하 기대가 줄었다. 비트코인과 이더리움이 함께 약세를 보였다. (더미 데이터: 실제 기사가 아닌 예시 본문입니다.)",
+      "original_lang": "en",
+      "source": "Example News (더미)",
+      "source_url": "https://example.com/news/32"
+    },
+    {
+      "created_at": "2026-12-05T12:05:00",
+      "title": "XRP 차트 보면서 궁금한 점",
+      "summary": "XRP가 박스권에서 오래 움직이는데, 이런 구간에서는 어떤 지표를 보시나요? 거래량만 보면 되는지 궁금합니다.",
+      "author": "student10",
+      "coins": [
+        "XRP"
+      ],
+      "tags": [
+        "질문",
+        "차트"
+      ],
+      "sentiment": "neutral",
+      "reactions": [
+        12,
+        3
+      ],
+      "featured": false,
+      "comments": [
+        {
+          "author": "student03",
+          "body": "저는 거래량이랑 고점 저점 같이 봐요.",
+          "created_at": "2026-12-05T12:40:00"
+        }
+      ],
+      "original_lang": "ko"
+    }
+  ]
+}

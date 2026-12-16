@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel>
+  <title>Sample Crypto News</title>
+  <link>https://news.example.org</link>
+  <description>테스트용 가짜 피드입니다. 실제 기사가 아닙니다.</description>
+  <item>
+    <title>Bitcoin ETF inflows hit &amp; extend streak</title>
+    <link>https://news.example.org/markets/btc-etf-inflows/?utm_source=rss&amp;utm_medium=feed#top</link>
+    <pubDate>Fri, 11 Dec 2026 23:30:00 +0000</pubDate>
+    <category>Markets</category>
+    <category>ETF</category>
+    <category>markets</category>
+    <description><![CDATA[<p>Spot bitcoin ETFs saw <b>$500M</b> of net inflows.</p><p>The post Bitcoin ETF inflows appeared first on Sample News.</p>]]></description>
+    <content:encoded><![CDATA[<p>FULL ARTICLE TEXT SHOULD NEVER BE STORED.</p>]]></content:encoded>
+  </item>
+  <item>
+    <title>Ethereum and Solana developers ship upgrade</title>
+    <link>https://news.example.org/tech/eth-sol-upgrade</link>
+    <pubDate>Fri, 11 Dec 2026 20:00:00 +0000</pubDate>
+    <description>Ethereum developers and the Solana team announced coordinated upgrades. Analysts expect lower fees. A third sentence makes this longer than needed for the feed excerpt so that it must be cut somewhere reasonable without breaking words in the middle of a token or leaving dangling punctuation behind it, which would look bad in the home feed, and this sentence keeps going to exceed three hundred characters total.</description>
+  </item>
+  <item>
+    <title>Old news from last month</title>
+    <link>https://news.example.org/old</link>
+    <pubDate>Mon, 02 Nov 2026 10:00:00 +0000</pubDate>
+    <description>Too old to keep.</description>
+  </item>
+  <item>
+    <title>No link item</title>
+    <description>Skipped because there is no link.</description>
+  </item>
+</channel>
+</rss>

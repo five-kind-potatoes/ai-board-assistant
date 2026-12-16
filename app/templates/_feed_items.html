@@ -1,0 +1,20 @@
+{# 피드 항목 목록. 홈 첫 화면(index.html)과 더보기 응답(GET /feed/more)이 같이 씁니다. #}
+{% from "_macros.html" import sentiment_badge %}
+{% for post in items %}
+<article class="news-item">
+  <div class="news-when"><span class="time-badge">{{ post.created_at|hhmm }}</span><span>{{ post.created_at|kdate }}</span></div>
+  <h3><a href="/posts/{{ post.id }}">{{ post.title }}</a></h3>
+  <p class="news-summary clamp-1">{{ post.summary }}</p>
+  {# 과제 요구사항: 목록에 작성자·태그·작성일을 보여줍니다 #}
+  <div class="news-foot">
+    {% if post.sentiment != "neutral" %}{{ sentiment_badge(post.sentiment) }}{% endif %}
+    {% if post.author != "collector" %}<span class="user-chip">사용자 글</span>{% endif %}
+    {% for c in post.coins %}<span class="coin-txt">{{ c }}</span>{% endfor %}
+    {% for tag in post.tags %}<span class="tag">#{{ tag }}</span>{% endfor %}
+    <span class="react bullish" title="호재 반응">▲ {{ post.reactions.bullish }}</span>
+    <span class="react bearish" title="악재 반응">▼ {{ post.reactions.bearish }}</span>
+    <a href="/posts/{{ post.id }}#comments">댓글 {{ post.comment_count }}</a>
+    <span class="news-by">{{ post.author }}{% if post.source %} · {{ post.source }}{% endif %}</span>
+  </div>
+</article>
+{% endfor %}

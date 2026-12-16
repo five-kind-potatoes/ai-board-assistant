@@ -1,0 +1,184 @@
+{
+  "items": [
+    {
+      "source_url": "https://cryptoslate.com/bitcoin-99000-btc-exchange-inflows-etf-outflows-buyers",
+      "title": "Bitcoin holders sent 99,000 BTC to exchanges as ETFs bled billions, so who was buying?",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 거래소 입금 증가 + ETF 대규모 유출"
+    },
+    {
+      "source_url": "https://cryptoslate.com/the-fed-can-make-bitcoin-trades-cheaper-to-finance-without-cutting-interest-rates",
+      "title": "The Fed can make Bitcoin trades cheaper to finance without cutting interest rates",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 애매: 금융 비용 인하 \"가능성\" 분석. 호재로 볼 수도"
+    },
+    {
+      "source_url": "https://cryptoslate.com/bitcoin-treasury-firm-sold-27-5-million-in-btc-and-is-now-raising-thousands-to-buy-it-back",
+      "title": "Bitcoin treasury firm sold £27.5 million in BTC and is now raising thousands to buy it back",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 애매: 매도(악재)와 재매수 계획(호재)이 섞임"
+    },
+    {
+      "source_url": "https://cryptoslate.com/xrp-borrowing-costs-could-rise-even-if-demand-for-new-loans-stops-growing",
+      "title": "XRP borrowing costs could rise even if demand for new loans stops growing",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 가능성 분석"
+    },
+    {
+      "source_url": "https://www.coindesk.com/business/2026/12/11/after-ai-ate-the-seed-funding-crypto-venture-faces-2027-reckoning",
+      "title": "After AI ate the seed funding, crypto venture faces 2027 reckoning",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 업계 투자 전망, 가격과 거리"
+    },
+    {
+      "source_url": "https://cryptoslate.com/a-dec-31-rule-change-in-the-us-treasury-market-could-reshape-bitcoin-trading",
+      "title": "A Dec. 31 rule change in the US Treasury market could reshape Bitcoin trading",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 가능성 분석"
+    },
+    {
+      "source_url": "https://cryptoslate.com/nyse-and-nasdaq-reveal-the-cost-of-bringing-wall-street-on-chain",
+      "title": "NYSE and Nasdaq reveal the cost of bringing Wall Street on-chain",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 정보성"
+    },
+    {
+      "source_url": "https://cryptoslate.com/90-million-americans-could-gain-a-new-route-to-bitcoin-through-their-retirement-savings",
+      "title": "90 million Americans could gain a new route to Bitcoin through their retirement savings",
+      "expected": "bullish",
+      "note": "초안(Claude, 제목만 보고): 퇴직연금으로 비트코인 접근 확대"
+    },
+    {
+      "source_url": "https://cryptoslate.com/an-experiment-with-claude-reveals-why-giving-ai-agents-more-freedom-may-backfire",
+      "title": "An experiment with Claude reveals why giving AI agents more freedom may backfire",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 코인과 무관"
+    },
+    {
+      "source_url": "https://www.coindesk.com/business/2026/12/11/ai-agents-went-mainstream-in-2026-but-their-use-of-crypto-was-mostly-limited-to-micropayments-that-might-not-change-in-2027",
+      "title": "AI agents went mainstream in 2026, but their use of crypto was mostly limited to micropayments. That might not change in 2027",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 정보성 전망"
+    },
+    {
+      "source_url": "https://cryptoslate.com/hyperliquid-helped-create-a-1-trillion-market-that-binance-is-now-dominating",
+      "title": "Hyperliquid helped create a $1 trillion market that Binance is now dominating",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 시장 점유율 정보"
+    },
+    {
+      "source_url": "https://cryptoslate.com/bitcoin-etfs-were-built-to-track-its-price-but-could-end-up-shaping-its-future",
+      "title": "Bitcoin ETFs were built to track its price but could end up shaping its future",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 의견"
+    },
+    {
+      "source_url": "https://www.coindesk.com/business/2026/12/07/kraken-owner-payward-offered-to-buy-falconx-for-around-usd2-billion-last-year",
+      "title": "Kraken owner Payward offered to buy FalconX for around $2 billion last year",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 과거 인수 제안, 정보성"
+    },
+    {
+      "source_url": "https://www.coindesk.com/tech/2026/12/11/ai-is-solving-the-math-that-once-seemed-impossible-what-does-that-mean-for-bitcoin-in-2027",
+      "title": "AI is solving the math that once seemed impossible. What does that mean for Bitcoin in 2027?",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 의견"
+    },
+    {
+      "source_url": "https://www.coindesk.com/business/2026/12/11/onchain-perps-are-bound-for-a-2027-boom-via-wall-street-s-rails-and-with-liquidity-risks-included",
+      "title": "Onchain perps are bound for a 2027 boom — via Wall Street’s rails, and with liquidity risks included",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 호재·위험 혼재 전망"
+    },
+    {
+      "source_url": "https://decrypt.co/385009/bitcoin-slides-under-46k-as-dollar-strength-and-fed-rate-hikes-weigh-on-crypto",
+      "title": "Bitcoin Slides Under $46K as Dollar Strength and Fed Rate Hikes Weigh on Crypto",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 가격 하락"
+    },
+    {
+      "source_url": "https://www.coindesk.com/opinion/2026/12/11/reports-of-bitcoin-s-death-have-always-been-greatly-exaggerated",
+      "title": "Reports of bitcoin's death have always been greatly exaggerated",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 의견"
+    },
+    {
+      "source_url": "https://decrypt.co/385006/i-dont-think-he-should-be-ceo-lawmakers-rebuke-jensen-huang-after-classified-hearing",
+      "title": "'I Don't Think He Should Be CEO': Lawmakers Rebuke Jensen Huang After Classified Hearing",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 코인과 무관"
+    },
+    {
+      "source_url": "https://decrypt.co/385003/morning-minute-cryptos-race-to-post-quantum-accelerates",
+      "title": "Morning Minute: Crypto’s Race to Post-Quantum Accelerates",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 정보성"
+    },
+    {
+      "source_url": "https://decrypt.co/385001/zcash-activates-quantum-resistant-signatures-on-testnet-as-mainnet-upgrade-nears",
+      "title": "Zcash Activates Quantum-Resistant Signatures on Testnet as Mainnet Upgrade Nears",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 애매: 테스트넷 업그레이드. 호재로 볼 수도"
+    },
+    {
+      "source_url": "https://www.coindesk.com/daybook-us/2026/12/11/bitcoin-trades-at-33-below-its-long-term-trend-other-assets-are-faring-worse",
+      "title": "Bitcoin trades at 33% below its long-term trend, other assets are faring worse",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 애매: 추세 대비 약세지만 다른 자산보다 낫다"
+    },
+    {
+      "source_url": "https://decrypt.co/384997/baltimore-sues-two-bitcoin-atm-firms-as-crypto-kiosk-crackdown-spreads",
+      "title": "Baltimore Sues Two Bitcoin ATM Firms as Crypto Kiosk Crackdown Spreads",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 소송·규제 강화"
+    },
+    {
+      "source_url": "https://www.coindesk.com/markets/2026/12/11/bitcoin-nears-record-losing-streak-as-quantum-computing-ai-selloff-weigh-on-crypto",
+      "title": "Bitcoin nears record losing streak as quantum computing, AI selloff weigh on crypto",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 연속 하락"
+    },
+    {
+      "source_url": "https://www.coindesk.com/markets/2026/12/11/live-news-oil-slides-4-as-bitcoin-trades-around-usd48-000",
+      "title": "Live updates: Bitcoin remains under pressure as interest rate and cryptography fears grow",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 하락 압력"
+    },
+    {
+      "source_url": "https://decrypt.co/384994/ledger-users-urged-to-move-taproot-bitcoin-after-researcher-flags-key-exposure-flaw",
+      "title": "Ledger Confirms Taproot Flaw in Older Bitcoin App, Urges Users to Move Funds Today",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 지갑 앱 보안 결함"
+    },
+    {
+      "source_url": "https://www.coindesk.com/tech/2026/12/11/zcash-s-quantum-resistant-payment-upgrade-goes-live-on-official-testnet",
+      "title": "Zcash’s quantum-resistant payment upgrade goes live on official testnet",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 애매: 19번과 같은 소식"
+    },
+    {
+      "source_url": "https://www.coindesk.com/tech/2026/12/11/no-one-is-immune-new-zealand-central-bank-pulls-website-offline-citing-vulnerabilities",
+      "title": "No one is immune: New Zealand central bank pulls website offline, citing vulnerabilities",
+      "expected": "neutral",
+      "note": "초안(Claude, 제목만 보고): 코인과 무관"
+    },
+    {
+      "source_url": "https://www.coindesk.com/markets/2026/12/11/goldman-pulls-the-plug-on-its-bitcoin-income-etf-before-it-ever-launches",
+      "title": "Goldman pulls the plug on its Bitcoin income ETF before it ever launches",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): BTC ETF 출시 철회"
+    },
+    {
+      "source_url": "https://www.coindesk.com/markets/2026/12/11/bitcoin-drops-nearly-5-to-usd46-700-as-ai-fears-hammer-asian-tech-stocks",
+      "title": "Bitcoin drops nearly 5% to $46,700 as AI fears hammer Asian tech stocks",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): 가격 5% 하락"
+    },
+    {
+      "source_url": "https://www.coindesk.com/markets/2026/12/11/japan-s-sbi-faces-usd100-million-paper-loss-on-xrp-treasury-firm-evernorth",
+      "title": "Japan's SBI faces $100 million paper loss on XRP treasury firm Evernorth",
+      "expected": "bearish",
+      "note": "초안(Claude, 제목만 보고): XRP 관련 대규모 평가손"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{% macro sentiment_badge(s) -%}
+<span class="badge {{ s }}">{{ {"bullish": "호재", "bearish": "악재", "neutral": "중립"}[s] }}</span>
+{%- endmacro %}
+
+{% macro coin_chips(coins) -%}
+{% for c in coins %}<span class="coin-chip"><i class="coin-dot">{{ c[0] }}</i>{{ c }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro change(pct) -%}
+<span class="{{ 'up' if pct > 0 else ('down' if pct < 0 else '') }}">{{ '▲' if pct > 0 else ('▼' if pct < 0 else '') }} {{ '%.1f'|format(pct|abs) }}%</span>
+{%- endmacro %}
