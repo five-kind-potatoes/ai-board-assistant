@@ -17,7 +17,7 @@ def client(tmp_path, monkeypatch):
     db.init_db()
     # 기본 정책 1건 넣어 둠
     db.add_post({"title": "청년월세 지원", "sido": "서울", "category": "주거",
-                 "tags": "중위소득,월세", "support_amount": 2400000})
+                 "tags": "중위소득,월세", "support_amount": 2400000, "eligible_status": "전체"})
     app_module.app.config["TESTING"] = True
     app_module.app.config["ADMIN_KEY"] = "test-key"
     return app_module.app.test_client()
@@ -149,7 +149,7 @@ def test_estimate_requires_age(client):
 
 def test_estimate_loan_box(client):
     """대출은 별도 박스: 합산 안 하고 최대 한도만, 지원금 합계에도 안 들어감"""
-    db.add_post({"title": "버팀목", "sido": "전국", "apply_type": "loan", "support_amount": 200000000})
+    db.add_post({"title": "버팀목", "sido": "전국", "apply_type": "loan", "support_amount": 200000000, "eligible_status": "전체"})
     db.add_post({"title": "작은 대출", "sido": "전국", "apply_type": "loan", "support_amount": 80000000})
     data = client.get("/api/estimate?gender=남성&age=27&sido=서울&status=구직&income=unknown").get_json()
     assert data["loan"]["max_limit"] == 200000000 and len(data["loan"]["posts"]) == 2
@@ -173,7 +173,7 @@ def test_estimate_status_filter(client):
     job = client.get("/api/estimate?gender=남성&age=27&sido=서울&status=구직&income=unknown").get_json()["apply"]["posts"]
     titles = {p["title"]: p["status_check"] for p in job}
     assert titles["구직자 수당"] == "eligible" and "장학금" not in titles
-    assert titles["청년월세 지원"] == "unknown"   # 상태 정보 없는 정책은 빼지 않음
+    assert titles["청년월세 지원"] == "eligible"   # '전체' 대상
 
 
 def test_estimate_requires_status(client):
@@ -420,3 +420,27 @@ def test_agent_marks_posts_as_sources():
     notes.mark_posts(r)
     assert [p["ref"] for p in r["policies"]] == [1, 2] and r["post"]["ref"] == 1
     assert [(s["no"], s["post_id"]) for s in notes.sources] == [(1, 7), (2, 9)]
+
+
+def test_estimate_total_only_confirmed(client):
+    """합계는 직업 상태 확인 + 특수 조건 없음/충족만. 대상 빈칸·특수 조건 필요 정책은 목록에만 (뒤쪽)"""
+    db.add_post({"title": "대상 빈칸", "sido": "전국", "support_amount": 1000000})
+    pid = db.add_post({"title": "신혼 전용", "sido": "전국", "support_amount": 5000000, "eligible_status": "전체"})
+    conn = db.get_conn()
+    conn.execute("UPDATE posts SET special_need='신혼부부' WHERE id=?", (pid,))
+    conn.commit()
+    url = "/api/estimate?gender=남성&age=27&sido=서울&status=구직&income=unknown"
+    apply = client.get(url).get_json()["apply"]
+    assert apply["total"] == 2400000 and apply["posts"][0]["title"] == "청년월세 지원" and len(apply["posts"]) == 3
+    import estimate
+    assert estimate.calc_estimate(27, "서울", None, "구직", "unknown", "남성", None,
+                                  {"special": ["신혼부부"], "foreigner": False})["apply"]["total"] == 7400000
+
+
+def test_match_special_rules():
+    """특수 조건은 하나만 맞아도 됨, 외국인은 내국인 전용 제외"""
+    p = {"special_need": "신혼부부,자녀양육", "nationality": "내국인"}
+    assert db.match_special(p, None) == "need"
+    assert db.match_special(p, {"special": ["자녀양육"]}) == "ok"
+    assert db.match_special(p, {"special": ["자녀양육"], "foreigner": True}) == "excluded"
+    assert db.match_special({}, {"foreigner": True}) == "ok"

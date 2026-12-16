@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from flask import Flask, jsonify, request, render_template
 
 import db
-from estimate import calc_estimate, is_etc   # '나 얼마 받아?' 계산 (mcp_server.py와 같이 씀)
+from estimate import calc_estimate, is_etc, read_extra   # '나 얼마 받아?' 계산 (mcp_server.py와 같이 씀)
 
 load_dotenv()  # .env 파일의 ADMIN_KEY 등을 환경변수로 읽음
 
@@ -130,7 +130,8 @@ def estimate():
     category = request.args.get("category") or None  # 'all'이면 분야 제한 없음
     if category in ("all", "전체"):
         category = None
-    return jsonify(calc_estimate(age, sido, category, status, income, gender, sigungu))
+    extra = read_extra(request.args.get("extra", "")[:200])   # 추가 조건(신혼·자녀·북향민·외국인 등) → LLM 1번
+    return jsonify(calc_estimate(age, sido, category, status, income, gender, sigungu, extra))
 
 
 MAX_QUESTION_LEN = 300  # 임베딩·LLM 비용과 입력 길이 상한 보호 (화면 maxlength는 우회 가능해서 서버에서도 막음)

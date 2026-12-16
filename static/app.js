@@ -353,7 +353,8 @@ document.querySelectorAll(".est-search").forEach((inp) =>
 // 결과 목록 배지: 상태 판정 불가 → 공고 확인 필요 / 소득 판정 불가(모름·상한 미상) → 소득 조건 확인 필요
 function checkBadges(p) {
   let html = "";
-  if (p.status_check === "unknown") html += '<span class="badge check">공고 확인 필요</span>';
+  if (p.status_check === "unknown" && p.special_check !== "need") html += '<span class="badge check">공고 확인 필요 · 합계 제외</span>';
+  if (p.special_check === "need") html += `<span class="badge check">${esc(p.special_need.replaceAll(",", "·"))} 대상 · 합계 제외</span>`;
   if (p.income_check === "unknown") html += '<span class="badge check">소득 조건 확인 필요</span>';
   return html;
 }
@@ -422,10 +423,12 @@ $("#estimate-form").addEventListener("submit", async (e) => {
     gender: $("#e-gender").value, age: $("#e-age").value, sido: $("#e-sido").value, sigungu: $("#e-sigungu").value,
     category: $("#e-category").value, status: $("#e-status").value,
     income: $("#e-income-mode").value === "unknown" ? "unknown" : $("#e-income").value,
+    extra: $("#e-extra").value.trim(),
   });
   try {
     const data = await api(`/api/estimate?${q}`);
     document.querySelectorAll(".est-search").forEach((inp) => { inp.value = ""; });   // 새 결과는 검색 없이 전체부터
+    renderExtra(data.extra);
     renderEstimateBox("auto", data.auto);
     renderEstimateBox("apply", data.apply);
     // 대출: 합산하지 않고 최대 한도만
@@ -444,6 +447,14 @@ $("#estimate-form").addEventListener("submit", async (e) => {
     alert("계산 실패: " + err.message);
   }
 });
+// 추가 조건을 AI가 어떻게 읽었는지 보여 줌 (예: 신혼부부·임신·출산 / 외국인)
+function renderExtra(extra) {
+  const box = $("#est-extra");
+  const parts = extra ? [...extra.special, ...(extra.foreigner ? ["외국인"] : [])] : [];
+  box.textContent = !extra ? "" : extra.error ? "추가 조건을 읽지 못해 반영하지 않았음"
+    : parts.length ? "추가 조건 반영: " + parts.join(", ") : "추가 조건에서 해당하는 항목을 찾지 못함";
+  box.classList.toggle("hidden", !extra);
+}
 // 초기화: 입력을 '선택하세요'/빈값으로 되돌리고 결과·질문창 숨김
 $("#estimate-reset").addEventListener("click", () => {
   $("#estimate-form").reset();  // select는 disabled selected인 '선택하세요'로 돌아감
@@ -625,7 +636,7 @@ $("#ask-form").addEventListener("submit", async (e) => {
 const askCount = $("#ask-count");  // 남은 글자 수 '0 / 300'
 $("#ask-input").addEventListener("input", (e) => { askCount.textContent = `${e.target.value.length} / ${e.target.maxLength}`; });
 
-// ===== 첫 화면: 조건 6개를 한 칸씩 입력 → 다 입력하면 '나 얼마 받아?' 탭으로 넘어가 바로 계산 =====
+// ===== 첫 화면: 조건 6개 + 추가 조건(선택)을 한 칸씩 입력 → 다 입력하면 '나 얼마 받아?' 탭으로 넘어가 바로 계산 =====
 // 선택지는 '나 얼마 받아?' 탭의 같은 항목에서 복사 (목록을 두 군데서 관리하지 않게)
 document.querySelectorAll("#intro select[data-copy]").forEach((s) => { s.innerHTML = $(s.dataset.copy).innerHTML; });
 const introStep = (n) => document.querySelector(`#intro .intro-step[data-step="${n}"]`);
@@ -638,6 +649,7 @@ const STEP_OK = {
   4: () => !!$("#i-category").value,
   5: () => !!$("#i-status").value,
   6: () => $("#i-income-mode").value === "unknown" || ($("#i-income-mode").value === "input" && $("#i-income").value !== ""),
+  7: () => true,   // 추가 조건은 선택
 };
 // 현재 칸이 채워졌으면 다음 칸을 아래에 하나 띄움. 마지막 칸이면 결과 화면으로
 function introNext(n) {
@@ -646,7 +658,7 @@ function introNext(n) {
   introStep(n).querySelectorAll("input:not(.hidden), select").forEach((el) =>
     el.classList.toggle("invalid", !ok && !el.value && !el.disabled));
   if (!ok) return;
-  if (n === 6) return finishIntro();
+  if (n === 7) return finishIntro();
   const next = introStep(n + 1);
   if (next.classList.contains("hidden")) {
     next.classList.remove("hidden");
@@ -668,6 +680,8 @@ $("#i-income-mode").addEventListener("change", () => {
 });
 $("#i-income").addEventListener("keydown", (e) => { if (e.key === "Enter") introNext(6); });
 $("#i-income-ok").addEventListener("click", () => introNext(6));
+$("#i-extra").addEventListener("keydown", (e) => { if (e.key === "Enter") introNext(7); });
+$("#i-extra-ok").addEventListener("click", () => introNext(7));
 
 // 첫 화면을 닫고 탭 화면으로 (tab: "ask" | "board")
 function showMain(tab) {
@@ -677,7 +691,7 @@ function showMain(tab) {
 }
 // 첫 화면 입력값을 '나 얼마 받아?' 탭 조건의 기본값으로 넣고 바로 계산 (바꾸려면 탭에서 초기화 후 다시 입력)
 function finishIntro() {
-  ["gender", "age", "sido", "category", "status", "income-mode", "income"].forEach((k) => { $("#e-" + k).value = $("#i-" + k).value; });
+  ["gender", "age", "sido", "category", "status", "income-mode", "income", "extra"].forEach((k) => { $("#e-" + k).value = $("#i-" + k).value; });
   fillSigungu("e");
   $("#e-sigungu").value = $("#i-sigungu").value;
   $("#e-income-wrap").classList.toggle("hidden", $("#e-income-mode").value !== "input");

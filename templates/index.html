@@ -92,7 +92,7 @@
         <div class="intro-step" data-step="1">
           <label for="i-gender">성별</label>
           <div class="step-row"><select id="i-gender" data-copy="#e-gender"></select></div>
-          <span class="step-no">(1/6)</span>
+          <span class="step-no">(1/7)</span>
         </div>
         <div class="intro-step hidden" data-step="2">
           <label for="i-age">나이(만)</label>
@@ -100,7 +100,7 @@
             <input id="i-age" type="number" min="0" max="120" placeholder="만 나이, 예: 27">
             <button type="button" class="btn step-next">다음</button>
           </div>
-          <span class="step-no">(2/6)</span>
+          <span class="step-no">(2/7)</span>
         </div>
         <div class="intro-step hidden" data-step="3">
           <label for="i-sido">지역</label>
@@ -108,26 +108,34 @@
             <select id="i-sido" data-copy="#e-sido"></select>
             <select id="i-sigungu" aria-label="시군구" disabled><option value="전체" selected>전체</option></select>
           </div>
-          <span class="step-no">(3/6)</span>
+          <span class="step-no">(3/7)</span>
         </div>
         <div class="intro-step hidden" data-step="4">
           <label for="i-category">분야</label>
           <div class="step-row"><select id="i-category" data-copy="#e-category"></select></div>
-          <span class="step-no">(4/6)</span>
+          <span class="step-no">(4/7)</span>
         </div>
         <div class="intro-step hidden" data-step="5">
           <label for="i-status">현재 상태</label>
           <div class="step-row"><select id="i-status" data-copy="#e-status"></select></div>
-          <span class="step-no">(5/6)</span>
+          <span class="step-no">(5/7)</span>
         </div>
         <div class="intro-step hidden" data-step="6">
           <label for="i-income-mode">중위소득</label>
           <div class="step-row">
             <select id="i-income-mode" data-copy="#e-income-mode"></select>
             <input id="i-income" class="hidden" type="number" min="0" max="500" placeholder="기준 중위소득 %, 예: 80">
-            <button type="button" id="i-income-ok" class="btn step-next hidden">결과 보기</button>
+            <button type="button" id="i-income-ok" class="btn step-next hidden">다음</button>
           </div>
-          <span class="step-no">(6/6)</span>
+          <span class="step-no">(6/7)</span>
+        </div>
+        <div class="intro-step hidden" data-step="7">
+          <label for="i-extra">혹시 더 말씀해 주실 조건이 있으신가요? <small class="muted">(선택)</small></label>
+          <div class="step-row">
+            <input id="i-extra" type="text" maxlength="200" placeholder="예: 신혼부부, 아이 1명, 한부모, 북한이탈주민, 외국인">
+            <button type="button" id="i-extra-ok" class="btn step-next">결과 보기</button>
+          </div>
+          <span class="step-no">(7/7)</span>
         </div>
       </div>
     </section>
@@ -194,6 +202,9 @@
         <label id="e-income-wrap" class="hidden">기준 중위소득 (%)
           <input id="e-income" type="number" min="0" max="500" placeholder="예: 80">
         </label>
+        <label>추가 조건 (선택)
+          <input id="e-extra" type="text" maxlength="200" placeholder="예: 신혼부부, 아이 1명, 북한이탈주민, 외국인">
+        </label>
         <button class="btn" type="submit">계산</button>
         <button class="btn btn-ghost" type="button" id="estimate-reset">초기화</button>
       </form>
@@ -209,6 +220,7 @@
       <div id="ask-answer" class="answer-box muted">답변 출력</div>
       </div>
       <div id="estimate-result" class="estimate-grid hidden">
+        <p class="muted est-extra hidden" id="est-extra"></p>
         <p class="muted est-source">아래 자료는 각 시도별 청년정책 시행계획과 온통청년 플랫폼을 참고했습니다</p>
         <div class="est-box auto">
           <div class="est-label">자동 지급 <small>신청 안 해도 받음</small></div>
