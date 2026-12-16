@@ -47,7 +47,7 @@ def build_server(client):
 
     @server.tool(name="get_study_status",
                  description="학습 가이드 형태의 공부 상태: 전체 평균, Page Flags별 평균 점수·상태 수(낮은 순), Notebook별 점수·상태"
-                             "(학습 우선순위 순), 다음 학습 제안. notebook_id(24자리)를 주면 그 Notebook의 구간 이해도와 "
+                             "(학습 우선순위 순)과 홈 그래프 직접 연결 Notebook 수(graph_links: 본문 유사도 임시 기준, 미색인·그래프 꺼짐은 null), 다음 학습 제안. notebook_id(24자리)를 주면 그 Notebook의 구간 이해도와 "
                              "Sticky Memo 앞부분 발췌와 서버 AI의 Notebook·Sticky Memo 내용 요약(summary, 실패 시 available=false)을 더한다. 점수는 최근 퀴즈 판단 기반이며 "
                              "숙달 증명이 아니다. 읽기 전용.")
     def get_study_status_tool(notebook_id: str | None = None) -> str:

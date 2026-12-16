@@ -184,6 +184,57 @@ def test_read_tools_report_unreachable_server_and_timeout():
         slow.close()
 
 
+A, B, C, D = "a" * 24, "b" * 24, "c" * 24, "d" * 24
+STATUS_ROWS = (200, {"notes": [{"id": i, "title": t, "tags": [], "score": s, "status": "review", "updated_after_check": False}
+                               for i, t, s in ((A, "TCP", 20), (B, "UDP", 30), (C, "Mutex", 40), (D, "새 노트", 50))]}, 0)
+
+
+def test_get_study_status_adds_direct_graph_link_counts_and_separates_not_indexed_from_zero():
+    graph = {"links": [{"source": A, "target": B, "score": 0.9}, {"source": B, "target": "e" * 24, "score": 0.8}],
+             "min_score": 0.77, "vector_post_ids": [A, B, C]}
+    stub = Stub({("GET", "/api/study/status"): STATUS_ROWS, ("GET", "/api/graph/links"): (200, graph, 0)})
+    try:
+        result = get_study_status(BoardClient(stub.base))
+    finally:
+        stub.close()
+    assert result["ok"] is True
+    rows = {n["id"]: (n["graph_links"], n["graph_status"]) for n in result["notebooks"]}
+    # 목록에 없는 글(e)과의 연결은 세지 않는다. 벡터 있는 C는 0개, 벡터 없는 D는 0이 아니라 미색인(None).
+    assert rows == {A: (1, "ok"), B: (1, "ok"), C: (0, "ok"), D: (None, "not_indexed")}
+    assert result["graph"]["available"] is True and result["graph"]["min_score"] == 0.77
+    assert "본문" in result["graph"]["basis"] and "유사도" in result["graph"]["basis"]
+    assert [n["score"] for n in result["notebooks"]] == [20, 30, 40, 50]  # 점수·순서는 그대로
+
+
+@pytest.mark.parametrize("graph_reply", [(503, {"error": {"message": "AI 추천 연결이 꺼져 있습니다."}}, 0),
+                                         (200, {"links": [], "min_score": 0.77}, 0),  # 형식이 다름
+                                         (200, {"links": "x", "min_score": 0.77, "vector_post_ids": []}, 0)])
+def test_get_study_status_keeps_status_when_graph_is_unavailable_or_malformed(graph_reply):
+    stub = Stub({("GET", "/api/study/status"): STATUS_ROWS, ("GET", "/api/graph/links"): graph_reply})
+    try:
+        result = get_study_status(BoardClient(stub.base))
+    finally:
+        stub.close()
+    assert result["ok"] is True and result["graph"]["available"] is False
+    assert {(n["graph_links"], n["graph_status"]) for n in result["notebooks"]} == {(None, "unavailable")}
+
+
+def test_get_study_status_graph_connection_failure_does_not_fail_the_tool():
+    from board.mcp_tools import BoardTimeout
+
+    class Client:
+        base = "fake"
+
+        def request(self, method, path, body=None):
+            if path == "/api/graph/links":
+                raise BoardTimeout()
+            return STATUS_ROWS[:2]
+
+    result = get_study_status(Client())
+    assert result["ok"] is True and result["graph"]["available"] is False
+    assert result["notebooks"][0]["graph_status"] == "unavailable"
+
+
 def test_get_study_status_malformed_server_response_is_error_not_crash():
     stub = Stub({("GET", "/api/study/status"): (200, {"unexpected": 1}, 0)})
     try:

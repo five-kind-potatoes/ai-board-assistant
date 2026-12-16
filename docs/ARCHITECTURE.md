@@ -56,7 +56,7 @@ flowchart LR
 
 ## 3. 현재 소스 구조와 책임
 
-아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 3개(`save_markdown_note`·`search_notes`·`get_study_status`, 2026-12-16)이고 독립 Agent 미리보기(`agent_api.py`)가 추가됐다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
+아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 3개(`save_markdown_note`·`search_notes`·`get_study_status`, 2026-12-16)이고 독립 Agent 탭(`agent_api.py`, LLM 도구 선택 루프 프로토타입)이 있다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
 
 | 서버 스크립트 | 역할 |
 |---|---|
@@ -66,12 +66,12 @@ flowchart LR
 | `uploads_api.py`, `image_store.py` | 이미지 업로드·제공 HTTP 경로 / 이미지 형식·크기 검사 및 파일 저장 |
 | `rendering.py`, `sections.py` | 안전한 Markdown·코드·수식 HTML 변환과 헤딩 위치 / 퀴즈·RAG가 공유하는 노트 구간 분할, AI 구간 제목·note 분류(`section_meta`) 해석 |
 | `mcp_tools.py`, `mcp_server.py` | MCP 도구 본체: Markdown 한 건을 실행 중인 게시판 서버의 웹 경로로 저장(`POST /api/editor/suggest` → `POST /api/posts` → `GET /api/rag/posts/{id}`·`/api/graph/posts/{id}/links`로 색인·간선 확인). 로컬 http 원점만 허용, 입력 검증·오류 코드·`board.mcp` 호출 로그, 저장 응답을 못 받으면 재시도하지 않음(`save_unconfirmed`) / 읽기 도구 `search_notes`·`get_study_status`(고른 Notebook만 `POST /api/study/concepts/{id}/summary`로 서버 AI 내용 요약 1회, 실패 시 `available: false`) / stdio MCP 서버(`python -m board.mcp_server`, 도구 3개). MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않아 6절의 동시 접근 금지를 지키면서 웹 작성과 같은 `create_post`·RagSync 즉시 색인을 밟는다 |
-| `rag_api.py`, `rag_answer.py` | RAG 질문·목록 의미 검색(`POST /api/rag/search`: 조각 상위 30개를 Notebook별 최고 점수로 묶고 `RAG_MIN_SCORE` 미만 제외, LLM 없음)·일반 설명·노트 초안 HTTP 경로, 글별 색인 상태 `GET /api/rag/posts/{id}`(읽기 전용: 조각 지문이 현재 내용과 같으면 indexed, 옛 지문 stale, 없음 not_indexed) / Gemini 설명·출처 있는 답변·근거 부족 처리 |
+| `rag_api.py`, `rag_answer.py` | RAG 질문·Agent용 짧은 근거 안내(`POST /api/rag/brief`: `/ask`와 같은 검색·기준 점수·출처, 1~2문장 평문, 근거 부족이면 출처 없음)·목록 의미 검색(`POST /api/rag/search`: 조각 상위 30개를 Notebook별 최고 점수로 묶고 `RAG_MIN_SCORE` 미만 제외, LLM 없음)·일반 설명·노트 초안 HTTP 경로, 글별 색인 상태 `GET /api/rag/posts/{id}`(읽기 전용: 조각 지문이 현재 내용과 같으면 indexed, 옛 지문 stale, 없음 not_indexed) / Gemini 설명·출처 있는 답변·근거 부족 처리 |
 | `note_draft.py` | AI 설명을 Markdown note 초안으로 만들고 원문 내 중복 위치 확인(저장은 별도) |
 | `rag_documents.py`, `rag_index.py` | 게시글·댓글의 검색 문서·조각·지문 / Gemini embedding, Chroma 검색·색인·저장 후 갱신 |
 | `graph_api.py`, `graph_links.py` | 연결선 API(전체, 글 하나) / 저장된 게시글 벡터의 내용 유사도로 추천 연결 계산 |
 | `editor_ai_api.py`, `editor_ai.py` | 작성 화면 AI 제안 API / 제목·태그·오류 가능성 제안 생성(원문 자동 변경 없음). 태그는 모델이 본문 근거 구절을 함께 내야 하며, 근거가 본문에 없으면 그 태그만 뺀다(0개 허용). 남은 태그의 근거는 응답 `tag_evidence`로 화면에 보인다. 근거 구절의 실재만 확인하므로 태그와의 의미 관련성은 보장하지 않는다. 같은 호출에서 헤딩 없는 `본문` 구간 제목(`sections`)과 note의 구간 분류(`comment_sections`, 맞는 구간이 없으면 `[Note] ` 접두사 새 제목)를 선택 출력으로 받으며, 형식이 틀리면 그 항목만 버린다 |
-| `agent_api.py` | 독립 Agent 미리보기: Flask 내부 HTTP 경로로 RAG 검색·답변을, MCP 읽기 도구 함수를 같은 앱의 HTTP 계약으로 실행(별도 DB·Chroma 핸들 없음). 최대 3단계·중복 호출 방지·오류·출처·도구 목록을 응답하고 질문 본문 없이 실행 메타 로그를 파일로 남김. 기존 편집 화면과의 통합은 미완 |
+| `agent_api.py` | 독립 Agent(`#/agent`) 생각→행동→판단 루프: LLM(Gemini, 테스트는 `RAG_CHAT` 가짜)이 JSON으로 읽기 도구 MCP `get_study_status`·개념 상세 `study_concept`·`POST /api/rag/brief`(`rag_brief`) 중 하나 또는 최종 답을 고르고, 서버가 실행한 관찰 결과를 다음 단계에 넘김. 같은 앱의 HTTP 계약만 쓰고 별도 DB·Chroma 핸들을 열지 않음. 도구 3회·LLM 4회 한도, 중복·형식 오류·알 수 없는 도구·잘못된 인자 거절, 실패 반영, 링크는 이번 실행의 관찰 ID만, 질문·답 없는 실행 로그 파일(run_id), LLM 호출 시도별 Mongo `agent_llm_calls` 기록(본문 없음)과 일시 오류 재시도 |
 | `study_api.py`, `study.py`, `study_store.py` | 학습 HTTP 경로·서명 확인 / 상태·점수·퀴즈·가이드 질문 계산 / 질문·확인 기록 MongoDB 저장(기록 범위는 단일 `RECORD_GOAL='interview'`) |
 
 | 화면 스크립트 | 역할 |
@@ -280,6 +280,6 @@ MongoDB `posts` 문서 안에 `comments` 배열을 둔다. 화면에서는 이�
 
 ## 8. 남은 결정과 검증
 
-- **과제 기능:** seed 게시글 30개 이상과 그 데이터로 검색 기준을 재평가해야 한다. MCP 도구 3개(저장·검색·학습 상태)는 구현했고 실제 MCP 프로토콜 메모리 세션 테스트로 확인했다. 외부 MCP 호스트 연결은 확인하지 않았다. 과제 AI 도우미 화면(질문 입력·답변·참고 글)은 `#/ask` 제거로 현재 화면이 없고, Agent 요청 유형 4개 및 통합 시연은 아직 구현되지 않았다([PLAN](PLAN.md#agent와-ai-도우미-통합--계획-미구현), [TODO](TODO.md)).
+- **과제 기능:** seed 게시글 30개 이상과 그 데이터로 검색 기준을 재평가해야 한다. MCP 도구 3개(저장·검색·학습 상태)는 구현했고 실제 MCP 프로토콜 메모리 세션 테스트로 확인했다. 외부 MCP 호스트 연결은 확인하지 않았다. 과제 AI 도우미 화면(질문 입력·답변·참고 글)은 `#/ask` 제거로 현재 화면이 없고, Agent는 사용자 결정으로 고정 유형 없이 학습 순서·공부 방법·노트 근거 질문 성격만 다루어 과제의 4유형·작성 화면 통합 시연 요건은 미충족이다([PLAN](PLAN.md#agent와-ai-도우미-통합--계획-미구현), [TODO](TODO.md)).
 - **제품 선택:** AI 추천 연결의 저장·갱신 방식, Nginx 필요성, RAG 태그 추천 활용, 개념 추천의 노트 상세 이전 여부는 아직 열려 있다.
 - **검증 경계:** 자동 테스트나 격리 가짜 LLM 화면 확인을 실제 Gemini 품질 또는 사용자 시각 승인으로 표시하지 않는다.

@@ -207,6 +207,7 @@ def get_study_status(client, notebook_id=None):
     if first:
         guide.append(f"다음 학습: {first['title']} ({first['status_label']}, {round(first['score'])}점) — {ADVICE[first['status']]}")
     result["guide"] = guide
+    result["graph"] = _graph_links(client, notebooks)
     if notebook_id:
         result["notebook"], failed = _notebook_detail(client, notebook_id, started)
         if failed:
@@ -214,6 +215,35 @@ def get_study_status(client, notebook_id=None):
     log.info("tool=%s status=ok notebooks=%d flags=%d detail=%s ms=%d", STATUS_TOOL, len(notebooks), len(flags),
              "yes" if notebook_id else "no", (time.monotonic() - started) * 1000)
     return result
+
+
+GRAPH_BASIS = "홈 그래프 AI 추천 연결선: 저장된 본문 내용 유사도(임시 기준)로 계산. 중요도·선후 관계가 아니다."
+
+
+def _graph_links(client, notebooks):
+    """Notebook마다 홈 그래프에서 직접 연결된 다른 Notebook 수를 더한다(graph_links·graph_status).
+    보조 정보라 실패해도 상태 결과는 그대로 둔다: 그래프를 못 읽으면 unavailable, 벡터 없는 Notebook은 not_indexed(0개가 아님)."""
+    try:
+        status, data = client.request("GET", "/api/graph/links")
+        if status != 200:
+            raise ValueError(status)
+        pairs = [(link["source"], link["target"]) for link in data["links"]]
+        ids, min_score = set(data["vector_post_ids"]), data["min_score"]
+    except (BoardUnavailable, BoardTimeout, BoardNoResponse, KeyError, TypeError, ValueError):
+        for n in notebooks:
+            n.update(graph_links=None, graph_status="unavailable")
+        return {"available": False, "basis": GRAPH_BASIS}
+    known = {n["id"] for n in notebooks}
+    counts = {}
+    for a, b in pairs:
+        if a in known and b in known:
+            counts[a], counts[b] = counts.get(a, 0) + 1, counts.get(b, 0) + 1
+    for n in notebooks:
+        if n["id"] in ids:
+            n.update(graph_links=counts.get(n["id"], 0), graph_status="ok")
+        else:
+            n.update(graph_links=None, graph_status="not_indexed")
+    return {"available": True, "min_score": min_score, "basis": GRAPH_BASIS}
 
 
 def _notebook_detail(client, notebook_id, started):

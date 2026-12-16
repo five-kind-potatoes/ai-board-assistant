@@ -67,6 +67,7 @@ def create_app(config=None):
         app.extensions["general_explainer"] = GeneralExplainer(chat)
         app.extensions["note_drafter"] = NoteDrafter(chat)
         app.extensions["study_guide"] = StudyGuide(chat)
+        app.extensions["agent_chat"] = chat  # Agent 생각→행동→판단 루프의 LLM
 
     @app.cli.command("rag-reindex")
     def rag_reindex():

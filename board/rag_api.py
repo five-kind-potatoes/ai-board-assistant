@@ -30,6 +30,24 @@ def ask():
         abort(503, description=UNAVAILABLE)
 
 
+@bp.post("/brief")
+def brief():
+    """Agent 근거 질문용 짧은 안내: /ask와 같은 검색·기준 점수·출처 정책으로 노트 조각만 근거 삼은 1~2문장.
+    근거가 없거나 모델이 근거 부족이라 하면 200 grounded=false·출처 없음, 모델 실패·빈 답은 503."""
+    try:
+        question = validate_question(request.get_json(silent=True))
+    except ValidationError as e:
+        abort(400, description=str(e))
+    answerer = current_app.extensions.get("rag_answerer")
+    if answerer is None:
+        abort(503, description=NOT_CONFIGURED)
+    try:
+        return jsonify(answerer.brief(question))
+    except RagUnavailable:
+        current_app.logger.exception("짧은 근거 안내 실패")  # 질문·노트 내용은 남기지 않는다
+        abort(503, description=UNAVAILABLE)
+
+
 @bp.post("/search")
 def search():
     """목록 화면 의미 검색: 기존 Chroma 조각 벡터로 질의와 가까운 Notebook을 점수 순으로(Notebook마다 최고 조각 점수).

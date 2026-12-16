@@ -126,7 +126,8 @@ def test_links_api_returns_links_for_current_posts_from_stored_vectors(tmp_path)
     res = app.test_client().get("/api/graph/links")
     assert res.status_code == 200
     data = res.get_json()
-    assert set(data) == {"links", "min_score"} and data["min_score"] == MIN_SCORE
+    assert set(data) == {"links", "min_score", "vector_post_ids"} and data["min_score"] == MIN_SCORE
+    assert data["vector_post_ids"] == ["a", "b", "c"]  # 현재 글 중 본문 벡터가 있는 글: 연결 0개와 미색인을 구분하는 데 쓴다
     assert len(data["links"]) == 1  # a–b 0.94, c는 가장 비슷한 b와도 0.80 미만
     link = data["links"][0]
     assert set(link) == {"source", "target", "score"}

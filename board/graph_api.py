@@ -16,7 +16,9 @@ def links():
         abort(503, description=NOT_CONFIGURED)
     post_ids = [p["id"] for p in current_app.extensions["post_store"].list_summaries()]
     vectors = post_vectors(rag.index.body_vectors())
-    return jsonify(links=recommend_links(post_ids, vectors), min_score=MIN_SCORE)
+    # vector_post_ids: 현재 글 중 본문 벡터가 있는 글. 연결 0개와 미색인(계산 대상 아님)을 구분하게 한다.
+    return jsonify(links=recommend_links(post_ids, vectors), min_score=MIN_SCORE,
+                   vector_post_ids=[pid for pid in post_ids if pid in vectors])
 
 
 @bp.get("/posts/<post_id>/links")

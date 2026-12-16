@@ -792,6 +792,31 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: .8e
 main[data-view="agent"] { max-width: 50rem; }
 .agent-page { display: grid; gap: var(--spacing-16); }
 .agent-form, .agent-result { display: grid; gap: var(--spacing-12); }
-.agent-form select { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: var(--spacing-12); border-radius: var(--radius-md); }
-.agent-result { border-top: 1px solid var(--border); padding-top: var(--spacing-16); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-result { border-top: 1px solid var(--border); padding-top: var(--spacing-16); overflow-wrap: anywhere; }
 .agent-result a { color: var(--accent); }
+.agent-result p, .agent-result h3, .agent-errors { margin: 0; }
+/* 답은 짧은 불렛 목록(줄마다 li), 불렛이 아닌 줄만 문단. */
+.agent-answer { display: grid; gap: var(--spacing-6); font: 400 var(--text-body)/1.7 var(--font-prose); }
+.agent-answer ul { display: grid; gap: var(--spacing-6); margin: 0; padding-left: 20px; }
+/* 범용 학습 팁: 추천 답과 구분되는 작은 보조 블록. */
+.agent-tips { display: grid; gap: var(--spacing-4); padding: var(--spacing-6) var(--spacing-12); border-left: 2px solid var(--border); color: var(--subtle); font: 400 var(--text-body-sm)/1.6 var(--font-ui); }
+.agent-tips p:first-child { color: var(--muted); font-weight: 500; }
+/* 답변 근거 Notebook: 추천 행동과 섞이지 않게 작은 보조 정보로 분리. */
+.agent-sources { display: grid; gap: var(--spacing-4); color: var(--subtle); font: 400 var(--text-body-sm)/1.6 var(--font-ui); }
+.agent-sources ul { display: flex; flex-wrap: wrap; gap: var(--spacing-4) var(--spacing-12); margin: 0; padding: 0; list-style: none; }
+.agent-sources a { color: var(--muted); }
+/* 개발자용 단계 기록: 기본 접힘, 작은 글씨. summary는 네이티브 details라 키보드로 펼친다. */
+.agent-trace { padding: var(--spacing-6) var(--spacing-12); border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.agent-trace > summary { padding: var(--spacing-6) 0; color: var(--subtle); font: 400 var(--text-body-sm)/2 var(--font-ui); cursor: pointer; } /* 기본 펼침 표시(▶)를 유지한다 */
+.agent-trace > summary:hover, .agent-trace > summary:focus-visible, .agent-trace[open] > summary { color: var(--text); }
+.agent-steps { display: grid; gap: var(--spacing-12); padding-left: 20px; margin: var(--spacing-6) 0 var(--spacing-6); }
+.agent-step p { margin: 0; color: var(--subtle); font-size: var(--text-body-sm); }
+.agent-step p:nth-child(2) { color: var(--text); }
+.agent-step.is-error p, .agent-step.is-rejected p { color: var(--color-warning); }
+/* 가장 관련된 Notebook·개념 학습으로 가는 행동 링크: 주 행동만 pill + 청색 경계, 나머지는 텍스트 링크. 누름 높이 44px. */
+.agent-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-12); }
+.agent-action { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--spacing-4); font: 500 13px/1.4 var(--font-ui); }
+.agent-action.is-primary { padding: 0 var(--spacing-18); border: 1px solid var(--accent); border-radius: var(--radius-full); background: var(--surface-guide-action); color: var(--text); text-decoration: none; }
+.agent-action.is-primary:hover { background: var(--surface-row-hover); }
+.agent-ungrounded { justify-self: start; padding: 2px var(--spacing-12); border: 1px solid var(--color-warning); border-radius: var(--radius-full); color: var(--color-warning); font: 500 12px/1.6 var(--font-ui); }
+.agent-errors { padding-left: 20px; color: var(--color-warning); }
