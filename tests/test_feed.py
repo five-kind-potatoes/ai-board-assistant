@@ -106,3 +106,30 @@ def test_home_mood_shows_neutral_share(client):
     html = client.get("/").get_data(as_text=True)
     m = re.search(r"호재 (\d+)%</span>\s*<span class=\"mood-neutral\">중립 (\d+)%</span>\s*<span class=\"down\">악재 (\d+)%", html)
     assert m and sum(map(int, m.groups())) == 100
+
+
+def test_newer_than_returns_only_posts_above_top_with_filters():
+    from app.feed import newer_than, top_key
+    posts = _posts(5)
+    first, _ = feed_page(posts)
+    top = top_key(first)
+    posts += [_post(6, "2026-12-16T23:00:00", "bullish"), _post(7, "2026-12-16T23:30:00", coins=("ETH",))]
+    assert [p["id"] for p in newer_than(posts, top)] == [7, 6]
+    assert [p["id"] for p in newer_than(posts, top, tab="bullish")] == [6]
+    assert [p["id"] for p in newer_than(posts, top, coin="ETH")] == [7]
+    assert newer_than(posts, top_key([posts[-1]])) == []
+
+
+def test_new_count_and_new_fragment(client):
+    html = client.get("/").get_data(as_text=True)
+    top = re.search(r'data-top="([^"]+)"', html).group(1)
+    assert 'id="new-pill"' in html
+    assert client.get("/feed/new_count", query_string={"after": top}).get_json() == {"count": 0}
+    client.post("/api/posts", json={"title": "새 글", "body": "본문", "author": "student09"})
+    assert client.get("/feed/new_count", query_string={"after": top}).get_json() == {"count": 1}
+    res = client.get("/feed/new", query_string={"after": top})
+    assert "새 글" in res.get_data(as_text=True) and res.headers["X-Top-Key"] > top
+
+
+def test_popular_sort_has_no_new_pill(client):
+    assert 'id="new-pill"' not in client.get("/?sort=popular").get_data(as_text=True)

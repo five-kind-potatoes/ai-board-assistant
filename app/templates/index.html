@@ -62,7 +62,9 @@
   </div>
 
   <section class="news-list" aria-label="뉴스 피드"
-           data-tab="{{ tab }}" data-sort="{{ sort }}" data-coin="{{ coin }}">
+           data-tab="{{ tab }}" data-sort="{{ sort }}" data-coin="{{ coin }}" data-top="{{ top }}">
+    {# 새 소식 알림 (최신순일 때만). feed.js가 60초마다 /feed/new_count 를 확인해 숫자를 채웁니다. #}
+    {% if sort == "latest" %}<button type="button" class="new-pill" id="new-pill" hidden>새 소식 <b>0</b>개 보기</button>{% endif %}
     <div id="news-items">
       {% include "_feed_items.html" %}
     </div>

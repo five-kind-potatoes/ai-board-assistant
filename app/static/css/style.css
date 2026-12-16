@@ -115,7 +115,7 @@ h2 { font-size: 1rem; margin: 0 0 10px; }
 .pill:hover { text-decoration: none; color: var(--text); }
 .pill.active { background: var(--accent); color: #fff; }
 .coin-form select { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 0.82rem; cursor: pointer; }
-.news-list { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-container); padding: 4px 28px 20px; }
+.news-list { scroll-margin-top: 64px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-container); padding: 4px 28px 20px; }
 .news-item { padding: 20px 0; }
 .news-item + .news-item { border-top: 1px solid var(--soft); }
 .news-when { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 0.78rem; color: var(--muted); }
@@ -129,6 +129,12 @@ h2 { font-size: 1rem; margin: 0 0 10px; }
 .more-btn { display: block; width: 100%; margin-top: 12px; padding: 12px; border: 1px solid var(--accent-soft); background: var(--card); color: var(--accent); border-radius: var(--radius-element); font: inherit; font-weight: 700; cursor: pointer; }
 .more-btn:hover { background: var(--accent-soft); }
 .more-btn:disabled { cursor: wait; opacity: 0.7; }
+/* 새 소식 알림: 목록 위쪽에 붙어 스크롤해도 보이는 작은 알약 버튼 */
+.new-pill { position: sticky; top: 64px; z-index: 5; display: block; margin: 12px auto -4px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: inherit; font-size: 0.85rem; font-weight: 600; box-shadow: var(--shadow-med); cursor: pointer; }
+.new-pill[hidden] { display: none; }
+.new-pill:disabled { opacity: 0.7; cursor: wait; }
+.news-item.is-new { animation: fresh 2.5s ease-out; }
+@keyframes fresh { from { background: var(--accent-soft); } to { background: transparent; } }
 @media (max-width: 640px) {
   .hl-cards { grid-template-columns: 1fr; }
   .news-list { padding: 4px 16px 16px; }

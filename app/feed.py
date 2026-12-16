@@ -39,6 +39,21 @@ def _latest_key(post: dict) -> str:
     return f"{post['created_at']}_{post['id']:09d}"
 
 
+def top_key(items: list[dict]) -> str:
+    """화면 맨 위 글의 키. "새 소식" 확인 때 이 키보다 새로운 글만 셉니다."""
+    return _latest_key(items[0]) if items else ""
+
+
+def newer_than(posts: list[dict], after: str, tab: str = "", coin: str = "", limit: int = 50) -> list[dict]:
+    """after 키보다 새로운 글 (최신순, 같은 탭·코인 조건). 화면에 이미 있는 글은 나오지 않습니다.
+
+    "새 소식 N개" 알림용입니다. after가 비어 있으면(목록이 비어 있던 경우) 조건에 맞는 글 전부가 새 글입니다.
+    """
+    items = [p for p in posts if _match(p, tab, coin) and _latest_key(p) > (after or "")]
+    items.sort(key=_latest_key, reverse=True)
+    return items[:limit]
+
+
 def normalize(tab: str | None, coin: str | None, sort: str | None) -> tuple[str, str, str]:
     """URL에서 온 값을 허용된 값으로만 바꿉니다 (모르는 값은 기본값)."""
     tab = tab if tab in TABS else ""

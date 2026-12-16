@@ -1,8 +1,8 @@
 """HTML 화면 라우트 (과제 5. 필수 화면)."""
-from flask import Blueprint, abort, render_template, request
+from flask import Blueprint, abort, jsonify, render_template, request
 
 from app.dummy_data import korean_date, mentioned_coins, sentiment_summary
-from app.feed import SORTS, TABS, feed_page, normalize
+from app.feed import SORTS, TABS, feed_page, newer_than, normalize, top_key
 from app.market import MARKET_COINS
 from db import repository as repo
 
@@ -39,6 +39,7 @@ def index():
         "index.html",
         items=items,
         next_cursor=next_cursor,
+        top=top_key(items),
         tab=tab, coin=coin, sort=sort, tabs=TABS, sorts=SORTS,
         featured=featured,
         coins=mentioned_coins(posts),
@@ -54,6 +55,22 @@ def feed_more():
                                    cursor=request.args.get("cursor"))
     html = render_template("_feed_items.html", items=items)
     return html, 200, {"X-Next-Cursor": next_cursor or ""}
+
+
+@bp.get("/feed/new_count")
+def feed_new_count():
+    """새 소식 알림: 화면 맨 위 글(after)보다 새로 들어온 글 수. 홈 화면이 60초마다 부릅니다."""
+    tab, coin, _ = normalize(request.args.get("tab"), request.args.get("coin"), None)
+    return jsonify(count=len(newer_than(_all_posts(), request.args.get("after", ""), tab=tab, coin=coin)))
+
+
+@bp.get("/feed/new")
+def feed_new():
+    """새 소식 N개 보기: 새 글들을 HTML 조각으로. 새 맨 위 글 키는 응답 헤더 X-Top-Key."""
+    tab, coin, _ = normalize(request.args.get("tab"), request.args.get("coin"), None)
+    items = newer_than(_all_posts(), request.args.get("after", ""), tab=tab, coin=coin)
+    html = render_template("_feed_items.html", items=items)
+    return html, 200, {"X-Top-Key": top_key(items) or request.args.get("after", "")}
 
 
 @bp.get("/market")
