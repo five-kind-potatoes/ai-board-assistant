@@ -1,4 +1,4 @@
-// 게시글 상세: 호재/악재 반응, 댓글 작성, 공유, AI 분석 스텁
+// 게시글 상세: 호재/악재 반응, 댓글 작성, 공유, "요약 보기"(AI 도우미 팝업으로 질문)
 (() => {
 const detail = document.querySelector(".detail");
 const postId = detail.dataset.postId;

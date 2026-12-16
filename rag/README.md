@@ -1,6 +1,6 @@
 # rag/ : 검색 증강 생성
 
-게시글을 검색해서 LLM 답변의 근거로 씁니다. **과제 7. RAG 구현**에 해당합니다. LangChain 없이 직접 구현합니다. 단계별 설명은 [docs/rag/](../docs/rag/README.md).
+> **한눈에**: 게시글을 검색해 LLM 답변의 근거로 씀. **과제 7. RAG 구현**. LangChain 없이 직접 구현, 근거가 부족하면 LLM을 부르지 않음. 단계별 설계: [docs/rag/](../docs/rag/README.md)
 
 ```text
 게시글(제목, 본문, 태그, 댓글) → 문서 변환 → chunk 분할 → embedding → Chroma 저장

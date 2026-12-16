@@ -96,7 +96,7 @@ def test_home_tab_filter_hides_more_button_when_few(client):
 
 
 def test_sentiment_percentages_always_sum_to_100():
-    from app.dummy_data import _percentages
+    from app.view_helpers import _percentages
     assert _percentages({"bullish": 1, "bearish": 1, "neutral": 1}) == {"bullish": 34, "bearish": 33, "neutral": 33}
     assert sum(_percentages({"bullish": 13, "bearish": 30, "neutral": 58}).values()) == 100
     assert _percentages({"bullish": 0, "bearish": 0, "neutral": 0}) == {"bullish": 0, "bearish": 0, "neutral": 0}

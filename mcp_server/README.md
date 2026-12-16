@@ -1,7 +1,6 @@
 # mcp_server/ : MCP tool
 
-게시판 기능을 AI(Agent)가 호출할 수 있는 tool로 노출합니다. **과제 8. MCP 구현**에 해당합니다.
-설계 이유와 흐름은 [docs/mcp/README.md](../docs/mcp/README.md)를 보세요.
+> **한눈에**: 게시판 기능을 Agent가 부를 수 있는 읽기 전용 tool 6개로 제공. **과제 8. MCP 구현**. `mcp` 컨테이너, `http://mcp:8000/mcp`. 설계 이유: [docs/mcp/](../docs/mcp/README.md)
 
 | Tool | 역할 | 읽는 곳 | Gemini |
 | --- | --- | --- | --- |
