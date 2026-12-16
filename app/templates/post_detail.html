@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import sentiment_badge, coin_chips %}
-{% block title %}{{ post.title }} · 코인 피드 도우미{% endblock %}
+{% block title %}{{ post.title }} · CoinBrief{% endblock %}
 {% block content %}
 <article class="detail" data-post-id="{{ post.id }}">
   <a class="back" href="/">← 피드</a>
@@ -14,12 +14,12 @@
     · {{ post.author }}
     {% if post.sentiment_status in ("pending", "failed") %}<span class="badge pending">분류 전</span>
     {% else %}{{ sentiment_badge(post.sentiment) }}{% endif %}
-    {% if post.is_ai_summary %}<span class="ai-chip">✦ AI 번역</span>{% endif %}
+    {% if post.is_ai_summary %}<span class="ai-chip">AI 번역</span>{% endif %}
   </div>
 
   {# LLM이 분류한 글은 한 줄 이유를 보여줍니다 (sentiment/classify.py가 저장) #}
   {% if post.sentiment_status == "llm" and post.sentiment_reason %}
-  <p class="sentiment-reason muted">✦ AI 판단: {{ post.sentiment_reason }}</p>
+  <p class="sentiment-reason muted">AI 판단: {{ post.sentiment_reason }}</p>
   {% endif %}
 
   <div class="detail-body">
@@ -47,11 +47,10 @@
 
   <section class="card ai-card">
     <div>
-      <b>✦ AI 요약·분석</b>
-      <div class="muted">이 글과 댓글을 AI가 요약하고 관련 소식을 찾아줍니다.</div>
-      <div id="ai-result" class="muted" hidden></div>
+      <b>AI 요약·분석</b>
+      <div class="muted">글과 댓글 요약, 관련 소식</div>
     </div>
-    <button type="button" id="ai-btn" class="pill-btn">분석 보기</button>
+    <button type="button" id="ai-btn" class="pill-btn">요약 보기</button>
   </section>
 
   <section id="comments" class="comments">
@@ -79,7 +78,7 @@
       <p>{{ c.body }}</p>
     </div>
     {% else %}
-    <p class="muted">아직 댓글이 없습니다. 첫 반응을 남겨보세요.</p>
+    <p class="muted">아직 댓글이 없습니다.</p>
     {% endfor %}
   </section>
 </article>

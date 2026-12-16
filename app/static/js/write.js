@@ -83,15 +83,15 @@ function renderCheck(r) {
     if (c.price_check) checkBox.appendChild(row("시세 확인", c.price_check));
     if (r.answer) checkBox.appendChild(row("요약", r.answer));
   }
-  checkBox.appendChild(el("p", "muted", `사용한 tool: ${r.used_tools.join(", ") || "없음"}` +
-    (r.status !== "ok" ? ` · 중단 이유: ${r.reason}` : "")));
+  // 과제 요구사항: 사용한 tool 목록 표시 (중단 코드는 실행 로그에만)
+  if (r.used_tools.length) checkBox.appendChild(el("p", "msg-meta", `사용한 tool · ${r.used_tools.join(", ")}`));
   checkBox.hidden = false;
 }
 
 checkBtn.addEventListener("click", async () => {
   const data = Object.fromEntries(new FormData(form));
   checkBtn.disabled = true;
-  checkBox.replaceChildren(el("p", "muted", "점검 중… 비슷한 글 검색 → 관련 글 확인 → 제목·태그 추천"));
+  checkBox.replaceChildren(el("p", "muted", "점검 중…"));
   checkBox.hidden = false;
   try {
     const res = await fetch("/api/agent/run", {

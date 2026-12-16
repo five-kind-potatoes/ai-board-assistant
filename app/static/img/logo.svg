@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 84" role="img" aria-label="CoinBrief">
+  <!-- 홈페이지 기본 로고 = 박스 로고(logo-mark.svg) + 텍스트 로고(logo-text.svg) 나란히 -->
+  <rect width="84" height="84" rx="8" fill="#1D4ED8"/>
+  <text x="42" y="60" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="46" font-weight="700" fill="#FFFFFF" letter-spacing="2">CB</text>
+  <text x="100" y="57" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" textLength="196" lengthAdjust="spacingAndGlyphs"><tspan fill="#1D4ED8">Coin</tspan><tspan fill="#0F172A">Brief</tspan></text>
+</svg>

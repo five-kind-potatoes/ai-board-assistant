@@ -59,10 +59,15 @@ document.getElementById("share-btn").addEventListener("click", async (event) => 
   }
 });
 
-// AI 분석: Day 5에 /api/agent/run (summarize_thread) 연결 예정
+// AI 요약: 예전 스텁 대신 AI 도우미 팝업을 열고 "이 글 요약" 질문을 보냅니다.
+// 팝업(main.js)이 이 화면의 data-post-id를 함께 보내므로, Agent가 이 글을 기준으로 답합니다.
 document.getElementById("ai-btn").addEventListener("click", () => {
-  const result = document.getElementById("ai-result");
-  result.textContent = "(예시) 아직 AI 분석이 연결되지 않았어요. Day 5에 summarize_thread tool로 연결됩니다.";
-  result.hidden = false;
+  const panel = document.getElementById("chat-panel");
+  const input = document.getElementById("chat-input");
+  const form = document.getElementById("chat-form");
+  if (!panel || !input || !form) return;
+  if (panel.hidden) document.getElementById("chat-toggle").click();
+  input.value = "이 글과 댓글을 요약하고 관련 소식도 알려줘";
+  form.requestSubmit();
 });
 })();

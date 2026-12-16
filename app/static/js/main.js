@@ -58,11 +58,9 @@ function addAnswer(r) {
     }
     div.appendChild(list);
   }
-  const meta = [];
-  if (r.request_type_label) meta.push(`유형: ${r.request_type_label}`);
-  meta.push(`사용한 tool: ${r.used_tools.length ? r.used_tools.join(", ") : "없음"}`);
-  if (r.status !== "ok") meta.push(`중단 이유: ${r.reason}`);
-  div.appendChild(el("div", "msg-meta", meta.join(" · ")));
+  // 과제 요구사항: 최종 답변에 사용한 tool 목록 표시. 작은 회색 한 줄로만 보여 줍니다.
+  // 요청 유형·중단 코드는 화면에 내지 않고 실행 로그(logs/agent_runs.jsonl)에서 봅니다. 중단 사유는 답변 문장에 이미 들어 있어요.
+  if (r.used_tools.length) div.appendChild(el("div", "msg-meta", `사용한 tool · ${r.used_tools.join(", ")}`));
   log.scrollTop = log.scrollHeight;
 }
 
@@ -76,7 +74,7 @@ form.addEventListener("submit", async (event) => {
   input.value = "";
   const button = form.querySelector("button");
   button.disabled = true;
-  const waiting = addMessage("생각하는 중… (tool을 고르고 실행합니다)", "bot muted");
+  const waiting = addMessage("답변을 찾는 중…", "bot muted");
   try {
     const res = await fetch("/api/agent/run", {
       method: "POST",
