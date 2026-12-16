@@ -12,11 +12,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import db
 
-path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "board.db")
-if os.path.basename(path) == "board.db" and not os.path.exists(path + ".bak_before_judge"):
-    shutil.copy2(path, path + ".bak_before_judge")
-db.DB_PATH = path
-db.init_db()                      # special_need, nationality 칼럼 추가
 JOB_WORDS = re.compile(r"미취업|취업\s*준비|구직|실업|재직|근로|근무|직장|취업\s*중|일하는|창업|사업자|자영업|재학|휴학|대학|졸업|학생"
                        r"|프리랜서|농업|어업|공무원")
 SPECIAL_WORDS = {"신혼부부": r"신혼|혼인|결혼", "임신·출산": r"임신|출산|산모|임산부|난임", "자녀양육": r"자녀|아동|육아|양육|영유아",
@@ -35,22 +30,38 @@ def checked(j, text, before):
     return eligible, special
 
 
-judge = json.load(open(os.path.join(ROOT, "eval_out", "status_judge.json"), encoding="utf-8"))
-con = sqlite3.connect(path)
-n = 0
-for pid, j in judge.items():
-    if "error" in j:
-        continue
-    row = con.execute("SELECT eligible_status, exclude_status, title, body FROM posts WHERE id=?", (int(pid),)).fetchone()
-    if not row:
-        continue
-    eligible, exclude, title, body = row
+def merged(j, title, body, eligible, exclude):
+    """LLM 판정 j + 기존(API) 값 → DB에 쓸 {eligible_status, exclude_status, special_need, nationality}"""
     new_eligible, special = checked(j, f"{title} {body or ''}", eligible or "")
     if "전체" in db._split(eligible) or not eligible:
         eligible = ",".join(new_eligible)
     exclude = ",".join(s for s in dict.fromkeys(db._split(exclude) + j["exclude"]) if s not in db._split(eligible))
-    con.execute("UPDATE posts SET eligible_status=?, exclude_status=?, special_need=?, nationality=? WHERE id=?",
-                (eligible, exclude, ",".join(special), j.get("nationality", ""), int(pid)))
-    n += 1
-con.commit()
-print("반영", n, "/", len(judge), "→", path)
+    return {"eligible_status": eligible, "exclude_status": exclude,
+            "special_need": ",".join(special), "nationality": j.get("nationality", "")}
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "board.db")
+    if os.path.basename(path) == "board.db" and not os.path.exists(path + ".bak_before_judge"):
+        shutil.copy2(path, path + ".bak_before_judge")
+    db.DB_PATH = path
+    db.init_db()                      # special_need, nationality 칼럼 추가
+    judge = json.load(open(os.path.join(ROOT, "eval_out", "status_judge.json"), encoding="utf-8"))
+    con = sqlite3.connect(path)
+    n = 0
+    for pid, j in judge.items():
+        if "error" in j:
+            continue
+        row = con.execute("SELECT title, body, eligible_status, exclude_status FROM posts WHERE id=?", (int(pid),)).fetchone()
+        if not row:
+            continue
+        f = merged(j, *row)
+        con.execute("UPDATE posts SET eligible_status=?, exclude_status=?, special_need=?, nationality=? WHERE id=?",
+                    (f["eligible_status"], f["exclude_status"], f["special_need"], f["nationality"], int(pid)))
+        n += 1
+    con.commit()
+    print("반영", n, "/", len(judge), "→", path)
+
+
+if __name__ == "__main__":
+    main()

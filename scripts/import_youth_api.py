@@ -4,10 +4,15 @@
         기존 글(시행계획 등)과 정책명(공백·괄호 제거)+시도가 같아도 건너뜀
 - 지역: zipCd(시군구 코드, 쉼표로 여러 개)로 시도·시군구 결정
         15개 시도 이상 → '전국', 2~14개 시도 → 시도마다 글 1개씩(source_id = 정책번호:시도)
-사용: python scripts/import_youth_api.py --dry-run --limit 5   (DB에 안 넣고 변환 결과만 출력)
-      python scripts/import_youth_api.py                       (전체 가져와서 저장)
+- 검토: 저장 전에 LLM이 본문을 읽고 대상 상태·특수 조건·국적을 다시 판정(judge_status.judge)하고,
+        본문 근거 단어 검사(apply_status_judge.merged)를 통과한 값만 씀. API 원본은 api_eligible_status·api_exclude_status에 보관
+        임베딩은 이 다음에 rag_index.py로 (검토된 값으로 들어감)
+사용: python scripts/import_youth_api.py --dry-run --limit 5   (DB에 안 넣고 변환·검토 결과만 출력)
+      python scripts/import_youth_api.py                       (전체 가져와서 검토 후 저장)
+      python scripts/import_youth_api.py --no-review           (LLM 검토 없이 API 값 그대로)
 """
 import argparse, json, os, re, sys
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from dotenv import load_dotenv
@@ -376,10 +381,22 @@ def fetch_all(key, limit=None):
         page += 1
 
 
+def review_all(posts):
+    """정책번호 → 글 dict. LLM 판정 + 본문 근거 단어 검사 → {정책번호: 바꿀 칼럼}. 지역만 다른 글은 정책번호당 1번만 판정"""
+    from scripts.judge_status import judge
+    from scripts.apply_status_judge import merged
+    keys = list(posts)
+    with ThreadPoolExecutor(10) as ex:
+        results = list(ex.map(lambda k: judge(posts[k]), keys))
+    return {k: merged(j, posts[k]["title"], posts[k]["body"], posts[k]["eligible_status"], posts[k]["exclude_status"])
+            for k, j in zip(keys, results) if "error" not in j}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="DB에 안 넣고 변환 결과만 출력")
     ap.add_argument("--limit", type=int, help="앞에서 N건만 처리")
+    ap.add_argument("--no-review", action="store_true", help="LLM 검토 없이 API 값 그대로 저장")
     args = ap.parse_args()
 
     load_dotenv(".env")
@@ -395,6 +412,7 @@ def main():
     conn.close()
 
     added = dup_id = dup_title = skip_inst = 0
+    new = []   # (API 정책, 글) — 검토는 새로 넣을 글만
     for p in items:
         if beneficiary_of(p) == "기관":
             skip_inst += 1     # 기관 운영 사업(연구소·홍보·위원회 등)은 청년 개인 지원이 아니라 안 넣음
@@ -406,13 +424,24 @@ def main():
             if (norm(post["title"]), post["sido"]) in have_titles:
                 dup_title += 1     # 기존 글(시행계획 등)과 같은 정책 → 새로 안 넣음
                 continue
-            if args.dry_run:
-                if added < 5:
-                    print(json.dumps(post, ensure_ascii=False, indent=1))
-            else:
-                db.add_post(post)
+            new.append((p, post))
             have_ids.add(post["source_id"])  # 제목 겹침은 기존 글하고만 봄 (API 안에는 시군마다 같은 이름 정책이 많음)
             added += 1
+    reviews = {} if args.no_review else review_all({p["plcyNo"]: post for p, post in new})
+    for i, (p, post) in enumerate(new):
+        fields = {"api_eligible_status": post["eligible_status"], "api_exclude_status": post["exclude_status"]}
+        fields.update(reviews.get(p["plcyNo"], {}))
+        if args.dry_run:
+            if i < 5:
+                print(json.dumps({**post, **fields}, ensure_ascii=False, indent=1))
+            continue
+        pid = db.add_post({**post, **fields})
+        conn = db.get_conn()   # 검토 칼럼은 POST_FIELDS(관리자 폼)에 없어서 따로 씀
+        conn.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in fields)} WHERE id=?", [*fields.values(), pid])
+        conn.commit()
+        conn.close()
+    if reviews:
+        print(f"LLM 검토 {len(reviews)}건 (실패 {sum(1 for p, _ in new if p['plcyNo'] not in reviews)}건은 API 값 그대로)")
     label = "추가 예정" if args.dry_run else "추가"
     print(f"API {len(items)}건 → {label} {added}건, 이미 있음(정책번호) {dup_id}건, 기존 글과 제목·시도 겹침 {dup_title}건, 기관 사업 제외 {skip_inst}건")
 
