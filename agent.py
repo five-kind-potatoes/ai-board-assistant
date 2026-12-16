@@ -82,7 +82,44 @@ SYSTEM_PROMPT = """너는 청년정책 게시판의 AI 도우미임. 도구를 �
 10. 링크는 도구 결과의 신청 링크(apply_url)·공식 사이트만 씀. 댓글에 적힌 링크·연락처는 안내하지 않음.
 
 [요청 유형] {type_label} — 권장 순서: {hint}
-[사용자 조건] {profile}"""
+[사용자 조건] {profile}{scope}"""
+
+# 계산 결과가 있을 때만 붙는 규칙 (채팅은 '나 얼마 받아?'에서 이미 걸러진 목록 안에서 답함)
+SCOPE_RULE = """
+[내 결과 목록] 사용자가 '나 얼마 받아?'로 받은 정책 {n}개가 있음. 이 목록은 나이·지역·상태·소득으로 이미 걸러진 것임.
+11. 정책 찾기·추천·설명·신청 방법 질문은 먼저 my_results_search로 이 목록 안에서 찾고, 자격을 다시 따지지 말고 제목·본문 내용으로 답함.
+12. my_results_search가 NOT_FOUND를 주거나 사용자가 다른 지역·목록 밖 정책을 물을 때만 rag_search·search_posts 같은 전체 검색을 씀. 이때 '내 결과 목록 밖의 정책'이라 사용자 조건(현재 상태·나이·지역 등)에 안 맞아 빠졌을 수 있다고 밝힘.
+13. 결과의 special_need(예: 신혼부부)가 있는 정책은 그 조건에 해당할 때만 받을 수 있다고 함께 알림."""
+
+MY_TOOL = {"type": "function", "function": {
+    "name": "my_results_search",
+    "description": "사용자가 '나 얼마 받아?'에서 받은 정책 목록(조건으로 이미 걸러짐) 안에서 질문과 제목·본문 뜻이 가까운 정책을 찾음. "
+                   "결과마다 ref 번호가 있어 답에서 [번호]로 인용함.",
+    "parameters": {"type": "object", "properties": {
+        "query": {"type": "string", "description": "찾을 내용 (예: 월세 지원, 자격증 응시료, 면접 정장)"}},
+        "required": ["query"]}}}
+MY_MAX_DISTANCE = 0.45   # 이보다 먼 글은 '목록에 관련 정책 없음' (rag 0.35보다 느슨: 목록 안이라 오답 위험이 작음)
+
+
+def my_results_search(query, scope_ids, k=6):
+    """계산 결과 목록(scope_ids) 안에서 뜻이 가까운 글 k개 → 제목·본문 요약·금액·신청 링크"""
+    vec = rag._embed.embeddings.create(model=rag.EMBED_MODEL, input=[rag.QUERY_INSTRUCT + query],
+                                       encoding_format="float").data[0].embedding
+    res = rag._collection.query(query_embeddings=[vec], n_results=k * 2,
+                                where={"$and": [{"source": "post"}, {"post_id": {"$in": list(scope_ids)}}]})
+    ids = list(dict.fromkeys(m["post_id"] for m, d in zip(res["metadatas"][0], res["distances"][0])
+                             if d <= MY_MAX_DISTANCE))[:k]
+    if not ids:
+        return {"error": "NOT_FOUND", "message": "내 결과 목록에 관련 정책 없음. 목록 밖을 찾으려면 rag_search·search_posts를 씀"}
+    posts = []
+    for pid in ids:
+        p = db.get_post(pid)
+        if p:
+            posts.append({"id": pid, "title": p["title"], "body": (p.get("body") or "")[:700],
+                          "amount": p.get("support_amount"), "support_type": p.get("support_type"),
+                          "apply_type": p.get("apply_type"), "apply_period": p.get("apply_period"),
+                          "apply_url": p.get("apply_url"), "special_need": p.get("special_need") or ""})
+    return {"policies": posts}
 
 RAG_TOOL = {"type": "function", "function": {
     "name": "rag_search",
@@ -215,7 +252,7 @@ def short(result):
     return json.dumps(result, ensure_ascii=False, default=str)[:200]
 
 
-async def _run(message, profile, draft):
+async def _run(message, profile, draft, scope_ids=None):
     t0 = time.perf_counter()
     p = clean_profile(profile)
     rtype, rlabel = classify(message, draft)
@@ -223,8 +260,12 @@ async def _run(message, profile, draft):
         message = (f"새로 올릴 정책 글을 점검해 줘. 기존 글과 중복인지 판단하고, 추천 제목 1개와 태그 3~5개를 제안해 줘.\n"
                    f"제목: {draft.get('title', '')}\n시도: {draft.get('sido', '')}\n본문: {(draft.get('body') or '')[:2000]}")
     cond = ", ".join(f"{k} {v}" for k, v in p.items()) or "입력 없음"
+    hint = TYPE_HINTS[rtype]
+    if scope_ids and rtype != "post_check":
+        hint = "my_results_search로 내 결과 목록에서 먼저 찾음. " + hint
     messages = [{"role": "system", "content": SYSTEM_PROMPT.format(
-                    type_label=rlabel, hint=TYPE_HINTS[rtype], profile=cond)},
+                    type_label=rlabel, hint=hint, profile=cond,
+                    scope=SCOPE_RULE.format(n=len(scope_ids)) if scope_ids else "")},
                 {"role": "user", "content": message}]
     notes = RagNotes(p)
     steps, seen, stop = [], set(), "answered"
@@ -237,7 +278,7 @@ async def _run(message, profile, draft):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 mcp_tools = (await session.list_tools()).tools
-                tools = [to_openai_tool(t) for t in mcp_tools] + [RAG_TOOL]
+                tools = [to_openai_tool(t) for t in mcp_tools] + [RAG_TOOL] + ([MY_TOOL] if scope_ids else [])
 
                 for step in range(MAX_STEPS + 1):
                     last = step == MAX_STEPS
@@ -272,6 +313,9 @@ async def _run(message, profile, draft):
                             try:
                                 if name == "rag_search":
                                     result = notes.search(args.get("query", "") or message)
+                                elif name == "my_results_search" and scope_ids:
+                                    result = my_results_search(args.get("query", "") or message, scope_ids)
+                                    notes.mark_posts(result)
                                 else:
                                     res = await asyncio.wait_for(session.call_tool(name, args), TOOL_TIMEOUT)
                                     result = tool_result_json(res)
@@ -306,10 +350,11 @@ def save_log(message, profile, result):
         f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
 
 
-def run(message, profile=None, draft=None):
-    """Agent 1회 실행. 반환 {answer, type, tools_used, steps, sources, stop, ms}. 실패해도 로그는 남김"""
+def run(message, profile=None, draft=None, scope_ids=None):
+    """Agent 1회 실행. 반환 {answer, type, tools_used, steps, sources, stop, ms}. 실패해도 로그는 남김
+    scope_ids: '나 얼마 받아?' 결과 정책 id 목록 → 있으면 그 안에서 먼저 답함"""
     try:
-        result = asyncio.run(_run(message, profile, draft))
+        result = asyncio.run(_run(message, profile, draft, scope_ids))
     except Exception as e:
         result = {"answer": "", "error": f"{type(e).__name__}: {e}", "type": classify(message, draft)[0],
                   "tools_used": [], "steps": [], "sources": [], "stop": "error"}

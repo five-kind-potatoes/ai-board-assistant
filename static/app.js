@@ -389,7 +389,8 @@ function fillSigungu(prefix = "e") {
 $("#e-sido").addEventListener("change", () => fillSigungu("e"));
 
 // 필수 입력 6개 (하나라도 비면 계산 안 함)
-let lastProfile = null;  // 마지막으로 계산한 조건 {gender, age, sido, category, status, income}
+let lastProfile = null;
+let lastScope = null;    // 마지막 계산 결과 정책 id 목록  // 마지막으로 계산한 조건 {gender, age, sido, category, status, income}
 const ESTIMATE_FIELDS = [["#e-gender", "성별"], ["#e-age", "나이(만)"], ["#e-sido", "시도"], ["#e-category", "분야"],
                          ["#e-status", "현재 상태"], ["#e-income-mode", "중위소득"]];
 
@@ -442,6 +443,7 @@ $("#estimate-form").addEventListener("submit", async (e) => {
     renderEstList("etc");
     $("#estimate-result").classList.remove("hidden");
     lastProfile = Object.fromEntries(q);            // 질문 보낼 때 맥락으로 같이 보냄
+    lastScope = [...new Set(Object.values(estPosts).flat().map((p) => p.id))];   // 채팅은 이 결과 목록 안에서 먼저 답함
     $("#ask-area").classList.remove("hidden");       // 계산 후에만 질문 입력 가능
   } catch (err) {
     alert("계산 실패: " + err.message);
@@ -468,6 +470,7 @@ $("#estimate-reset").addEventListener("click", () => {
   $("#ask-answer").classList.add("muted");
   $("#ask-answer").classList.remove("md");
   lastProfile = null;
+  lastScope = null;
 });
 // 박스 안 정책 클릭 → 상세 모달
 ["#est-auto-list", "#est-apply-list", "#est-loan-list", "#est-etc-list"].forEach((sel) =>
@@ -618,7 +621,7 @@ $("#ask-form").addEventListener("submit", async (e) => {
   out.classList.remove("muted", "md");
   out.textContent = "생각 중...";
   try {
-    const data = await api("/api/agent/run", { method: "POST", body: JSON.stringify({ message: q, profile: lastProfile }) });
+    const data = await api("/api/agent/run", { method: "POST", body: JSON.stringify({ message: q, profile: lastProfile, scope_ids: lastScope }) });
     if (data.answer) {
       out.innerHTML = renderMarkdown(data.answer);  // renderMarkdown이 먼저 이스케이프하므로 안전함
       out.classList.add("md");

@@ -161,7 +161,9 @@ def agent_run():
         return jsonify({"error": "질문을 입력해 주세요"}), 400
     try:
         import agent  # 첫 질문 때 import: Chroma·API 클라이언트 준비가 서버 시작을 막지 않게 함
-        r = agent.run(message, profile, draft)
+        scope = data.get("scope_ids") or []   # '나 얼마 받아?' 결과 정책 id → 채팅은 그 안에서 먼저 답함
+        scope = [i for i in scope if isinstance(i, int)][:2000] if isinstance(scope, list) else []
+        r = agent.run(message, profile, draft, scope or None)
         return jsonify({k: r[k] for k in ("answer", "sources", "tools_used", "type", "stop")})
     except Exception as e:
         app.logger.exception("agent_run 실패")
