@@ -49,7 +49,7 @@ REQUEST_TYPES = [
 ]
 TYPE_HINTS = {
     "amount": "estimate_benefit으로 금액을 계산하고, 필요하면 rag_search로 근거를 보탬",
-    "recommend": "recommend_policies로 후보를 받고, 필요하면 check_eligibility·rag_search로 확인함",
+    "recommend": "recommend_policies로 후보를 받고(사용자가 말한 상황·원하는 것은 need에 그대로 넣음), 필요하면 check_eligibility·rag_search로 확인함",
     "eligibility": "정책을 rag_search 또는 search_posts로 찾은 뒤 그 글 번호로 check_eligibility를 부름",
     "source": "search_posts로 글 번호를 찾고 get_policy_sources로 링크·PDF 쪽을 가져옴",
     "summary": "search_posts로 글 번호를 찾고 summarize_thread 또는 get_post를 씀",

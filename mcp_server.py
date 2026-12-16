@@ -11,6 +11,7 @@ from pathlib import Path
 MAX_RESULTS = 10
 DUP_THRESHOLD = 0.9       # 이 점수 이상 → duplicate
 SIMILAR_THRESHOLD = 0.75  # 이 점수 이상 → similar
+NEED_MAX_DISTANCE = 0.35  # recommend_policies need: 이보다 먼 글은 '관련 없음' (rag.py MAX_DISTANCE와 같음)
 SUMMARY_PROMPT = """다음은 청년정책 게시글과 댓글이다. 한국어로만 3~5줄로 요약하라.
 - 첫 줄: 누가(대상) 무엇을(지원 내용·금액) 받는지
 - 다음 줄: 신청 방법·기간 등 핵심 조건
@@ -92,12 +93,14 @@ def llm_summary(prompt):
     return re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S).strip()   # 생각 과정 태그 제거
 
 
-def similar_posts(text, n=10):
-    """뜻이 가까운 게시판 글 n개 → {post_id: 코사인 거리}. rag.py와 같은 임베딩 모델·Chroma 컬렉션 재사용"""
+def similar_posts(text, n=10, ids=None, question=False):
+    """뜻이 가까운 게시판 글 n개 → {post_id: 코사인 거리}. rag.py와 같은 임베딩 모델·Chroma 컬렉션 재사용
+    ids: 이 글 번호들 안에서만 찾음 / question: 사용자 말이면 rag.py처럼 질문용 지시문을 붙임"""
     import rag
-    vec = rag._embed.embeddings.create(model=rag.EMBED_MODEL, input=[text],
+    vec = rag._embed.embeddings.create(model=rag.EMBED_MODEL, input=[(rag.QUERY_INSTRUCT if question else "") + text],
                                        encoding_format="float").data[0].embedding
-    res = rag._collection.query(query_embeddings=[vec], n_results=n, where={"source": "post"})
+    where = {"$and": [{"source": "post"}, {"post_id": {"$in": list(ids)}}]} if ids else {"source": "post"}
+    res = rag._collection.query(query_embeddings=[vec], n_results=n, where=where)
     return {m["post_id"]: d for m, d in zip(res["metadatas"][0], res["distances"][0])}
 
 @mcp.tool()
@@ -422,11 +425,12 @@ def estimate_benefit(gender: str, age: int, sido: str, status: str, income: int 
 @mcp.tool()
 @logged
 def recommend_policies(gender: str, age: int, sido: str, status: str, income: int | str,
-                       sigungu: str = "", category: str = "", k: int = 5) -> dict:
+                       sigungu: str = "", category: str = "", k: int = 5, need: str = "") -> dict:
     """내 조건으로 지금 신청할 정책 k개 추천 (신청형만, 자동 지급·대출 제외).
     나이·지역·성별·상태·소득이 안 맞는 글과 신청기간이 끝난 글은 뺌.
-    순위: ① 시군구 일치 ② 내 상태가 대상에 명시됨 ③ 지금 신청 가능 → 동점이면 금액 큰 순
-    인자는 estimate_benefit과 같음 / k: 1~10"""
+    need가 있으면: 남은 글 중 본문 뜻이 need와 가까운 순 (예: '자격증 응시료가 부담돼', '해외 연수 가고 싶어').
+    need가 없거나 가까운 글이 없으면: ① 시군구 일치 ② 내 상태가 대상에 명시됨 ③ 지금 신청 가능 → 동점이면 금액 큰 순
+    인자는 estimate_benefit과 같음 / k: 1~10 / need: 사용자가 말한 상황·원하는 것 (필터로 못 거르는 조건)"""
     p, err = parse_profile(gender, age, sido, status, income)
     if err:
         return err
@@ -449,6 +453,19 @@ def recommend_policies(gender: str, age: int, sido: str, status: str, income: in
         ranked.append((key, post, why))
     ranked.sort(key=lambda x: x[0])
 
+    match = "none"
+    if need.strip() and ranked:
+        try:
+            dists = similar_posts(need.strip(), n=k * 3, ids=[post["id"] for _, post, _ in ranked], question=True)
+            near = [(dists[post["id"]], post, why + [f"요청과 관련도 {1 - dists[post['id']]:.2f}"])
+                    for _, post, why in ranked if dists.get(post["id"], 1) <= NEED_MAX_DISTANCE]
+            if near:
+                ranked, match = sorted(near, key=lambda x: x[0]), "ok"
+            else:
+                match = "no_close_policy"     # 가까운 글이 없으면 규칙 순위 그대로
+        except Exception as e:                # 임베딩 API가 죽어도 규칙 순위로 추천
+            match = f"unavailable ({type(e).__name__})"
+
     picks = []
     for _, post, why in ranked[:k]:
         checks = eligibility_checks(post, p, sigungu)
@@ -457,7 +474,7 @@ def recommend_policies(gender: str, age: int, sido: str, status: str, income: in
                       "why": why, "to_check": [c for c in checks if c["result"] != "ok"],   # 확인 필요한 조건만
                       "apply_url": post.get("apply_url")})
     return {"profile": dict(p, sigungu=sigungu or "전체", category=category or "전체"),
-            "candidates": len(ranked), "count": len(picks), "policies": picks}
+            "candidates": len(ranked), "count": len(picks), "need": need, "need_match": match, "policies": picks}
 
 
 @mcp.tool()
