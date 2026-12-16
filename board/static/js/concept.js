@@ -5,7 +5,7 @@
 // 노트의 그 위치로 이동·이 구간 새 퀴즈(POST /api/study/quiz {section_index})를 한다. 제출은 기존 /api/study/checks를 쓴다(같은 질문이면 최신 기록 갱신).
 import { api } from "./api.js";
 import { app, el, setLoading, tags } from "./dom.js";
-import { EDITED, STATUS, VERDICT, alert, conceptHref, questionText, scoreColor, scoreText, settingsLink, showQuiz } from "./guide.js";
+import { EDITED, STATUS, VERDICT, alert, conceptHref, questionText, scoreColor, scoreText, showQuiz } from "./guide.js";
 import { svgEl } from "./graph.js";
 import { markdownBlock } from "./posts.js";
 import { isCurrent, rememberNoteHeading } from "./view.js";
@@ -13,8 +13,11 @@ import { isCurrent, rememberNoteHeading } from "./view.js";
 const NEW_QUIZ = "이 구간 새 퀴즈 받기";
 const LEGACY = "legacy"; // 구간 번호 없는 이전 방식 기록 묶음
 // 색 없이도 구분되도록 판단마다 다른 모양 글리프를 붙인다(글자 레이블은 항상 함께 보인다).
-const ORDER = ["understood", "partial", "not_yet"];
 const VERDICT_MARK = { understood: "✓", partial: "◐", not_yet: "✕" };
+// 구간 이해도(2026-12-16 사용자 확정): 서버 section.level = 구간 점수 기준(기록 0개 미완료, ≤30 아직 아님, ≤50 부분 완료, >50 이해 완료).
+// 질문 하나의 AI 판단(VERDICT: 이해함·부분 이해·아직 아님)은 질문 카드에만 쓰고, 구간 배지·개수는 이 level만 쓴다.
+const LEVELS = ["understood", "partial", "not_yet", "incomplete"];
+const LEVEL = { understood: ["✓", "이해 완료"], partial: ["◐", "부분 완료"], not_yet: ["✕", "아직 아님"], incomplete: ["○", "미완료"] };
 const RETRY_OFF = {
   false: "이 기록 이후 노트가 바뀌어 같은 질문에 다시 답할 수 없습니다. 새 퀴즈 받기로 확인하세요.",
   null: "노트 버전 정보가 없는 이전 기록이라 같은 질문에 다시 답할 수 없습니다. 새 퀴즈 받기로 확인하세요.",
@@ -29,10 +32,9 @@ export async function renderConcept(id, token) {
   if (!isCurrent(token)) return;
   const score = el("div", { className: "concept-score-box" });
   const related = el("section", { className: "guide-section concept-related" });
-  const notices = el("div", { className: "concept-notices" });
   const side = el("div", { className: "concept-side" },
     el("section", { className: "guide-section concept-summary" },
-      el("h2", { textContent: "이해도 점수" }), score, notices,
+      el("h2", { textContent: "이해도 점수" }), score,
       el("div", { className: "concept-action-row" },
         el("a", { href: `#/posts/${encodeURIComponent(data.concept.id)}`, textContent: "노트 보기" }))),
     related);
@@ -74,14 +76,14 @@ export async function renderConcept(id, token) {
   const rows = new Map();
   let visibleKeys = [];
 
-  const quizReady = () => Boolean(data.goal && data.concept.quiz_available);
+  const quizReady = () => Boolean(data.concept.quiz_available);
   function drawPanel() {
     if (current === null) return;
     const s = current === LEGACY ? null : data.sections.find((x) => x.index === current);
     const mine = data.questions.filter((q) => sectionOf(q) === current);
     panelTitle.textContent = s ? `구간 ${s.index + 1} · ${s.title}` : current === LEGACY ? "구간 정보 없는 이전 기록"
       : `현재 노트에 없는 이전 구간 ${current + 1} · ${mine[0]?.section?.title ?? ""}`;
-    stateLine.replaceChildren(...(s ? [s.verdict ? verdictBadge(s.verdict) : unchecked(), ` ${countText(mine)}`]
+    stateLine.replaceChildren(...(s ? [levelBadge(s.level), ` ${countText(mine)}`]
       : current === LEGACY ? ["구간을 나누기 전 방식의 기록입니다. 노트 전체를 근거로 판단했습니다."]
         : ["지금 노트에는 이 구간이 없습니다. 노트가 바뀌었을 수 있습니다."]));
     if (s) {
@@ -156,10 +158,10 @@ export async function renderConcept(id, token) {
     const nextKeys = [...data.sections.map((s) => s.index), ...previous, ...(legacy.length ? [LEGACY] : [])];
     const nextRows = [...data.sections.map((s) => {
       const mine = data.questions.filter((q) => sectionOf(q) === s.index);
-      return block(s.index, `verdict-${s.verdict ?? "unchecked"}`,
+      return block(s.index, `level-${s.level}`,
         el("span", { className: "concept-section-index", textContent: String(s.index + 1) }),
         el("span", { className: "concept-section-name", textContent: s.title, title: s.title }),
-        s.verdict ? verdictBadge(s.verdict) : unchecked(),
+        levelBadge(s.level),
         el("span", { className: "concept-section-score", textContent: scoreText(s.score) }),
         el("span", { className: "concept-section-count", textContent: countText(mine) }));
     }), ...previous.map((index) => {
@@ -217,15 +219,12 @@ export async function renderConcept(id, token) {
     }
   }
 
-  // 제목·태그·목적·퀴즈 가능 여부는 응답마다 다시 그린다(다른 탭에서 목적·노트가 바뀔 수 있다). 퀴즈 상자·답은 건드리지 않는다.
+  // 제목·태그·퀴즈 가능 여부는 응답마다 다시 그린다(다른 탭에서 노트가 바뀔 수 있다). 퀴즈 상자·답은 건드리지 않는다.
   const head = el("div", { className: "concept-head" });
   function drawContext() {
-    const { goal, concept } = data;
+    const { concept } = data;
     head.replaceChildren(el("h1", { textContent: concept.title, title: concept.title }),
       el("div", { className: "concept-tags" }, tags(concept.tags)));
-    notices.replaceChildren(...[
-      goal ? null : el("p", { className: "meta" }, "퀴즈를 받으려면 ", settingsLink("설정에서 학습 목적을 고르세요"), "."),
-    ].filter(Boolean));
     if (!busy) open.disabled = !quizReady();
   }
   drawContext();
@@ -299,23 +298,24 @@ export async function renderConcept(id, token) {
 }
 
 const countText = (qs) => (qs.length ? `질문 ${qs.length}개` : "기록 없음"); // 서버가 질문별 최신 기록 1건만 준다
-const unchecked = () => el("span", { className: "concept-verdict verdict-unchecked" },
-  hidden(el("span", { className: "concept-verdict-mark", textContent: "○" })), "미확인");
+// 배지 모양은 기존 판단 배지 스타일을 빌린다(미완료 = 이전 미확인 점선).
+const levelBadge = (level) => el("span", { className: `concept-verdict concept-level level-${level} verdict-${level === "incomplete" ? "unchecked" : level}` },
+  hidden(el("span", { className: "concept-verdict-mark", textContent: LEVEL[level][0] })), LEVEL[level][1]);
 
 const cardKey = (c) => `${c.question}\u0000${c.section?.index ?? ""}`; // 서버의 질문 카드 묶음(질문, 구간)과 같다
 
 // 학습 점수: 서버가 계산한 노트 점수(구간 점수 평균, 100점)를 정수로 반올림해 보인다. 확인 전 구간도 50점에서 시작한다.
 function drawScore(box, data) {
   const { concept, score, sections } = data;
-  const counts = Object.fromEntries(ORDER.map((v) => [v, sections.filter((s) => s.verdict === v).length]));
+  const counts = Object.fromEntries(LEVELS.map((v) => [v, sections.filter((s) => s.level === v).length]));
   box.replaceChildren(
     el("div", { className: "concept-score-head" },
       el("strong", { className: "concept-score", textContent: `점수 ${Math.round(score.value)} / 100` }),
       el("span", { className: `guide-status concept-state status-${concept.status}`, textContent: STATUS[concept.status] }),
       concept.updated_after_check ? el("span", { className: "guide-edited", textContent: EDITED }) : null),
     el("p", { className: "concept-score-line" }, `구간 ${score.checked}/${score.total} 확인`,
-      ...ORDER.flatMap((v) => [" · ", hidden(el("span", { className: "concept-verdict-mark", textContent: VERDICT_MARK[v] })),
-        `${VERDICT[v]} ${counts[v]}`])));
+      ...LEVELS.flatMap((v) => [" · ", hidden(el("span", { className: "concept-verdict-mark", textContent: LEVEL[v][0] })),
+        `${LEVEL[v][1]} ${counts[v]}`])));
 }
 
 function verdictBadge(verdict) {

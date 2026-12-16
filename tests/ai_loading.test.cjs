@@ -80,9 +80,9 @@ test("노트 질문(#/ask): 대기 중 로딩, 끝나면 복구", async () => {
 
 test("개념 상세 새 퀴즈 받기와 답 제출: 대기 중 로딩·비활성, 끝나면 복구", async () => {
   const env = await setup(`#/assistant/concepts/${A}`);
-  env.pending[0].resolve(ok({ goal: "interview", concept: { id: A, title: "TCP", tags: [], status: "unchecked",
+  env.pending[0].resolve(ok({ concept: { id: A, title: "TCP", tags: [], status: "unchecked",
     updated_after_check: false, quiz_available: true, score: 50 }, checks: [], questions: [], related: [], neighbors: [],
-  sections: [{ index: 0, title: "연결", verdict: null, heading: null, score: 50 }], score: { value: 50, checked: 0, total: 1 },
+  sections: [{ index: 0, title: "연결", level: "incomplete", answered: 0, heading: null, score: 50 }], score: { value: 50, checked: 0, total: 1 },
   links_available: true }));
   await tick(); await tick();
   byClass(env.root, "concept-section-block")[0].listeners.click();

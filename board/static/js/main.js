@@ -7,7 +7,6 @@ import { renderEdit, renderNew } from "./editor.js";
 import { renderGraph } from "./graph.js";
 import { renderGuide } from "./guide.js";
 import { renderDetail, renderList } from "./posts.js";
-import { renderSettings } from "./settings.js";
 import { isCurrent, nextView } from "./view.js";
 
 export async function route() {
@@ -18,7 +17,7 @@ export async function route() {
   const concept = hash.match(/^#\/assistant\/concepts\/([^/]+)$/);
   // 화면 종류를 CSS에 알린다(상세만 가운데 좁은 읽기 폭).
   app.dataset.view = detail ? "detail" : edit ? "edit" : concept ? "concept"
-    : { "#/new": "new", "#/assistant": "assistant", "#/ask": "ask", "#/settings": "settings", "#/list": "list" }[hash] ?? "graph";
+    : { "#/new": "new", "#/assistant": "assistant", "#/ask": "ask", "#/list": "list" }[hash] ?? "graph";
   for (const link of document.querySelectorAll("header nav a")) {
     if (link.getAttribute("href") === hash) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -30,7 +29,6 @@ export async function route() {
     else if (hash === "#/new") renderNew(token);
     else if (hash === "#/assistant") await renderGuide(token);
     else if (hash === "#/ask") renderAsk();
-    else if (hash === "#/settings") await renderSettings(token);
     else if (hash === "#/list") await renderList(token);
     else await renderGraph(token);
   } catch (err) {

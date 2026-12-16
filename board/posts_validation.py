@@ -172,46 +172,6 @@ def validate_note_draft(data):
     return question, answer, post_id
 
 
-def validate_goal(data):
-    """학습 목적(PUT /api/study/profile). 허용 값만 받는다(GOALS)."""
-    from .study import GOALS
-    data = _object(data, {"goal"})
-    if data.get("goal") not in GOALS:
-        raise ValidationError(f"학습 목적은 {', '.join(GOALS)} 중 하나여야 합니다.")
-    return data["goal"]
-
-
-def validate_interests(data):
-    """관심사(PUT /api/study/interests): [{name, keywords}]. 이름은 필수·정규화 후 중복 금지, 키워드는 0개 이상.
-    공백을 정리하고 빈 키워드·같은 관심사 안 중복 키워드는 지운다. 상한은 study.INTEREST_LIMITS."""
-    from .study import INTEREST_LIMITS as L, normalize_term
-    items = _object(data, {"interests"}).get("interests")
-    if not isinstance(items, list) or len(items) > L["interests"]:
-        raise ValidationError(f"관심사는 {L['interests']}개 이하 목록이어야 합니다.")
-    cleaned, names = [], set()
-    for item in items:
-        if not isinstance(item, dict) or set(item) - {"name", "keywords"} or not isinstance(item.get("name"), str):
-            raise ValidationError("관심사는 이름(name)과 키워드 목록(keywords)만 가질 수 있습니다.")
-        name = " ".join(item["name"].split())
-        if not name or len(name) > L["name"]:
-            raise ValidationError(f"관심사 이름은 1~{L['name']}자여야 합니다.")
-        if normalize_term(name) in names:
-            raise ValidationError(f"관심사 이름이 겹칩니다: {name}")
-        names.add(normalize_term(name))
-        raw = item.get("keywords", [])
-        if not isinstance(raw, list) or any(not isinstance(k, str) for k in raw):
-            raise ValidationError("키워드는 문자열 목록이어야 합니다.")
-        keywords, seen = [], set()
-        for k in (" ".join(k.split()) for k in raw):
-            if k and normalize_term(k) not in seen:
-                seen.add(normalize_term(k))
-                keywords.append(k)
-        if len(keywords) > L["keywords"] or any(len(k) > L["keyword"] for k in keywords):
-            raise ValidationError(f"키워드는 관심사마다 {L['keywords']}개, 각 {L['keyword']}자 이하여야 합니다.")
-        cleaned.append({"name": name, "keywords": keywords})
-    return cleaned
-
-
 def validate_quiz_request(data):
     """퀴즈 요청(POST /api/study/quiz): 노트 ID 문자열과 선택 필드 section_index(0 이상 정수, 그 구간 한 문항).
     (post_id, section_index 또는 None)을 돌려준다."""

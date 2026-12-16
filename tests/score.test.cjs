@@ -8,14 +8,14 @@ const { all, byClass, tick, ok, setup } = require("./helpers/fake-dom.cjs");
 const id = (c) => c.repeat(24);
 const row = (c, title, status, score) => ({ id: id(c), title, status, score, last_checked_at: null, updated_after_check: false, quiz_available: true });
 const notes = [row("a", "TCP", "review", 45), row("b", "소켓", "unchecked", 50), row("c", "긴 노트", "checked", 52.5)];
-const profile = ok({ goal: "interview", interests: [{ name: "네트워크", keywords: [] }] });
 
-async function guide(data) {
+// 가이드 첫 그래프는 태그 범주 그래프(tests/guide.test.cjs). 노트 노드 계약은 태그 'T' 범주를 열어 확인한다.
+async function guide(data, { drill = true } = {}) {
   const env = await setup("#/assistant");
-  env.pending[0].resolve(ok({ goal: "interview", notes: data }));
+  env.pending[0].resolve(ok({ notes: data.map((n) => ({ tags: ["T"], ...n })) }));
   env.pending[1].resolve(ok({ links: [], min_score: 0.8 }));
-  env.pending[2].resolve(profile);
   await tick(); await tick();
+  if (drill) byClass(env.root, "guide-tag-node")[0].listeners.click();
   return env;
 }
 
@@ -35,30 +35,25 @@ test("가이드: 다음 학습은 상태와 무관하게 점수가 가장 낮은
   assert.match(byClass(env.root, "guide-next")[0].textContent, /TCP[\s\S]*최근 퀴즈 이해함 · 학습 점수 40점/);
 });
 
-test("가이드: 그래프 밖 나머지 노트 목록도 점수를 보인다", async () => {
+test("가이드: 범주 노트가 다섯 개를 넘어도 모든 노드가 점수를 가진다(접힌 나머지 목록 없음)", async () => {
   const many = ["d", "e", "f", "g", "h", "i"].map((c, i) => row(c, `노트 ${c}`, "unchecked", 50 + i));
   const env = await guide(many);
-  const rows = byClass(env.root, "guide-note-meta");
-  assert.deepEqual(rows.map((r) => r.textContent), ["미확인 · 학습 점수 55점"]);
+  assert.deepEqual(byClass(env.root, "guide-node-score").map((n) => n.textContent), ["50점", "51점", "52점", "53점", "54점", "55점"]);
+  assert.equal(byClass(env.root, "guide-note-meta").length, 0);
 });
 
-test("가이드: 관심사 카드의 다음에 볼 노트에도 점수를 보인다", async () => {
-  const env = await guide(notes);
-  const direction = env.pending.at(-1);
-  assert.equal(direction.url, "/api/study/direction");
-  const review = [{ id: id("a"), title: "TCP", status: "review", score: 45, updated_after_check: false, match: [{ term: "네트워크", by: "tag" }] }];
-  direction.resolve(ok({ goal: "interview", unmatched_count: 0, new_topics: [], interests: [{ name: "네트워크", terms: ["네트워크"],
-    uncovered_terms: [], status_counts: { review: 1, unchecked: 0, checked: 0 }, notes: review, review }] }));
-  await tick();
-  const [list] = byClass(env.root, "interest-note-list");
-  assert.deepEqual(byClass(list, "guide-note-score").map((n) => n.textContent), ["45점"]);
+test("가이드: 태그 노드는 속한 노트 점수 평균(정수 반올림)을 보인다", async () => {
+  const env = await guide(notes, { drill: false });
+  const [tag] = byClass(env.root, "guide-tag-node");
+  assert.equal(byClass(tag, "guide-node-score")[0].textContent, "49점"); // (45+50+52.5)/3 = 49.17
+  assert.match(tag.getAttribute("aria-label"), /평균 학습 점수 49점/);
 });
 
-const S = (index, title, verdict, score) => ({ index, title, verdict, heading: index, score });
+const S = (index, title, level, score, answered = level === "incomplete" ? 0 : 1) => ({ index, title, level, answered, heading: index, score });
 const detail = (over = {}) => ({
-  goal: "interview", checks: [], related: [], neighbors: [], links_available: true,
+  checks: [], related: [], neighbors: [], links_available: true,
   concept: { id: id("a"), title: "TCP", tags: [], status: "review", last_checked_at: null, updated_after_check: false, quiz_available: true, score: 52.5 },
-  sections: [S(0, "연결", "partial", 55), S(1, "흐름", null, 50)],
+  sections: [S(0, "연결", "understood", 55, 2), S(1, "흐름", "incomplete", 50)],
   score: { value: 52.5, checked: 1, total: 2 },
   questions: [{ id: "k1", question: "연결?", answer: "a", verdict: "partial", feedback_html: "<p>f</p>", created_at: "2026-12-12T00:00:00.000Z",
     same_version: true, section: { index: 0, total: 2, title: "연결" } },
@@ -82,7 +77,7 @@ test("개념 상세: 노트 점수 x / 100(정수 반올림)과 구간별 점수
   const blocks = byClass(env.root, "concept-section-block");
   assert.deepEqual(blocks.map((b) => byClass(b, "concept-section-score")[0].textContent), ["55점", "50점"]);
   assert.deepEqual(blocks.map((b) => byClass(b, "concept-section-count")[0].textContent), ["질문 2개", "기록 없음"]);
-  const fresh = await concept(detail({ sections: [S(0, "연결", null, 50)], score: { value: 50, checked: 0, total: 1 }, questions: [] }));
+  const fresh = await concept(detail({ sections: [S(0, "연결", "incomplete", 50)], score: { value: 50, checked: 0, total: 1 }, questions: [] }));
   assert.equal(byClass(fresh.root, "concept-score")[0].textContent, "점수 50 / 100"); // 확인 전에도 시작 점수 50
 });
 

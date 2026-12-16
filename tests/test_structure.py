@@ -10,7 +10,7 @@ JS = BOARD / "static" / "js"
 API_MODULES = ["posts_api.py", "uploads_api.py", "rag_api.py", "graph_api.py", "study_api.py"]
 LOWER_MODULES = ["posts_store.py", "posts_validation.py", "rendering.py", "image_store.py",
                  "rag_documents.py", "rag_index.py", "rag_answer.py", "graph_links.py",
-                 "study.py", "study_store.py", "term_vectors.py", "sections.py", "posts_service.py"]
+                 "study.py", "study_store.py", "sections.py", "posts_service.py"]
 
 
 def imported_modules(path):
@@ -66,7 +66,7 @@ def test_rendering_and_validation_do_not_touch_storage():
 # --- 프런트엔드 ---
 
 JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js", "math.js",
-              "assistant.js", "graph_layout.js", "guide.js", "settings.js", "concept.js", "ask.js"]
+              "assistant.js", "graph_layout.js", "guide.js", "concept.js", "ask.js"]
 
 
 def js_imports(name):
@@ -110,7 +110,8 @@ def test_frontend_modules_have_no_import_cycles():
         assert graph[low] <= {"dom.js"}, (low, graph[low])
 
 
-def test_header_menu_has_guide_and_separate_settings_link():
+def test_header_menu_has_guide_and_no_settings_link():
+    # 학습 목적·관심사 설정 화면은 없앴다(2026-12-16 사용자 확정).
     html = (BOARD / "static" / "index.html").read_text()
     assert re.search(r'<a href="#/assistant" aria-label="학습 가이드">', html)
-    assert re.search(r'<a href="#/settings" aria-label="학습 설정">', html)
+    assert "#/settings" not in html and not (JS / "settings.js").exists()

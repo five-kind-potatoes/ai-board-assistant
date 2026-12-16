@@ -10,7 +10,6 @@ BODY = "# 연결\n\nSYN 다음 SYN-ACK.\n\n# 흐름\n\n윈도 크기로 조절�
 def test_section_quiz_asks_only_that_section_and_its_token_records_that_section(guide):  # noqa: F811
     app, client, chat, _ = guide
     post = make_post(client, "TCP", BODY)
-    client.put("/api/study/profile", json={"goal": "interview"})
     res = client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": 1})
     assert res.status_code == 200
     quiz = res.get_json()
@@ -31,7 +30,6 @@ def test_section_quiz_asks_only_that_section_and_its_token_records_that_section(
 def test_section_quiz_does_not_advance_the_rotating_session(guide):  # noqa: F811
     _, client, _, _ = guide
     post = make_post(client, "TCP", BODY)
-    client.put("/api/study/profile", json={"goal": "interview"})
     assert client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": 2}).status_code == 200
     plain = client.post("/api/study/quiz", json={"post_id": post["id"]}).get_json()
     assert [q["section"]["index"] for q in plain["questions"]] == [0, 1, 2]  # 첫 회전 세션 그대로(offset 0)
@@ -41,7 +39,6 @@ def test_section_quiz_does_not_advance_the_rotating_session(guide):  # noqa: F81
 def test_section_quiz_rejects_bad_index_without_llm_call(guide):  # noqa: F811
     _, client, chat, _ = guide
     post = make_post(client, "TCP", BODY)
-    client.put("/api/study/profile", json={"goal": "interview"})
     for bad in ("1", -1, True, 1.0, None):
         res = client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": bad})
         assert res.status_code == 400, bad

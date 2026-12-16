@@ -1,4 +1,4 @@
-"""학습 가이드 저장: 한 사람용 학습 목적·관심사(`study_profile`)와 확인 기록(`study_checks`, 같은 질문은 최신 1건 갱신).
+"""학습 가이드 저장: 확인 기록(`study_checks`, 같은 질문은 최신 1건 갱신).
 게시글 note나 RAG 색인과 분리해 확인 기록이 노트 근거로 다시 쓰이지 않게 한다."""
 from .posts_store import _iso, _now, _object_id
 from .study import question_key
@@ -6,27 +6,11 @@ from .study import question_key
 
 class StudyStore:
     def __init__(self, db):
-        self._profile, self._checks = db["study_profile"], db["study_checks"]
+        # 옛 학습 목적·관심사 문서(study_profile)는 더 읽거나 쓰지 않는다(지우지도 않는다).
+        self._checks = db["study_checks"]
         self._quiz_cursor = db["study_quiz_cursor"]
         # 새 퀴즈로 발급한 질문(미응답 포함). 노트·정규화 질문마다 하나: 같은 질문을 다시 내지 않는 원자적 예약.
         self._issued, self._issued_ready = db["study_quiz_questions"], False
-
-    def get_goal(self):
-        doc = self._profile.find_one({"_id": "default"})
-        return (doc or {}).get("goal")  # 관심사만 저장된 문서에는 goal이 없다
-
-    def set_goal(self, goal):
-        self._profile.update_one({"_id": "default"}, {"$set": {"goal": goal, "updated_at": _now()}}, upsert=True)
-        return goal
-
-    def get_interests(self):
-        doc = self._profile.find_one({"_id": "default"}, {"interests": 1})
-        return (doc or {}).get("interests", [])
-
-    def set_interests(self, interests):
-        # goal과 다른 필드만 덮어써 목적·관심사 저장이 서로 지우지 않는다.
-        self._profile.update_one({"_id": "default"}, {"$set": {"interests": interests, "updated_at": _now()}}, upsert=True)
-        return interests
 
     def next_quiz_offset(self, post_id, goal, version):
         """동일 노트·목적·버전의 다음 세션을 순환(원자적 증가)."""

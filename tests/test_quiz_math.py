@@ -9,7 +9,6 @@ MATH = '<span class="math inline">x^2</span>'
 def test_quiz_retry_and_concept_cards_carry_escaped_question_html_with_math(guide):  # noqa: F811
     app, client, chat, _ = guide
     post = make_post(client)
-    client.put("/api/study/profile", json={"goal": "interview"})
     chat.replies["quiz"] = QUESTION
     quiz = client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": 0}).get_json()
     [q] = quiz["questions"]

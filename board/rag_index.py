@@ -37,12 +37,6 @@ class GeminiEmbedder:
     def query(self, text):
         return self._embed([f"task: question answering | query: {text}"])[0]
 
-    def terms(self, texts):
-        """관심사 유사 매칭용 짧은 문자열(용어·태그·제목) → 같은 순서의 벡터. 양쪽 모두 같은 형식(대칭)이다.
-        합성 용어 쌍 보정에서 sentence similarity·평문 형식은 AI↔LLM이 무관 쌍보다 낮아 classification 형식을 쓴다(docs/LEARNING_GUIDE_UI.md)."""
-        items = [f"task: classification | query: {t}" for t in texts]
-        return [v for i in range(0, len(items), BATCH) for v in self._embed(items[i:i + BATCH])]
-
     def _embed(self, texts):
         # 문자열 목록을 그대로 넘기면 하나로 합친 벡터 1개가 나온다. 입력마다 Content로 감싸야 따로 나온다.
         contents = [types.Content(parts=[types.Part.from_text(text=t)]) for t in texts]

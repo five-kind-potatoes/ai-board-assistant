@@ -27,10 +27,45 @@ def rec(n, question, verdict, section=0, version="v1", goal="interview", post="p
 SECTIONS = ["# 앞\n가\n", "# 뒤\n나\n"]
 
 
-def test_section_starts_at_50_each_distinct_question_adds_10_and_current_verdict_deducts():
+# --- 2026-12-16 사용자 정정: 질문 하나의 최종 순증감 = 이해함 +10, 부분 이해 −15, 아직 아님 −30 ---
+
+def test_each_question_net_change_is_plus10_minus15_minus30():
+    for verdict, expected in (("understood", 60), ("partial", 35), ("not_yet", 20)):
+        board = concept_board([rec(1, "a?", verdict)], SECTIONS, "v1")
+        assert [s["score"] for s in board["sections"]] == [expected, 50], verdict
+    # 앞 구간 50 + 10 − 15 − 30 = 15, 노트 = (15 + 50) / 2
     board = concept_board([rec(3, "c?", "not_yet"), rec(2, "b?", "partial"), rec(1, "a?", "understood")], SECTIONS, "v1")
-    # 앞 구간: 50 + 3×10 − 15(partial) − 30(not_yet) = 35, 뒤 구간: 질문 없음 50
-    assert [s["score"] for s in board["sections"]] == [35, 50]
+    assert [s["score"] for s in board["sections"]] == [15, 50] and board["score"]["value"] == 32.5
+
+
+def test_section_level_is_incomplete_without_records_else_by_score_30_50():
+    from board.study import section_level
+    assert section_level(50, 0) == "incomplete"  # 기록 없음: 점수 50이어도 미완료
+    assert [section_level(s, 1) for s in (0, 30, 31, 50, 51, 100)] == [
+        "not_yet", "not_yet", "partial", "partial", "understood", "understood"]
+
+
+def test_board_section_level_follows_score_and_keeps_question_verdicts_on_cards():
+    def first(checks):
+        return concept_board(checks, SECTIONS, "v1")["sections"][0]
+    # 30: 이해함 + 아직 아님(50 + 10 − 30) → 아직 아님. 최신 질문 판단(이해함)과 다르다.
+    s = first([rec(2, "b?", "understood"), rec(1, "a?", "not_yet")])
+    assert (s["score"], s["level"], s["answered"]) == (30, "not_yet", 2) and "verdict" not in s
+    # 50: 이해함 3 + 아직 아님 1 → 부분 완료
+    s = first([rec(4, "d?", "understood"), rec(3, "c?", "understood"), rec(2, "b?", "understood"), rec(1, "a?", "not_yet")])
+    assert (s["score"], s["level"]) == (50, "partial")
+    # 55: 이해함 2 + 부분 이해 1 → 이해 완료(최신 질문은 부분 이해)
+    board = concept_board([rec(3, "c?", "partial"), rec(2, "b?", "understood"), rec(1, "a?", "understood")], SECTIONS, "v1")
+    assert (board["sections"][0]["score"], board["sections"][0]["level"]) == (55, "understood")
+    assert [q["verdict"] for q in board["questions"]] == ["partial", "understood", "understood"]  # 카드 판단은 그대로
+    assert (board["sections"][1]["level"], board["sections"][1]["answered"]) == ("incomplete", 0)
+    assert board["score"]["checked"] == 1
+    # 다른 버전·구간 없는 기록만 있는 구간은 미완료(점수에도 상태에도 들지 않는다)
+    s = first([rec(2, "옛?", "understood", version="old"), rec(1, "구간 없음?", "not_yet", section=None)])
+    assert (s["score"], s["level"], s["answered"]) == (50, "incomplete", 0)
+
+
+def test_note_score_is_average_of_sections_including_unanswered_50():
     board = concept_board([rec(2, "b?", "understood"), rec(1, "a?", "understood")], SECTIONS, "v1")
     assert [s["score"] for s in board["sections"]] == [70, 50]
     assert board["score"] == {"value": 60, "checked": 1, "total": 2}  # 노트 = 구간 평균(미확인 50 포함)
@@ -39,20 +74,21 @@ def test_section_starts_at_50_each_distinct_question_adds_10_and_current_verdict
 def test_reanswer_of_same_question_replaces_deduction_without_second_bonus():
     # 같은 (버전, 구간, 질문)의 과거 중복 기록은 최신 1건만 센다: not_yet → understood로 회복, +10은 한 번
     board = concept_board([rec(3, "a?", "understood"), rec(2, "a?", "not_yet"), rec(1, "a?", "partial")], SECTIONS, "v1")
-    assert board["sections"][0]["score"] == 60 and board["sections"][0]["verdict"] == "understood"
+    assert board["sections"][0]["score"] == 60 and board["sections"][0]["level"] == "understood"
+    assert board["sections"][0]["answered"] == 1
     [card] = board["questions"]
     assert card["id"] == "c3" and "attempts" not in card  # 화면도 질문별 최신 1건만
 
 
 def test_scores_are_clamped_per_section_after_summing_in_any_order():
-    many_wrong = [rec(n, f"q{n}?", "not_yet") for n in range(9, 0, -1)]  # 50 + 9×(10−30) = −130 → 0
+    many_wrong = [rec(n, f"q{n}?", "not_yet") for n in range(9, 0, -1)]  # 50 − 9×30 = −220 → 0
     assert concept_board(many_wrong, SECTIONS, "v1")["sections"][0]["score"] == 0
     many_right = [rec(n, f"q{n}?", "understood") for n in range(9, 0, -1)]  # 50 + 90 = 140 → 100
     assert concept_board(many_right, SECTIONS, "v1")["sections"][0]["score"] == 100
     # 마지막에 한 번만 자른다: 순서와 무관(먼저 −가 쌓여도 0에서 멈췄다 다시 오르지 않는다)
-    # 50 − 3×20 + 6×10 = 50 (단계마다 자르면 0에서 다시 올라 60이 된다)
+    # 50 − 3×30 + 6×10 = 20 (단계마다 자르면 0에서 다시 올라 60이 된다)
     mixed = [rec(n, f"w{n}?", "not_yet") for n in range(3, 0, -1)] + [rec(n, f"r{n}?", "understood") for n in range(9, 3, -1)]
-    assert concept_board(sorted(mixed, key=lambda c: c["created_at"], reverse=True), SECTIONS, "v1")["sections"][0]["score"] == 50
+    assert concept_board(sorted(mixed, key=lambda c: c["created_at"], reverse=True), SECTIONS, "v1")["sections"][0]["score"] == 20
 
 
 def test_other_version_legacy_and_out_of_range_records_do_not_score():
@@ -80,7 +116,7 @@ def test_status_carries_note_score_and_orders_low_score_first_then_status_newest
               scored("old", "w?", "partial", 4, version="stale")]  # 버전이 다른 기록: 상태는 review, 점수는 50
     rows = study_status(notes, list(reversed(checks)), "interview")
     assert [(r["id"], r["score"], r["status"]) for r in rows] == [
-        ("bad", 40, "review"), ("half", 47.5, "review"), ("old", 50, "review"), ("fresh", 50, "unchecked"), ("ok", 55, "checked")]
+        ("bad", 35, "review"), ("half", 42.5, "review"), ("old", 50, "review"), ("fresh", 50, "unchecked"), ("ok", 55, "checked")]
     # 목적이 다르거나 없으면 기록이 점수에 들지 않는다
     assert all(r["score"] == 50 for r in study_status(notes, checks, "exam"))
     assert all(r["score"] == 50 for r in study_status(notes, checks, None))
@@ -89,7 +125,7 @@ def test_status_carries_note_score_and_orders_low_score_first_then_status_newest
 def test_status_counts_only_latest_of_duplicate_question_records():
     checks = [scored("p", "a?", "not_yet", 1), scored("p", "a?", "understood", 2), scored("p", "b?", "partial", 3, section=1)]
     [row] = study_status([note("p")], checks, "interview")
-    assert row["score"] == 52.5  # 앞 60(최신 understood, +10 한 번), 뒤 45(partial 50+10−15) → 평균 52.5
+    assert row["score"] == 47.5  # 앞 60(최신 understood, +10 한 번), 뒤 35(partial 50−15) → 평균 47.5
 
 
 def test_related_notes_follow_score_priority_before_evidence():
@@ -112,7 +148,6 @@ def judged(verdict, feedback="피드백"):
 
 def first_answer(app, client, chat, verdict="not_yet"):
     post = make_post(client, "TCP", TWO)
-    client.put("/api/study/profile", json={"goal": "interview"})
     q = client.post("/api/study/quiz", json={"post_id": post["id"], "section_index": 0}).get_json()
     chat.replies["judge"] = judged(verdict, "처음 피드백")
     assert client.post("/api/study/checks", json=answer_payload(q, answer="처음 답")).status_code == 201
@@ -125,7 +160,7 @@ def test_reanswer_updates_latest_record_in_place_and_recovers_score_without_seco
     app, client, chat, _ = guide
     post, q, doc = first_answer(app, client, chat)
     concept = client.get(f"/api/study/concepts/{post['id']}").get_json()
-    assert [s["score"] for s in concept["sections"]] == [30, 50] and concept["concept"]["score"] == 40
+    assert [s["score"] for s in concept["sections"]] == [20, 50] and concept["concept"]["score"] == 35
     issued = retry(client, post["id"], str(doc["_id"])).get_json()
     chat.replies["judge"] = judged("understood", "다시 본 피드백")
     for answer in ("고친 답", "한 번 더 고친 답"):  # 같은 확인값으로 다시 내도(재제출) 기록은 하나
@@ -160,7 +195,7 @@ def test_reanswer_keeps_older_duplicate_records_and_other_goal_records_untouched
     assert docs[doc["_id"]]["answer"] == "새 답"  # 최신 1건만 고친다
     assert docs[older["_id"]] == older and docs[other_goal["_id"]] == other_goal
     concept = client.get(f"/api/study/concepts/{post['id']}").get_json()
-    assert [c["answer"] for c in concept["questions"]] == ["새 답"] and concept["sections"][0]["score"] == 45
+    assert [c["answer"] for c in concept["questions"]] == ["새 답"] and concept["sections"][0]["score"] == 35
 
 
 @needs_mongo
@@ -192,7 +227,6 @@ def issued_docs(app):
 def test_unanswered_issued_question_is_not_issued_again_and_exhaustion_is_explicit_409(guide):  # noqa: F811
     app, client, chat, _ = guide
     post = make_post(client, "TCP", TWO)
-    client.put("/api/study/profile", json={"goal": "interview"})
     chat.replies["quiz"] = "SYN 다음에 오는 단계는?"
     first = section_quiz(client, post)
     assert first.status_code == 200 and first.get_json()["question"] == "SYN 다음에 오는 단계는?"
@@ -215,7 +249,6 @@ def test_unanswered_issued_question_is_not_issued_again_and_exhaustion_is_explic
 def test_regenerates_until_unique_and_blocks_previously_answered_questions_of_any_goal_including_legacy(guide):  # noqa: F811
     app, client, chat, _ = guide
     post = make_post(client, "TCP", TWO)
-    client.put("/api/study/profile", json={"goal": "interview"})
     # 발급 기록 없이 예전에 저장된 답변 기록(다른 목적, 구간·버전 정보 없음)도 '이전 퀴즈 내역'이다
     app.extensions["study_store"].add_check({"post_id": post["id"], "goal": "exam", "question": "예전 질문?",
                                              "answer": "a", "verdict": "partial", "feedback": "f"})
@@ -230,7 +263,6 @@ def test_session_returns_only_unique_questions_and_fails_explicitly_when_none(gu
     app, client, chat, _ = guide
     three = "# 가\n가 내용\n\n# 나\n나 내용\n\n# 다\n다 내용\n"
     post = make_post(client, "세 구간", three)
-    client.put("/api/study/profile", json={"goal": "interview"})
     chat.replies["quiz"] = ["첫 질문?", "첫 질문?", "첫 질문?", "첫 질문?", "둘째 질문?", "첫 질문?"]
     res = client.post("/api/study/quiz", json={"post_id": post["id"]})
     assert res.status_code == 200
@@ -248,7 +280,6 @@ def test_session_returns_only_unique_questions_and_fails_explicitly_when_none(gu
 def test_llm_failure_mid_session_is_503_and_releases_this_requests_reservations(guide):  # noqa: F811
     app, client, chat, _ = guide
     post = make_post(client, "두 구간", TWO)
-    client.put("/api/study/profile", json={"goal": "interview"})
     chat.replies["quiz"] = ["보여 주지 못한 질문?", RuntimeError("생성 실패")]
     assert client.post("/api/study/quiz", json={"post_id": post["id"]}).status_code == 503
     assert issued_docs(app) == []  # 사용자에게 보이지 않은 질문은 예약을 풀어 이후에 낼 수 있다
@@ -271,12 +302,3 @@ def test_reanswer_reissues_the_recorded_question_without_uniqueness_block(guide)
     app, client, chat, _ = guide
     post, q, doc = first_answer(app, client, chat)
     assert retry(client, post["id"], str(doc["_id"])).status_code == 200  # 같은 질문 다시 답하기는 새 퀴즈가 아니다
-
-
-def test_interest_review_takes_lowest_scores_even_if_latest_status_is_understood():
-    from board.study import interest_analysis
-    rows = [{"id": i, "title": f"네트워크 {i}", "status": st, "updated_after_check": False, "last_checked_at": None,
-             "quiz_available": True, "score": v} for i, st, v in [("low", "checked", 40), ("mid", "unchecked", 50),
-                                                                   ("hi", "review", 55), ("top", "checked", 90)]]
-    [net] = interest_analysis([{"name": "네트워크", "keywords": []}], rows, {})["interests"]
-    assert [n["id"] for n in net["review"]] == ["low", "mid", "hi"]  # 점수 낮은 순 상위 3개(상태로 거르지 않는다)

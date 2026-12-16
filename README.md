@@ -7,7 +7,7 @@ Markdown 학습 노트를 모아 읽고 연결하며, 노트 근거 질문과 �
 
 ## 1. 프로젝트 소개
 
-노트 하나를 게시글 하나로 저장한다. 홈에서는 내용 유사도 연결을 따라 노트를 탐색하고, 노트 상세에서는 일반 개념을 AI에 물을 수 있다. `노트 질문`은 저장된 글을 검색해 출처 있는 답변을 제공한다. 학습 가이드는 퀴즈 기록으로 계산한 노트별 점수·상태와 관심사별 다음 학습을 보여 준다. **AI 판단이나 점수가 노트 전체 숙달을 증명하지는 않는다.**
+노트 하나를 게시글 하나로 저장한다. 홈에서는 내용 유사도 연결을 따라 노트를 탐색하고, 노트 상세에서는 일반 개념을 AI에 물을 수 있다. `노트 질문`은 저장된 글을 검색해 출처 있는 답변을 제공한다. 학습 가이드는 퀴즈 기록으로 계산한 노트별 점수·상태, 다음 학습, 태그 그래프(태그 노드 클릭 시 그 태그의 노트 그래프)를 보여 준다. **AI 판단이나 점수가 노트 전체 숙달을 증명하지는 않는다.**
 
 ## 2. 사용 기술
 
@@ -44,7 +44,7 @@ MongoDB가 없다면 별도 로컬 인스턴스를 준비한다. 예: `docker ru
 | `MONGO_URI`, `MONGO_DB_NAME` | `mongodb://127.0.0.1:27017`, `ai_board` |
 | `GEMINI_API_KEY` | AI·색인 기능용 키(미설정 시 해당 기능 사용 불가) |
 | `RAG_CHROMA_DIR`, `UPLOAD_DIR` | Flask `instance/chroma`, `instance/uploads`(Git 제외) |
-| `RAG_MIN_SCORE`, `INTEREST_SIMILAR_MIN` | `0.64`(RAG 조각별 근거), `0.87`(관심사 용어 유사도): 데이터 확대 후 재검토할 값 |
+| `RAG_MIN_SCORE` | `0.64`(RAG 조각별 근거): 데이터 확대 후 재검토할 값. 관심사 유사도용 `INTEREST_SIMILAR_MIN`은 관심사 기능과 함께 제거됨 |
 | `RAG_EMBEDDING_MODEL`, `RAG_EMBEDDING_DIMENSIONS`, `RAG_CHAT_MODEL` | `.env.example`의 Gemini 모델·차원 기본값. embedding 모델/차원 변경 시 서버를 내리고 색인을 재생성 |
 | `BOARD_API_URL`, `BOARD_API_TIMEOUT` | MCP 서버가 접속할 게시판 서버(로컬 http 원점만, 기본 `http://127.0.0.1:5001`)와 요청 제한 시간(초, 기본 120) |
 | `TEST_MONGO_URI` | MongoDB가 필요한 테스트 실행 시에만 지정 |
@@ -69,9 +69,9 @@ MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [�
 | `#/` | 노트 그래프(작은 점, 제목은 그 노드 호버·키보드 포커스 때 표시). 연결선은 본문 내용 유사도 추천이며, 점은 학습 점수 온도 색이지만 **점수 숫자는 없음**. 휠 확대·축소, Tab/Enter 이동 유지 |
 | `#/list`, `#/posts/{id}` | 노트 목록과 Markdown 본문·note·AI 일반 설명. 설명을 확인한 뒤 AI note 초안을 저장할 수 있음 |
 | `#/new`, `#/posts/{id}/edit` | 화면 높이 안 2열 작성·수정(왼쪽 본문·첨부, 오른쪽 제목·태그·수정 제안 상자·저장, 문서 스크롤 없이 내부 스크롤, 좁은 화면은 본문/검토 전환), 이미지 첨부와 AI 내용 점검 **제안**(새 글은 점검 때 제목·태그도 입력칸에 채움, 수정 화면은 내용 제안만). 제안 상자의 변경 카드에서 명시적으로 선택한 항목만 저장 전 초안에 적용하고 한 건씩 되돌릴 수 있음. 새 글은 본문만 쓴 뒤 `AI 점검하기`로 오른쪽 제목·태그 자리를 채우고(아직 저장 안 함) 고친 뒤 `최종 저장`해야 생성, AI 없이 `직접 입력`도 가능. 수정은 수동 제안 |
-| `#/assistant` | 학습 점수 낮은 순 추천 5개, 평균 학습 온도, 관심사별 방향. 그래프 점수는 해당 노드 호버·키보드 포커스 때만 표시 |
-| `#/assistant/concepts/{id}` | 노트 구간별 퀴즈·기록·점수, 현재 노드와 **직접 연결된 노트만** 그리는 관련 그래프 |
-| `#/settings`, `#/ask` | 학습 목적·관심사 설정 / 노트 근거 RAG 질문과 참고 글 |
+| `#/assistant` | 평균 학습 온도·다음 학습(기본은 전체 노트, 태그를 열면 그 태그의 노트만 기준), 태그 그래프(모든 태그가 노드, 같은 노트에 함께 붙은 태그만 선, 태그 온도 = 그 태그 노트 점수 평균). 태그를 누르면 같은 영역이 그 태그의 **전체 노트** 그래프로 바뀌고 `← 태그 그래프`로 돌아오면 전체 기준 복원. 점수는 호버·키보드 포커스 때만 표시 |
+| `#/assistant/concepts/{id}` | 노트 구간별 퀴즈·기록·구간 상태·점수, 현재 노드와 **직접 연결된 노트만** 그리는 관련 그래프 |
+| `#/ask` | 노트 근거 RAG 질문과 참고 글. (`#/settings` 학습 목적·관심사 화면은 제거됨) |
 
 세 화면 공통 노드·레이블 기준은 [학습 가이드 UI](docs/LEARNING_GUIDE_UI.md#그래프-노드레이블-통일-2026-12-15), 페이지별 배치·데이터 기준은 [아키텍처 4절](docs/ARCHITECTURE.md#4-페이지별-구조와-기준)을 따른다.
 
@@ -84,8 +84,8 @@ MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [�
 | 게시글·note | `/api/posts` (GET·POST), `/api/posts/{id}` (GET·PUT·DELETE), `/api/posts/{id}/comments` (POST), `/api/posts/{id}/comments/{note_id}` (PUT·DELETE) |
 | 업로드·AI 작성 제안 | `/api/uploads` (POST), `/uploads/{name}` (GET), `/api/editor/suggest` (POST) |
 | 노트 질문·설명 | `/api/rag/ask` (POST, 호환 경로), `/api/rag/posts/{id}` (GET, 글별 색인 상태),  `/api/study/ask` (POST, 현재 `#/ask` 화면), `/api/explain` (POST), `/api/explain/note-draft` (POST) |
-| 그래프·학습 설정 | `/api/graph/links` (GET), `/api/graph/posts/<id>/links` (GET, 글 하나의 연결), `/api/study/profile` (GET·PUT), `/api/study/interests` (PUT) |
-| 학습 상태·방향·개념 | `/api/study/status` (GET), `/api/study/direction` (GET), `/api/study/concepts/{id}` (GET), `/api/study/concepts/{id}/related-topics` (POST, 화면 미사용) |
+| 그래프 | `/api/graph/links` (GET), `/api/graph/posts/<id>/links` (GET, 글 하나의 연결) |
+| 학습 상태·개념 | `/api/study/status` (GET, 노트별 `tags` 포함), `/api/study/concepts/{id}` (GET), `/api/study/concepts/{id}/related-topics` (POST, 화면 미사용) |
 | 퀴즈·판단 | `/api/study/quiz` (POST), `/api/study/checks` (POST), `/api/study/concepts/{id}/checks/{check_id}/retry` (POST) |
 
 `/api/agent/run`은 **미구현**이다(MCP는 HTTP 경로가 아니라 stdio 프로세스). `GET /api/rag/posts/{id}`는 그 글의 현재 내용 색인 여부를 읽기 전용으로 알려 준다. 오류 응답은 `{"error": {"code", "message"}}` 형태다.
@@ -93,8 +93,8 @@ MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [�
 ## 6. 데이터 구조
 
 - **`posts`:** 제목·Markdown 본문·태그·작성자·시각과 `comments` 배열을 한 문서에 둔다. 화면에서는 `comments`를 **note**라 부른다.
-- **학습 기록:** `study_profile`(목적·관심사), `study_checks`(퀴즈 판단), `study_quiz_questions`(발급 질문 예약)는 게시글과 분리한다. 확인 기록은 RAG 근거로 색인하지 않는다.
-- **검색·이미지:** Chroma에는 검색 조각과 관심사 용어 벡터를 별도 컬렉션으로 두고, 이미지는 파일 폴더에 저장한다. 세부 필드는 [아키텍처 5·7절](docs/ARCHITECTURE.md#5-게시글note-데이터-형태)을 따른다.
+- **학습 기록:** `study_checks`(퀴즈 판단), `study_quiz_questions`(발급 질문 예약)는 게시글과 분리한다. 단일 점수는 과거 `interview` 기록을 내부 `RECORD_GOAL='interview'`로 읽는다(목적 선택 없음). 옛 `study_profile`은 더 읽거나 쓰지 않고 지우지도 않는다. 확인 기록은 RAG 근거로 색인하지 않는다.
+- **검색·이미지:** Chroma에는 검색 조각 벡터를 두고, 이미지는 파일 폴더에 저장한다. 세부 필드는 [아키텍처 5·7절](docs/ARCHITECTURE.md#5-게시글note-데이터-형태)을 따른다.
 
 ## 7. RAG 구현 방식
 

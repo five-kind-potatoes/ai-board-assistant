@@ -10,12 +10,13 @@ const { all, byClass, tick, ok, setup } = require("./helpers/fake-dom.cjs");
 const id = (c) => c.repeat(24);
 const row = (c, title, status, score) => ({ id: id(c), title, status, score, last_checked_at: null, updated_after_check: false, quiz_available: true });
 
-async function guide(notes, interests = [{ name: "네트워크", keywords: [] }]) {
+// 가이드 첫 그래프는 태그 범주 그래프(tests/guide.test.cjs). 태그 없는 fixture는 'T'로 묶고, drill이면 그 범주 노트 그래프를 연다.
+async function guide(notes, { drill = true } = {}) {
   const env = await setup("#/assistant");
-  env.pending[0].resolve(ok({ goal: "interview", notes }));
+  env.pending[0].resolve(ok({ notes: notes.map((n) => ({ tags: ["T"], ...n })) }));
   env.pending[1].resolve(ok({ links: [], min_score: 0.8 }));
-  env.pending[2].resolve(ok({ goal: "interview", interests }));
   await tick(); await tick();
+  if (drill && notes.length) byClass(env.root, "guide-tag-node")[0].listeners.click();
   return env;
 }
 
@@ -83,28 +84,21 @@ test("추천 행성 노드는 각 노트 점수의 온도 색과 점수 숫자(�
   assert.doesNotMatch(css, /\.guide-map-node\.status-(review|checked|unchecked) \.dot/); // 상태별 점 모양·색 없음
 });
 
-test("같은 가이드의 다음 학습·나머지 목록·관심사 카드 점도 점수 온도이고, 관심사 머리는 평균 온도, 각주는 학습 점수 온도를 설명한다", async () => {
-  const notes = [row("a", "A", "review", 20), ...["b", "c", "d", "e", "f"].map((c, i) => row(c, c, "unchecked", 50 + i))];
-  const env = await guide(notes);
+test("같은 가이드의 다음 학습·태그 노드·범주 노트 노드도 점수 온도이고, 태그 노드는 속한 노트 평균 온도, 안내는 학습 점수 온도를 설명한다", async () => {
+  const notes = [row("a", "A", "review", 20), ...["b", "c", "d", "e", "f"].map((c, i) => row(c, c, "unchecked", 50 + i))]
+    .map((n, i) => ({ ...n, tags: i < 2 ? ["네트워크"] : [] }));
+  const env = await guide(notes, { drill: false });
   const { scoreColor } = env.module("guide.js");
   const [next] = byClass(env.root, "guide-next");
   assert.equal(byClass(next, "guide-temp-mark")[0].style.vars["--guide-temp"], scoreColor(20));
   assert.equal(byClass(next, "guide-status-mark").length, 0);
-  const [rest] = byClass(env.root, "guide-note-list");
-  assert.equal(byClass(rest, "guide-temp-mark")[0].style.vars["--guide-temp"], scoreColor(54));
-  const direction = env.pending.at(-1);
-  const matched = notes.slice(0, 2).map((n) => ({ ...n, match: [{ term: "네트워크", by: "tag" }] }));
-  direction.resolve(ok({ goal: "interview", unmatched_count: 4, new_topics: [], interests: [{ name: "네트워크", terms: ["네트워크"],
-    uncovered_terms: [], status_counts: { review: 1, unchecked: 1, checked: 0 }, notes: matched, review: matched }] }));
-  await tick();
-  const [card] = byClass(env.root, "interest-card");
-  assert.deepEqual(byClass(card, "interest-note-list")[0].children.map((li) => byClass(li, "guide-temp-mark")[0].style.vars["--guide-temp"]),
-    [scoreColor(20), scoreColor(50)]);
-  const [head] = byClass(card, "interest-card-status");
-  assert.equal(head.textContent, "평균 35점"); // (20+50)/2
-  assert.match(head.getAttribute("aria-label"), /노트 2개 학습 점수 평균 35점/);
-  assert.equal(byClass(card, "guide-status-mark").length, 0);
-  assert.match(byClass(env.root, "guide-direction-note")[0].textContent, /점 색은 학습 점수 온도/);
+  const [net, none] = byClass(env.root, "guide-tag-node");
+  assert.equal(net.style.vars["--guide-temp"], scoreColor(35)); // (20+50)/2
+  assert.equal(none.style.vars["--guide-temp"], scoreColor(52.5)); // 태그 없음: (51+52+53+54)/4, 색은 정밀 평균
+  assert.match(byClass(env.root, "guide-graph-hint")[0].textContent, /학습 점수 평균 온도/);
+  net.listeners.click();
+  assert.deepEqual(byClass(env.root, "guide-map-node").map((n) => n.style.vars["--guide-temp"]), [scoreColor(20), scoreColor(50)]);
+  assert.equal(byClass(env.root, "guide-status-mark").length, 0);
 });
 
 test("행성 제목 기본 표시는 상태가 아니라 추천 순서로만 정한다: 1순위(점수 가장 낮은 첫 노드)만 늘, 나머지는 호버·포커스", () => {

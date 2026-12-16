@@ -20,7 +20,6 @@ const cls = (n, c) => (n.className || "").split(" ").includes(c);
 const S0 = { index: 0, total: 2, title: "연결" };
 const S1 = { index: 1, total: 2, title: "흐름" };
 const detail = (over = {}) => { const d = {
-  goal: "interview",
   concept: { id: A, title: "TCP", tags: ["네트워크", "RAG"], status: "review", last_checked_at: "2026-12-10T00:00:00.000Z",
     updated_after_check: true, quiz_available: true, score: 30 },
   checks: [
@@ -37,7 +36,7 @@ const detail = (over = {}) => { const d = {
     { id: B, title: "소켓", status: "review", updated_after_check: false, score: 0.9, learning_score: 20 },
     { id: C, title: "UDP", status: "unchecked", updated_after_check: false, score: 0.8, learning_score: 80 },
   ],
-  sections: [{ index: 0, title: "연결", verdict: "partial", heading: 0, score: 50 }, { index: 1, title: "흐름", verdict: null, heading: 1, score: 50 }],
+  sections: [{ index: 0, title: "연결", level: "partial", answered: 1, heading: 0, score: 50 }, { index: 1, title: "흐름", level: "incomplete", answered: 0, heading: 1, score: 50 }],
   score: { value: 50, checked: 1, total: 2 },
   links_available: true,
   ...over,
@@ -235,22 +234,28 @@ test("시안 배치: 타이틀·태그 위, 왼쪽 구간 리스트, 오른쪽 �
   assert.equal(panelOf(env).hidden, true);
 });
 
-test("구간 블록은 구간마다 번호·제목·최근 판단(미확인 구분)·구간 점수·질문 수를 간단히 보이고, 구간 없는 이전 기록은 따로 묶는다", async () => {
+test("구간 블록은 구간마다 번호·제목·점수 기준 이해도(기록 없으면 미완료)·구간 점수·질문 수를 보이고, 구간 없는 이전 기록은 따로 묶는다", async () => {
   const q = (id, section, verdict) => ({ id, question: `${id}?`, answer: "a", verdict, feedback_html: "<p>f</p>",
     created_at: "2026-12-12T00:00:00.000Z", same_version: true, section });
   const env = await concept(detail({
-    sections: [{ index: 0, title: "연결", verdict: "understood", heading: 0, score: 60 }, { index: 1, title: "흐름", verdict: null, heading: 1, score: 50 },
-      { index: 2, title: "종료", verdict: "not_yet", heading: 2, score: 40 }],
+    // 구간 이해도는 서버 level(점수 기준)만 쓴다. 0번 구간 최신 질문 판단(부분 이해)과 달라도 level을 따른다.
+    sections: [{ index: 0, title: "연결", heading: 0, score: 55, answered: 2, level: "understood" },
+      { index: 1, title: "흐름", heading: 1, score: 50, answered: 0, level: "incomplete" },
+      { index: 2, title: "종료", heading: 2, score: 20, answered: 1, level: "not_yet" }],
     questions: [q("q1", { ...S0, total: 3 }, "understood"), q("q2", { ...S0, total: 3 }, "partial"), q("q3", { index: 2, total: 3, title: "종료" }, "not_yet"),
       { ...q("old", undefined, "understood"), same_version: null }] }));
   const list = blocks(env);
   assert.equal(list.length, 4);
   assert.ok(list.every((b) => b.tag === "button" && b.attrs["aria-expanded"] === "false" && b.attrs["aria-controls"] === panelOf(env).id));
-  assert.deepEqual(list.slice(0, 3).map((b) => b.className.split(" ").find((k) => k.startsWith("verdict-"))),
-    ["verdict-understood", "verdict-unchecked", "verdict-not_yet"]);
-  assert.match(list[0].textContent, /1[\s\S]*연결[\s\S]*✓이해함[\s\S]*60점[\s\S]*질문 2개/);
-  assert.match(list[1].textContent, /2[\s\S]*흐름[\s\S]*미확인[\s\S]*50점[\s\S]*기록 없음/);
-  assert.match(list[2].textContent, /3[\s\S]*종료[\s\S]*✕아직 아님[\s\S]*40점[\s\S]*질문 1개/);
+  assert.deepEqual(list.slice(0, 3).map((b) => b.className.split(" ").find((k) => k.startsWith("level-"))),
+    ["level-understood", "level-incomplete", "level-not_yet"]);
+  assert.match(list[0].textContent, /1[\s\S]*연결[\s\S]*✓이해 완료[\s\S]*55점[\s\S]*질문 2개/);
+  assert.match(list[1].textContent, /2[\s\S]*흐름[\s\S]*미완료[\s\S]*50점[\s\S]*기록 없음/);
+  assert.match(list[2].textContent, /3[\s\S]*종료[\s\S]*✕아직 아님[\s\S]*20점[\s\S]*질문 1개/);
+  assert.doesNotMatch(list[0].textContent, /부분 이해|미확인/); // 질문 판단·노트 상태 용어와 섞지 않는다
+  const panel = openSection(env, 0); // 상세창 상태 줄도 구간 이해도, 질문 카드는 AI 판단 그대로
+  assert.match(byClass(panel, "concept-section-state")[0].textContent, /이해 완료/);
+  assert.deepEqual(byClass(panel, "concept-check").map((c) => byClass(c, "concept-verdict")[0].textContent), ["✓이해함", "◐부분 이해"]);
   assert.ok(cls(list[3], "is-legacy"));
   assert.match(list[3].textContent, /구간 정보 없는 이전 기록[\s\S]*1개/);
   assert.equal(all(byClass(env.root, "concept-sections")[0], (n) => n.tag === "form").length, 0); // 목록은 요약만
@@ -335,24 +340,26 @@ test("구간 정보 없는 이전 기록 묶음은 그 기록만 보이고 새 �
   assert.doesNotMatch(items[1].textContent, /구간 \d/); // 없는 구간을 꾸미지 않는다
 });
 
-test("목적이 없으면 이해도 점수에 설정 링크, 상세창의 이 구간 새 퀴즈는 비활성, 기록 없는 구간은 빈 상태 문구를 보인다", async () => {
-  const env = await concept(detail({ goal: null, checks: [] }));
-  assert.ok(links(byClass(env.root, "concept-summary")[0]).some((a) => a.href === "#/settings"));
+test("학습 목적 없이(응답에 goal 없음) 이 구간 새 퀴즈를 받을 수 있고 설정 링크가 없으며, 기록 없는 구간은 빈 상태 문구를 보인다", async () => {
+  const env = await concept(detail({ checks: [] }));
+  assert.equal(links(env.root).filter((a) => a.href === "#/settings").length, 0);
+  assert.doesNotMatch(env.root.textContent, /학습 목적/);
   const panel = openSection(env, 1);
-  assert.equal(buttons(panel, "이 구간 새 퀴즈 받기")[0].disabled, true);
+  assert.notEqual(buttons(panel, "이 구간 새 퀴즈 받기")[0].disabled, true);
   assert.match(panel.textContent, /이 구간의 확인 기록이 없습니다/);
   const long = await concept(detail({ concept: { ...detail().concept, quiz_available: false } }));
   assert.equal(buttons(openSection(long, 0), "이 구간 새 퀴즈 받기")[0].disabled, true);
 });
 
-test("이해도 점수는 노트 점수 x / 100(정수 반올림)과 구간 a/b 확인·판단별 개수 한 줄을 보이고 백분율을 만들지 않는다", async () => {
-  const env = await concept(detail({ sections: [{ index: 0, title: "a", verdict: "understood", score: 60 }, { index: 1, title: "b", verdict: "partial", score: 50 },
-    { index: 2, title: "c", verdict: "partial", score: 50 }, { index: 3, title: "d", verdict: null, score: 50 }], score: { value: 52.5, checked: 3, total: 4 } }));
+test("이해도 점수는 노트 점수 x / 100(정수 반올림)과 구간 a/b 확인·점수 기준 구간 이해도별 개수 한 줄을 보이고 백분율을 만들지 않는다", async () => {
+  const env = await concept(detail({ sections: [{ index: 0, title: "a", level: "understood", answered: 1, score: 60 },
+    { index: 1, title: "b", level: "partial", answered: 2, score: 50 }, { index: 2, title: "c", level: "partial", answered: 1, score: 35 },
+    { index: 3, title: "d", level: "incomplete", answered: 0, score: 50 }], score: { value: 48.75, checked: 3, total: 4 } }));
   const [summary] = byClass(env.root, "concept-summary");
-  assert.equal(byClass(summary, "concept-score")[0].textContent, "점수 53 / 100");
-  assert.equal(byClass(summary, "concept-score-line")[0].textContent, "구간 3/4 확인 · ✓이해함 1 · ◐부분 이해 2 · ✕아직 아님 0");
+  assert.equal(byClass(summary, "concept-score")[0].textContent, "점수 49 / 100");
+  assert.equal(byClass(summary, "concept-score-line")[0].textContent, "구간 3/4 확인 · ✓이해 완료 1 · ◐부분 완료 2 · ✕아직 아님 0 · ○미완료 1");
   assert.doesNotMatch(summary.textContent, /%/);
-  const none = await concept(detail({ sections: [{ index: 0, title: "a", verdict: null, score: 50 }], score: { value: 50, checked: 0, total: 1 } }));
+  const none = await concept(detail({ sections: [{ index: 0, title: "a", level: "incomplete", answered: 0, score: 50 }], score: { value: 50, checked: 0, total: 1 } }));
   const [s2] = byClass(none.root, "concept-summary");
   assert.equal(byClass(s2, "concept-score")[0].textContent, "점수 50 / 100"); // 확인 전 구간도 50점에서 시작
   assert.match(s2.textContent, /구간 0\/1 확인/);
@@ -441,9 +448,12 @@ async function openQuiz(env, index = 0, question = "새 질문?") {
 }
 const judged = (verdict) => ok({ post: { id: A, title: "TCP" }, verdict, feedback: "좋다", feedback_html: "<p>좋다</p>\n",
   created_at: "2026-12-14T00:00:00.000Z" }, 201);
-const afterCheck = (question, verdict, status, sectionVerdict = verdict) => detail({
+// 판단 한 건 뒤 서버가 다시 준 구간: 질문 하나뿐이면 점수(50+순증감)의 이해도는 그 판단과 같은 단계다.
+const AFTER_ONE = { understood: [60, "understood"], partial: [35, "partial"], not_yet: [20, "not_yet"] };
+const afterCheck = (question, verdict, status) => detail({
   concept: { ...detail().concept, status, updated_after_check: false, last_checked_at: "2026-12-14T00:00:00.000Z" },
-  sections: [{ index: 0, title: "연결", verdict: sectionVerdict, heading: 0 }, { index: 1, title: "흐름", verdict: null, heading: 1 }],
+  sections: [{ index: 0, title: "연결", score: AFTER_ONE[verdict][0], answered: 1, level: AFTER_ONE[verdict][1], heading: 0 },
+    { index: 1, title: "흐름", score: 50, answered: 0, level: "incomplete", heading: 1 }],
   checks: [{ id: `n-${question}`, question, answer: "a", verdict, feedback_html: "<p>f</p>", created_at: "2026-12-14T00:00:00.000Z",
     same_version: true, section: S0 }, ...detail().checks] });
 
@@ -491,7 +501,7 @@ test("G30 퀴즈 판단 뒤 이 화면 데이터를 다시 불러 구간·점수
   assert.match(byClass(env.root, "guide-verdict")[0].textContent, /AI 판단 · 이해함/);
   assert.match(byClass(env.root, "concept-summary")[0].textContent, /최근 퀴즈 이해함/);
   assert.doesNotMatch(byClass(env.root, "concept-summary")[0].textContent, /확인 후 수정됨/);
-  assert.ok(cls(blocks(env)[0], "verdict-understood")); // 구간 블록 갱신
+  assert.ok(cls(blocks(env)[0], "level-understood")); // 구간 블록 갱신(점수 기준 이해도)
   assert.deepEqual(cardsIn(env).map((c) => byClass(c, "guide-question")[0].textContent), ["새 질문?"]); // 열린 상세창 기록 갱신
   assert.equal(byName(form, "answer").value, "SYN, SYN-ACK, ACK");
   assert.equal(panelOf(env).hidden, false);
@@ -514,7 +524,7 @@ test("G30 키보드로 답을 제출해도 판단 중·후에 제출 버튼이 �
   assert.equal(submit.focused, true);
 });
 
-test("G30 판단 뒤 재조회가 목적·제목·태그·퀴즈 가능 여부가 바뀐 응답이면 화면 문맥 전체를 맞추고 답·퀴즈 상자·초점은 남긴다", async () => {
+test("G30 판단 뒤 재조회가 제목·태그·퀴즈 가능 여부가 바뀐 응답이면 화면 문맥 전체를 맞추고 답·퀴즈 상자·초점은 남긴다", async () => {
   const env = await concept();
   const form = await openQuiz(env);
   byName(form, "answer").value = "SYN";
@@ -523,7 +533,7 @@ test("G30 판단 뒤 재조회가 목적·제목·태그·퀴즈 가능 여부�
   const submitted = form.listeners.submit(submitEvent);
   env.pending.at(-1).resolve(judged("understood"));
   await tick();
-  env.pending.at(-1).resolve(ok(detail({ goal: "exam", checks: [],
+  env.pending.at(-1).resolve(ok(detail({ checks: [],
     concept: { ...detail().concept, title: "TCP 개정", tags: ["전송"], status: "unchecked", last_checked_at: null,
       updated_after_check: false, quiz_available: true } })));
   await submitted;
@@ -822,7 +832,8 @@ async function openNoteFromSection(index, sections, headings) {
 }
 
 test("노트에서 이 구간 보기는 노트 보기로 가서 그 구간이 속한 헤딩으로, 헤딩 없는 구간은 노트 맨 위로 스크롤한다", async () => {
-  const sections = [{ index: 0, title: "본문", verdict: null, heading: null }, { index: 1, title: "흐름", verdict: "partial", heading: 1 }];
+  const sections = [{ index: 0, title: "본문", level: "incomplete", answered: 0, score: 50, heading: null },
+    { index: 1, title: "흐름", level: "partial", answered: 1, score: 35, heading: 1 }];
   let heads = [new Element("h1"), new Element("h2")];
   let env = await openNoteFromSection(1, sections, heads);
   assert.equal(env.root.dataset.view, "detail");
@@ -837,7 +848,7 @@ test("노트에서 이 구간 보기는 노트 보기로 가서 그 구간이 �
 
 test("구간 이동 값은 한 번만 쓰이고 다른 노트나 직접 연 노트 보기에는 영향이 없다", async () => {
   const heads = [new Element("h1"), new Element("h2")];
-  const env = await openNoteFromSection(0, [{ index: 0, title: "흐름", verdict: "partial", heading: 1 }], heads);
+  const env = await openNoteFromSection(0, [{ index: 0, title: "흐름", level: "partial", answered: 1, score: 35, heading: 1 }], heads);
   assert.equal(heads[1].scrolledIntoView, true);
   heads[1].scrolledIntoView = false;
   const again = env.module("main.js").route();

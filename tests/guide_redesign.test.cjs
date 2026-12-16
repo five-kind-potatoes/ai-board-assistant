@@ -8,20 +8,21 @@ const notes = [
   { id: 'c'.repeat(24), title: '긴 노트', status: 'checked', updated_after_check: false, score: 60 },
 ];
 const noLinks = ok({ links: [], min_score: 0.8 });
-const oneInterest = ok({ goal: 'interview', interests: [{ name: '네트워크', keywords: [] }] });
-async function render(env, data, linkReply = noLinks, profileReply = oneInterest) {
+// 2026-12-16: 가이드 첫 그래프는 태그 범주 그래프다(tests/guide.test.cjs). 이 파일의 노트 그래프 배치 계약은
+// 태그 노드를 눌러 연 범주 노트 그래프에 그대로 적용된다: 모든 노트에 태그 'T'를 붙이고 그 범주로 들어간다.
+async function render(env, data, linkReply = noLinks) {
   assert.equal(env.pending[0].url, '/api/study/status');
   assert.equal(env.pending[1].url, '/api/graph/links');
-  assert.equal(env.pending[2].url, '/api/study/profile');
-  env.pending[0].resolve(ok(data));
+  assert.equal(env.pending.length, 2); // 학습 목적·관심사 요청 없음(2026-12-16)
+  env.pending[0].resolve(ok({ ...data, notes: data.notes.map((n) => ({ tags: ['T'], ...n })) }));
   env.pending[1].resolve(linkReply);
-  env.pending[2].resolve(profileReply);
   await tick(); await tick();
+  if (data.notes.length) byClass(env.root, 'guide-tag-node')[0].listeners.click();
 }
 
 test('학습 가이드는 상태 요약과 다음 학습, 홈 그래프형 추천 노드를 보여 준다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes });
+  await render(env, { notes });
   const stage = byClass(env.root, 'guide-stage')[0];
   assert.ok(stage);
   assert.equal(byClass(stage, 'guide-next')[0].textContent.includes('TCP'), true);
@@ -32,72 +33,48 @@ test('학습 가이드는 상태 요약과 다음 학습, 홈 그래프형 추�
   assert.equal(byClass(stage, 'guide-more-notes').length, 0);
   assert.equal(byClass(stage, 'guide-evidence-note').length, 0);
   assert.doesNotMatch(stage.textContent, /숙달률|이해도 점수|언제든 선택 가능/);
-  assert.equal(env.pending[3].url, '/api/study/direction');
+  assert.equal(env.pending.length, 2); // 관심사 방향 요청 없음
 });
 
-test('첫 화면은 상태 요약을 다음 학습보다 먼저 읽고 목적 설정을 하나의 버튼으로 연다', async () => {
+test('첫 화면은 상태 요약을 다음 학습보다 먼저 읽고, 학습 목적 설정 버튼은 없다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes });
+  await render(env, { notes });
   const overview = byClass(env.root, 'guide-overview')[0];
   assert.deepEqual(overview.children.map((child) => child.className),
     ['guide-hero', 'guide-status-overview', 'guide-notes', 'guide-next is-compact']);
-  assert.doesNotMatch(overview.textContent, /작성한 노트를 바탕으로 다음 학습을 정리했습니다|설정에서 변경/);
-  const [control] = byClass(overview, 'guide-goal-control');
-  assert.equal(control.tag, 'a');
-  assert.equal(control.href, '#/settings');
-  assert.match(control.textContent, /학습 목적.*기술 면접/);
+  assert.doesNotMatch(overview.textContent, /작성한 노트를 바탕으로 다음 학습을 정리했습니다|설정에서 변경|학습 목적/);
+  assert.equal(byClass(overview, 'guide-goal-control').length, 0);
 });
 
 test('노트가 없으면 다음 학습과 상태 분포가 빈 상태를 설명한다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: null, notes: [] });
+  await render(env, { notes: [] });
   assert.match(byClass(env.root, 'guide-next')[0].textContent, /노트를 작성/);
   assert.equal(all(byClass(env.root, 'guide-next')[0], (n) => n.tag === 'a')[0].href, '#/new');
   assert.equal(byClass(env.root, 'guide-note-row').length, 0);
   assert.match(byClass(env.root, 'guide-status-overview')[0].textContent, /0개/);
 });
 
-test('관심사별 상태는 평균 온도와 추천 노트로 요약하고 다음 노트를 바로 연다', async () => {
-  const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes });
-  env.pending.at(-1).resolve(ok({ goal: 'interview', unmatched_count: 0, new_topics: [], interests: [
-    { name: '네트워크', terms: ['네트워크', 'QUIC'], uncovered_terms: ['QUIC'], status_counts: { review: 1, unchecked: 1, checked: 0 },
-      notes: notes.slice(0, 2).map((n) => ({ ...n, match: [{ by: 'tag', term: '네트워크' }] })),
-      review: [{ ...notes[0], match: [{ by: 'tag', term: '네트워크' }] }] },
-  ] }));
-  await tick();
-  // 관심사 카드: 헤더는 매칭 노트 학습 점수 평균(온도), 노트 없는 용어는 ○ 칩
-  const interest = byClass(env.root, 'interest-card')[0];
-  assert.equal(byClass(interest, 'guide-status-orbit').length, 0);
-  assert.equal(byClass(interest, 'interest-card-status')[0].getAttribute('aria-label'), '노트 2개 학습 점수 평균 48점'); // (45+50)/2 = 47.5 → 48
-  assert.equal(all(byClass(interest, 'interest-next')[0], (n) => n.tag === 'a' && n.href === `#/assistant/concepts/${notes[0].id}`).length, 1);
-  const quic = byClass(interest, 'guide-term').find((c) => c.children.some((n) => n._text === 'QUIC'));
-  assert.match(quic.className, /is-none/);
-  assert.match(quic.textContent, /노트 없음/);
-});
-
-test('노트 50개는 홈 그래프 스타일의 상위 5개 노드만 먼저 보이고 나머지는 접힌 목록에 둔다', async () => {
+test('범주 노트 50개는 상위 N개로 자르지 않고 모두 홈 그래프 스타일 노드로 보이며 접힌 나머지 목록은 없다', async () => {
   const many = Array.from({ length: 50 }, (_, i) => ({
     id: String(i).padStart(24, '0'), title: `노트 ${i + 1}`,
-    status: i < 10 ? 'review' : i < 30 ? 'unchecked' : 'checked', updated_after_check: false,
+    status: i < 10 ? 'review' : i < 30 ? 'unchecked' : 'checked', updated_after_check: false, score: 50,
   }));
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes: many });
+  await render(env, { notes: many });
   const nodes = byClass(env.root, 'guide-map-node');
-  assert.equal(nodes.length, 5);
+  assert.equal(nodes.length, 50);
   assert.ok(nodes.every((n) => byClass(n, 'dot').length === 1 && byClass(n, 'label').length === 1));
   assert.ok(nodes.every((n) => (n.className || '').split(' ').includes('node')));
-  assert.deepEqual(nodes.map((n) => n.href), many.slice(0, 5).map((n) => `#/assistant/concepts/${n.id}`));
-  const more = byClass(env.root, 'guide-more-notes')[0];
-  assert.equal(more.tag, 'details');
-  assert.match(more.textContent, /나머지 45개/);
-  assert.equal(byClass(more, 'guide-note-row').length, 45);
+  assert.deepEqual(nodes.map((n) => n.href), many.map((n) => `#/assistant/concepts/${n.id}`));
+  assert.equal(byClass(env.root, 'guide-more-notes').length, 0);
+  assert.equal(byClass(env.root, 'guide-note-row').length, 0);
   assert.match(byClass(env.root, 'guide-next')[0].className, /is-compact/);
 });
 
-test('추천 연결은 상위 노드 사이에서만 그리며 첫 노드가 가장 크게 강조된다', async () => {
+test('노트 연결은 범주 안 노드 사이에서만 그리며 첫 노드가 가장 크게 강조된다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes }, ok({ min_score: 0.8,
+  await render(env, { notes }, ok({ min_score: 0.8,
     links: [{ source: notes[0].id, target: notes[1].id, score: 0.9 },
       { source: notes[0].id, target: 'z'.repeat(24), score: 0.95 }] }));
   const map = byClass(env.root, 'guide-map-canvas')[0];
@@ -117,7 +94,7 @@ test('추천 점이 작아져도 클릭·터치 영역은 이전 크기(점 지�
 
 test('복습 추천 순 표시는 그래프 왼쪽 아래에 있고 제목 줄에서는 빠진다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes });
+  await render(env, { notes });
   const section = byClass(env.root, 'guide-notes')[0];
   assert.equal(byClass(section, 'guide-map-order').length, 1);
   assert.equal(byClass(byClass(section, 'guide-map-canvas')[0], 'guide-map-order').length, 1);
@@ -126,7 +103,7 @@ test('복습 추천 순 표시는 그래프 왼쪽 아래에 있고 제목 줄�
 
 test('연결선 끝점과 노드의 배치 좌표는 같은 중심을 사용한다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes }, ok({ min_score: 0.8,
+  await render(env, { notes }, ok({ min_score: 0.8,
     links: [{ source: notes[0].id, target: notes[1].id, score: 0.9 }] }));
   const map = byClass(env.root, 'guide-map-canvas')[0];
   const line = all(map, (n) => n.tag === 'line')[0];
@@ -139,7 +116,7 @@ test('연결선 끝점과 노드의 배치 좌표는 같은 중심을 사용한�
 
 test('상태 요약은 노트 학습 점수 평균 온도를 보이고 이해함 비율·상태 범례는 쓰지 않는다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes });
+  await render(env, { notes });
   const overview = byClass(env.root, 'guide-status-overview')[0];
   assert.match(overview.textContent, /52점[\s\S]*평균 학습 온도/); // (45+50+60)/3, 자세한 계약은 tests/temperature.test.cjs
   assert.doesNotMatch(overview.textContent, /%|최근 퀴즈 이해함/);
@@ -151,7 +128,7 @@ test('상태 요약은 노트 학습 점수 평균 온도를 보이고 이해함
 
 test('그래프 노드 캡션 제목 줄에는 제목만 있고 상태 글자는 없다. 상태는 점 클래스와 aria-label, 전체 제목은 title로 남는다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes });
+  await render(env, { notes });
   const nodes = byClass(env.root, 'guide-map-node');
   assert.equal(byClass(env.root, 'guide-map-status').length, 0);
   assert.deepEqual(nodes.map((n) => byClass(n, 'label')[0].textContent), ['TCP', '소켓', '긴 노트']); // 점수 줄은 tests/score.test.cjs
@@ -198,7 +175,7 @@ function resizeObserver() {
 }
 const longNotes = Array.from({ length: 5 }, (_, i) => ({ id: String(i).repeat(24), status: ['review', 'unchecked', 'checked'][i % 3],
   title: i === 0 ? '아주 긴 제목 '.repeat(12) : i === 3 ? 'Supercalifragilisticexpialidocious_NoSpaceTitle_' + i : `노트 ${i}`,
-  updated_after_check: false }));
+  updated_after_check: false, score: 50 }));
 const tightLinks = ok({ min_score: 0.8, links: [[0, 1], [0, 2], [1, 2], [2, 3], [3, 4], [0, 4]].map(([a, b]) =>
   ({ source: longNotes[a].id, target: longNotes[b].id, score: 0.99 })) });
 
@@ -206,7 +183,7 @@ for (const area of [{ width: 560, height: 270 }, { width: 470, height: 230 }, { 
   test(`그래프 레이블(호버로 드러나는 것 포함)은 ${area.width}×${area.height}에서 서로·다른 점과 겹치지 않고 영역 안에 있다`, async () => {
     const { observers, ResizeObserver } = resizeObserver();
     const env = await setup('#/assistant', { ResizeObserver });
-    await render(env, { goal: 'interview', notes: longNotes }, tightLinks);
+    await render(env, { notes: longNotes }, tightLinks);
     const canvas = byClass(env.root, 'guide-map-canvas')[0];
     canvas.rect = { left: 0, top: 0, ...area };
     observers.forEach((o) => o.cb());
@@ -222,22 +199,6 @@ for (const area of [{ width: 560, height: 270 }, { width: 470, height: 230 }, { 
   });
 }
 
-async function hero(profileReply) {
-  const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes }, noLinks, profileReply);
-  return byClass(env.root, 'guide-hero')[0];
-}
-const h1 = (box) => all(box, (n) => n.tag === 'h1')[0];
-const named = (...names) => ok({ goal: 'interview', interests: names.map((name) => ({ name, keywords: [] })) });
-
-test('히어로 제목은 관심사 이름을 · 로 잇고, 4개 이상이면 앞 3개와 "외 N"을 보인다(전체는 title)', async () => {
-  assert.equal(h1(await hero(named('네트워크', '운영체제'))).textContent, '네트워크 · 운영체제');
-  const many = h1(await hero(named('네트워크', '운영체제', 'AI', '보안', '데이터베이스')));
-  assert.equal(many.textContent, '네트워크 · 운영체제 · AI 외 2');
-  assert.equal(many.title, '네트워크 · 운영체제 · AI · 보안 · 데이터베이스');
-  assert.doesNotMatch((await hero(named('네트워크'))).textContent, /어디부터 다시 볼까요/);
-});
-
 test('실제 다섯 노트의 가이드 부분 그래프도 관련성 순서로 배치한다', async () => {
   const ids = ['llm', 'mcp', 'rag', 'tcp', 'btree'];
   const list = ids.map((name, i) => ({ id: name.padEnd(24, 'x'), title: name, status: 'review', updated_after_check: false, score: i * 10 }));
@@ -245,7 +206,7 @@ test('실제 다섯 노트의 가이드 부분 그래프도 관련성 순서로 
     .map(([source, target, score]) => ({ source: source.padEnd(24, 'x'), target: target.padEnd(24, 'x'), score }));
   const { observers, ResizeObserver } = resizeObserver();
   const env = await setup('#/assistant', { ResizeObserver });
-  await render(env, { goal: 'interview', notes: list }, ok({ links, min_score: 0.77 }));
+  await render(env, { notes: list }, ok({ links, min_score: 0.77 }));
   byClass(env.root, 'guide-map-canvas')[0].rect = { left: 0, top: 0, width: 560, height: 270 };
   observers.forEach((o) => o.cb());
   const p = new Map(byClass(env.root, 'guide-focus-map')[0].children.map((li, i) => [ids[i],
@@ -258,7 +219,7 @@ test('실제 다섯 노트의 가이드 부분 그래프도 관련성 순서로 
 
 test('가이드 연결선은 발광하는 점 사이에서도 보이게 홈보다 진하고 굵으며, 점수 높은 연결이 더 진하다', async () => {
   const env = await setup('#/assistant');
-  await render(env, { goal: 'interview', notes }, ok({ min_score: 0.77, links: [
+  await render(env, { notes }, ok({ min_score: 0.77, links: [
     { source: notes[0].id, target: notes[1].id, score: 0.8682 }, { source: notes[1].id, target: notes[2].id, score: 0.7752 }] }));
   const [strong, weak] = all(byClass(env.root, 'guide-map-canvas')[0], (n) => n.tag === 'line').map((l) => Number(l.getAttribute('stroke-opacity')));
   assert.ok(weak >= 0.55 && strong > weak && strong <= 0.9, `${strong} ${weak}`);
@@ -276,7 +237,7 @@ for (const area of [{ width: 533, height: 270 }, { width: 358, height: 290 }]) {
       .map(([source, target, score]) => ({ source: source.padEnd(24, 'x'), target: target.padEnd(24, 'x'), score }));
     const { observers, ResizeObserver } = resizeObserver();
     const env = await setup('#/assistant', { ResizeObserver });
-    await render(env, { goal: 'interview', notes: list }, ok({ links, min_score: 0.77 }));
+    await render(env, { notes: list }, ok({ links, min_score: 0.77 }));
     byClass(env.root, 'guide-map-canvas')[0].rect = { left: 0, top: 0, ...area };
     observers.forEach((o) => o.cb());
     const items = byClass(env.root, 'guide-focus-map')[0].children;
@@ -312,7 +273,7 @@ for (const area of [{ width: 533, height: 270 }, { width: 600, height: 210 }, { 
       .map(([source, target, score]) => ({ source: source.padEnd(24, 'x'), target: target.padEnd(24, 'x'), score }));
     const { observers, ResizeObserver } = resizeObserver();
     const env = await setup('#/assistant', { ResizeObserver });
-    await render(env, { goal: 'interview', notes: list }, ok({ links, min_score: 0.77 }));
+    await render(env, { notes: list }, ok({ links, min_score: 0.77 }));
     byClass(env.root, 'guide-map-canvas')[0].rect = { left: 0, top: 0, ...area };
     observers.forEach((o) => o.cb());
     const items = byClass(env.root, 'guide-focus-map')[0].children;
@@ -327,12 +288,3 @@ for (const area of [{ width: 533, height: 270 }, { width: 600, height: 210 }, { 
     assertClear(points, captions.map((c) => ({ side: c.dataset.side })), area, labelBox, { ...LABEL, width: parseFloat(captions[0].style.width) });
   });
 }
-
-test('관심사가 없으면 "관심사를 정해 주세요"와 설정 링크, 프로필을 못 읽으면 일반 제목으로 화면을 그린다', async () => {
-  const empty = await hero(named());
-  assert.equal(h1(empty).textContent, '관심사를 정해 주세요');
-  const link = all(empty, (n) => n.tag === 'a' && /관심사/.test(n.textContent))[0];
-  assert.equal(link.href, '#/settings');
-  const failed = await hero(ok({ error: { message: '서버 오류' } }, 500));
-  assert.equal(h1(failed).textContent, '학습 가이드');
-});

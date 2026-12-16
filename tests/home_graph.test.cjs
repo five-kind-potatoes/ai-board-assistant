@@ -72,7 +72,7 @@ const post = (i, extra = {}) => ({
 });
 
 // 글 목록·연결·학습 점수(점 온도)를 함께 요청하고, 모두 받은 뒤 한 번만 배치한다.
-async function renderHome(posts, links = ok({ links: [], min_score: 0.8 }), status = ok({ goal: null, notes: [] })) {
+async function renderHome(posts, links = ok({ links: [], min_score: 0.8 }), status = ok({ notes: [] })) {
   const env = await setup("#/");
   assert.equal(env.pending[0].url, "/api/posts");
   assert.equal(env.pending[1].url, "/api/graph/links");
@@ -315,7 +315,7 @@ test("응답이 늦게 오면 이후 화면에 그래프를 그리지 않는다"
   await env.route();
   env.pending[0].resolve(ok({ posts }));
   env.pending[1].resolve(linksOk([{ source: posts[0].id, target: posts[1].id, score: 0.9 }]));
-  env.pending.find((p) => p.url === "/api/study/status").resolve(ok({ goal: null, notes: [] }));
+  env.pending.find((p) => p.url === "/api/study/status").resolve(ok({ notes: [] }));
   await tick(); await tick();
   assert.equal(all(env.root, (n) => n.tag === "svg").length, 0);
   assert.equal(byClass(env.root, "node").length, 0);
@@ -328,7 +328,7 @@ const studyRow = (p, score) => ({ id: p.id, title: p.title, status: "unchecked",
 
 test("홈 점 색은 학습 가이드와 같은 학습 점수 온도이고, 점수 숫자는 글자·읽기 이름·툴팁 어디에도 없다", async () => {
   const posts = [post(1), post(2), post(3)];
-  const env = await renderHome(posts, undefined, ok({ goal: "interview", notes: [studyRow(posts[1], 90), studyRow(posts[0], 10)] }));
+  const env = await renderHome(posts, undefined, ok({ notes: [studyRow(posts[1], 90), studyRow(posts[0], 10)] }));
   const { scoreColor } = env.module("guide.js");
   const nodes = byClass(env.root, "node");
   assert.deepEqual(nodes.map((n) => n.style.vars["--guide-temp"] ?? null), [scoreColor(10), scoreColor(90), null]); // 점수 없는 글은 온도 없음
@@ -350,7 +350,7 @@ test("학습 점수 요청이 실패해도 홈 그래프는 그대로 그리고 
 
 test("홈 레이블은 간선 SVG 뒤(위 레이어)에 그려지고, 휠 확대·축소는 그대로다", async () => {
   const posts = [post(1), post(2)];
-  const env = await renderHome(posts, linksOk([{ source: posts[0].id, target: posts[1].id, score: 0.9 }]), ok({ goal: null, notes: posts.map((p) => studyRow(p, 50)) }));
+  const env = await renderHome(posts, linksOk([{ source: posts[0].id, target: posts[1].id, score: 0.9 }]), ok({ notes: posts.map((p) => studyRow(p, 50)) }));
   const [canvas] = byClass(env.root, "graph-canvas");
   assert.deepEqual(canvas.children.map((n) => n.tag), ["svg", "ul"]);
   const [stage] = byClass(env.root, "home-stage");

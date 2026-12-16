@@ -11,9 +11,9 @@ const button = (root, label) => all(root, (n) => n.tag === "button" && n.textCon
 async function concept(questions = []) {
   const calls = [];
   const env = await setup(`#/assistant/concepts/${A}`, { katex: { render: (...args) => calls.push(args) } });
-  env.pending[0].resolve(ok({ goal: "interview", concept: { id: A, title: "TCP", tags: [], status: "unchecked",
+  env.pending[0].resolve(ok({ concept: { id: A, title: "TCP", tags: [], status: "unchecked",
     updated_after_check: false, quiz_available: true, score: 50 }, checks: questions, questions, related: [], neighbors: [],
-  sections: [{ index: 0, title: "연결", verdict: null, heading: null, score: 50 }], score: { value: 50, checked: 0, total: 1 },
+  sections: [{ index: 0, title: "연결", level: "incomplete", answered: 0, heading: null, score: 50 }], score: { value: 50, checked: 0, total: 1 },
   links_available: true }));
   await tick(); await tick();
   byClass(env.root, "concept-section-block")[0].listeners.click();
