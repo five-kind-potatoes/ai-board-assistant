@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 84" role="img" aria-label="CoinBrief">
-  <!-- 스탬프 + 워드마크. 글자는 웹 기본 세리프(Georgia → Times New Roman)로 그리고, textLength로 폭을 고정합니다 -->
+  <!-- 홈페이지 기본 로고 = 박스 로고(logo-mark.svg) + 텍스트 로고(logo-text.svg) 나란히 -->
   <rect width="84" height="84" rx="6" fill="#1D4ED8"/>
   <line x1="16" y1="17" x2="68" y2="17" stroke="#60A5FA" stroke-width="2"/>
   <line x1="16" y1="67" x2="68" y2="67" stroke="#60A5FA" stroke-width="2"/>
   <text x="42" y="55" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">CB</text>
-  <text x="100" y="57" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" fill="#1D4ED8" textLength="196" lengthAdjust="spacingAndGlyphs">CoinBrief</text>
+  <text x="100" y="57" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" textLength="196" lengthAdjust="spacingAndGlyphs"><tspan fill="#1D4ED8">Coin</tspan><tspan fill="#0F172A">Brief</tspan></text>
 </svg>
