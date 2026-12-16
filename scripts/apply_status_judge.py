@@ -30,12 +30,25 @@ def checked(j, text, before):
     return eligible, special
 
 
+# 고용보험·기업 연계 사업 (공무원은 고용보험 대상이 아니고 기업 부담금·채용기업 사업에도 안 들어감)
+EMPLOYER_WORDS = re.compile(r"고용보험|육아휴직\s*급여|사업주|참여\s*기업|채용\s*기업|기업\s*\d+\s*만|기업\s*부담|내일채움")
+
+
+def no_civil_servant(text, eligible, exclude):
+    """'재직자' 대상이라 공무원이 들어갔어도 고용보험·기업 연계 사업이면 공무원 제외 → (eligible, exclude)"""
+    if "공무원" in db._split(eligible) and EMPLOYER_WORDS.search(text):
+        eligible = ",".join(s for s in db._split(eligible) if s != "공무원")
+        exclude = ",".join(dict.fromkeys(db._split(exclude) + ["공무원"]))
+    return eligible, exclude
+
+
 def merged(j, title, body, eligible, exclude):
     """LLM 판정 j + 기존(API) 값 → DB에 쓸 {eligible_status, exclude_status, special_need, nationality}"""
     new_eligible, special = checked(j, f"{title} {body or ''}", eligible or "")
     if "전체" in db._split(eligible) or not eligible:
         eligible = ",".join(new_eligible)
     exclude = ",".join(s for s in dict.fromkeys(db._split(exclude) + j["exclude"]) if s not in db._split(eligible))
+    eligible, exclude = no_civil_servant(f"{title} {body or ''}", eligible, exclude)
     return {"eligible_status": eligible, "exclude_status": exclude,
             "special_need": ",".join(special), "nationality": j.get("nationality", "")}
 
