@@ -429,7 +429,7 @@ def recommend_policies(gender: str, age: int, sido: str, status: str, income: in
     """내 조건으로 지금 신청할 정책 k개 추천 (신청형만, 자동 지급·대출 제외).
     나이·지역·성별·상태·소득이 안 맞는 글과 신청기간이 끝난 글은 뺌.
     need가 있으면: 남은 글 중 본문 뜻이 need와 가까운 순 (예: '자격증 응시료가 부담돼', '해외 연수 가고 싶어').
-    need가 없거나 가까운 글이 없으면: ① 시군구 일치 ② 내 상태가 대상에 명시됨 ③ 지금 신청 가능 → 동점이면 금액 큰 순
+    need가 없거나 가까운 글이 없으면: ① 시군구 일치 ② 지원 금액 있음 ③ 내 상태가 대상에 포함됨 ④ 지금 신청 가능 → 동점이면 금액 큰 순
     인자는 estimate_benefit과 같음 / k: 1~10 / need: 사용자가 말한 상황·원하는 것 (필터로 못 거르는 조건)"""
     p, err = parse_profile(gender, age, sido, status, income)
     if err:
@@ -446,9 +446,11 @@ def recommend_policies(gender: str, age: int, sido: str, status: str, income: in
             continue
         local = bool(sigungu) and post.get("sigungu") == sigungu
         explicit = post.get("status_check") == "eligible" and "전체" not in db._split(post.get("eligible_status"))
-        key = (not local, not explicit, state != "open", -(post.get("support_amount") or 0))   # 작을수록 앞
+        cash = bool(post.get("support_amount"))
+        key = (not local, not cash, not explicit, state != "open", -(post.get("support_amount") or 0))   # 작을수록 앞
         why = ([f"시군구 일치({sigungu})"] if local else []) + \
-              ([f"대상에 {p['status']} 명시"] if explicit else []) + \
+              (["지원 금액 있음"] if cash else ["금액 없음(교육·서비스 등)"]) + \
+              ([f"대상 범위에 {p['status']} 포함"] if explicit else []) + \
               [f"지금 신청 가능({when})" if state == "open" else f"기간 확인 필요({when})"]
         ranked.append((key, post, why))
     ranked.sort(key=lambda x: x[0])
