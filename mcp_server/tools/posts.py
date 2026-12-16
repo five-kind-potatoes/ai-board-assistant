@@ -129,7 +129,8 @@ def register(server, deps, read_only) -> None:
     ) -> dict:
         """게시판 글을 키워드·코인·태그·감성·기간으로 찾습니다 (정확히 일치하는 조건 검색, 최신순).
         결과에는 요약만 있으니 본문과 댓글은 get_post로 보세요.
-        의미가 비슷한 글(표현이 달라도 같은 내용)을 찾을 때는 detect_duplicate를 쓰세요."""
+        의미가 비슷한 글(표현이 달라도 같은 내용)을 찾을 때는 detect_duplicate를 쓰세요.
+        쓰지 마세요: 뉴스 내용을 설명하는 질문(ask_board가 근거와 함께 답함), 현재 시세(get_price)."""
         return search_posts(query, coin, tag, sentiment, date_from, date_to, limit)
 
     @server.tool(name="get_post", annotations=read_only)
@@ -138,7 +139,8 @@ def register(server, deps, read_only) -> None:
         max_comments: Annotated[int, Field(ge=0, le=100, description="가져올 최근 댓글 수")] = 30,
     ) -> dict:
         """게시글 하나의 본문, 태그, 코인, 감성(호재/악재)과 그 이유, 댓글 목록을 가져옵니다.
-        댓글 요약, 논쟁 확인, 중복 글 비교처럼 글 내용을 자세히 봐야 할 때 쓰세요."""
+        댓글 요약, 논쟁 확인, 중복 글 비교처럼 글 내용을 자세히 봐야 할 때 쓰세요.
+        쓰지 마세요: 글 ID를 모를 때(먼저 search_posts나 detect_duplicate로 ID 확인). ID를 지어내지 마세요."""
         return get_post(post_id, max_comments)
 
     @server.tool(name="get_sentiment_stats", annotations=read_only)
@@ -150,5 +152,6 @@ def register(server, deps, read_only) -> None:
     ) -> dict:
         """기간 동안 올라온 글의 호재/악재/중립 개수와 비율, 많이 나온 코인과 태그를 집계합니다.
         기간을 안 주면 오늘 포함 최근 7일, 최대 31일. 주간 리포트나 "요즘 분위기" 질문에 쓰세요.
-        아직 분류되지 않은 글은 비율에서 빠지고 unclassified_posts로 따로 셉니다."""
+        아직 분류되지 않은 글은 비율에서 빠지고 unclassified_posts로 따로 셉니다.
+        쓰지 마세요: 글 하나의 호재/악재(get_post), 가격 변동(get_price)."""
         return get_sentiment_stats(date_from, date_to, coin, top_n)

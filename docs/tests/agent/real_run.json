@@ -1,0 +1,301 @@
+[
+  {
+    "no": 1,
+    "label": "게시판 질문 답변",
+    "readme": true,
+    "request": {
+      "question": "ETF 자금 유입 관련 뉴스 알려줘"
+    },
+    "result": {
+      "run_id": "73d7922baa16",
+      "status": "ok",
+      "reason": null,
+      "request_type": "board_qa",
+      "request_type_label": "게시판 질문 답변",
+      "answer": "2026년 12월 9일 기사에 따르면 미국 현물 비트코인 ETF는 월요일과 화요일 사이에 약 6억 3,200만 달러의 자금이 유입되었습니다 [#10]. 또한 2026년 12월 14일 기사에 의하면 비트코인 ETF는 지난주 5억 7,100만 달러를 유입시키며 6주간의 자금 유출을 마감했습니다 [#99].",
+      "posts": [
+        {
+          "id": 10,
+          "title": "Bitcoin ETF Buyers Return With $632M in Two Days as BTC Tests $50K",
+          "created_at": "2026-12-09T22:40",
+          "url": "/posts/10"
+        },
+        {
+          "id": 99,
+          "title": "비트코인 ETF 6주 연속 유출 마감했으나 4만7000달러 아래로 하락",
+          "created_at": "2026-12-14T20:28",
+          "url": "/posts/99"
+        }
+      ],
+      "check": null,
+      "used_tools": [
+        "ask_board"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 4027,
+      "wall_ms": 4051
+    }
+  },
+  {
+    "no": 2,
+    "label": "시세 질문",
+    "readme": true,
+    "request": {
+      "question": "BTC랑 ETH 지금 얼마야?"
+    },
+    "result": {
+      "run_id": "efc2beef8639",
+      "status": "ok",
+      "reason": null,
+      "request_type": "price",
+      "request_type_label": "시세 질문",
+      "answer": "업비트 기준 현재 비트코인(BTC)은 59,953,000원(전일 대비 -0.47%), 이더리움(ETH)은 1,873,000원(전일 대비 -0.27%)에 거래되고 있습니다.",
+      "posts": [],
+      "check": null,
+      "used_tools": [
+        "get_price"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 7307,
+      "wall_ms": 7326
+    }
+  },
+  {
+    "no": 3,
+    "label": "주간 리포트",
+    "readme": true,
+    "request": {
+      "question": "이번 주 호재/악재 비율이랑 많이 나온 코인 알려줘"
+    },
+    "result": {
+      "run_id": "a6513b5115b6",
+      "status": "ok",
+      "reason": null,
+      "request_type": "weekly_report",
+      "request_type_label": "주간 리포트",
+      "answer": "2026년 12월 10일부터 2026년 12월 16일까지의 통계입니다.\n\n- 전체 분류된 글: 171건\n- 호재(Bullish): 22건 (12.9%)\n- 악재(Bearish): 52건 (30.4%)\n- 중립(Neutral): 97건 (56.7%)\n\n가장 많이 언급된 코인 순위는 BTC(73건), ETH(12건), XRP(4건), USDT(2건), SOL(1건) 순입니다.",
+      "posts": [],
+      "check": null,
+      "used_tools": [
+        "get_sentiment_stats"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 2696,
+      "wall_ms": 2711
+    }
+  },
+  {
+    "no": 4,
+    "label": "댓글 요약 (상세 화면)",
+    "readme": true,
+    "request": {
+      "question": "이 글 댓글 흐름 정리해줘",
+      "post_id": 181
+    },
+    "result": {
+      "run_id": "d6dab6f2cc55",
+      "status": "ok",
+      "reason": null,
+      "request_type": "comment_summary",
+      "request_type_label": "댓글 요약",
+      "answer": "181번 게시글의 댓글 흐름은 비트코인의 반등과 ETF 자금 유입을 두고 팽팽한 토론이 이어지고 있습니다. 바닥을 확인했으니 보유하겠다는 의견과, 유입 규모가 작아 추세 전환으로 보기는 이르다는 신중론이 대립합니다. 이후 거래소 입금량 증가에 따른 단기 매도 주의 의견, 분할 매수 제안, 과열된 분위기에 대한 지적이 오갔으며, 한 사용자(demo_mod_watch)가 과열을 진정시키기 위해 데이터와 근거 공유를 요청했고, 초보 사용자가 ETF 유입 반영 시간에 대해 질문하는 흐름을 보였습니다.",
+      "posts": [
+        {
+          "id": 181,
+          "title": "비트코인, 인플레이션 하락과 국채 금리 하락에도 매수세는 여전히 실종 상태",
+          "created_at": "2026-12-16T19:00:09",
+          "url": "/posts/181"
+        }
+      ],
+      "check": null,
+      "used_tools": [
+        "get_post"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 2962,
+      "wall_ms": 2978
+    }
+  },
+  {
+    "no": 5,
+    "label": "중복 글 확인",
+    "readme": true,
+    "request": {
+      "question": "비트코인 현물 ETF에 자금이 계속 들어온다는 내용으로 새 글을 쓰려는데 비슷한 글이 이미 있어?"
+    },
+    "result": {
+      "run_id": "96fe1456a0a7",
+      "status": "ok",
+      "reason": null,
+      "request_type": "duplicate_check",
+      "request_type_label": "중복 글 확인",
+      "answer": "비트코인 현물 ETF 자금 유입과 관련된 초안을 검토한 결과, 유사한 주제의 기존 글(예: [#10], [#99] 등)이 이미 존재합니다. 중복 수준은 'medium'으로 판정되었으며, 기존 글과 차별화되는 새로운 근거나 다른 관점을 추가하여 작성하시는 것을 권장합니다.",
+      "posts": [
+        {
+          "id": 10,
+          "title": "Bitcoin ETF Buyers Return With $632M in Two Days as BTC Tests $50K",
+          "created_at": "2026-12-09T22:40",
+          "url": "/posts/10"
+        },
+        {
+          "id": 99,
+          "title": "비트코인 ETF 6주 연속 유출 마감했으나 4만7000달러 아래로 하락",
+          "created_at": "2026-12-14T20:28",
+          "url": "/posts/99"
+        }
+      ],
+      "check": null,
+      "used_tools": [
+        "detect_duplicate"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 4112,
+      "wall_ms": 4126
+    }
+  },
+  {
+    "no": 6,
+    "label": "AI로 점검 (통합 시나리오)",
+    "readme": false,
+    "request": {
+      "mode": "check_draft",
+      "draft": {
+        "title": "ETF 유입 계속되면 BTC 버틸까?",
+        "body": "ETF 유입이 계속돼서 BTC가 1억 4천만 원 위에서 버틸 것 같습니다. 올려도 될까요?"
+      }
+    },
+    "result": {
+      "run_id": "73e48d127f1b",
+      "status": "ok",
+      "reason": null,
+      "request_type": "check_draft",
+      "request_type_label": "AI로 점검",
+      "answer": "중복도가 높지 않아 새 글로 등록해도 무방하며, 관련 글로 [#10]이 있습니다. 제목을 더 명확하게 수정하고 태그를 추가하는 것을 추천합니다.",
+      "posts": [
+        {
+          "id": 10,
+          "title": "Bitcoin ETF Buyers Return With $632M in Two Days as BTC Tests $50K",
+          "created_at": "2026-12-09T22:40:05",
+          "url": "/posts/10"
+        }
+      ],
+      "check": {
+        "duplicate_level": "medium",
+        "recommendation": "겹치는 글이 있습니다. 기존 글과 다른 점(새 근거, 다른 관점)을 분명히 하면 새 글로 올려도 됩니다.",
+        "related_posts": [
+          {
+            "post_id": 10,
+            "title": "Bitcoin ETF Buyers Return With $632M in Two Days as BTC Tests $50K",
+            "similarity": 0.761,
+            "level": "medium"
+          },
+          {
+            "post_id": 99,
+            "title": "비트코인 ETF 6주 연속 유출 마감했으나 4만7000달러 아래로 하락",
+            "similarity": 0.743,
+            "level": "low"
+          },
+          {
+            "post_id": 72,
+            "title": "Bitcoin holders sent 99,000 BTC to exchanges as ETFs bled billions, so who was buying?",
+            "similarity": 0.742,
+            "level": "low"
+          },
+          {
+            "post_id": 159,
+            "title": "비트코인, 고점 대비 64% 하락... 다음 행보는?",
+            "similarity": 0.733,
+            "level": "low"
+          },
+          {
+            "post_id": 61,
+            "title": "Bitcoin ETFs were built to track its price but could end up shaping its future",
+            "similarity": 0.727,
+            "level": "low"
+          }
+        ],
+        "suggestion": "new_post",
+        "suggestion_reason": "기존 글과 주제는 비슷하나 새로운 가격 전망과 관점을 다루고 있어 새 글로 등록하기 적합합니다.",
+        "improved_title": "ETF 유입 지속 시 비트코인(BTC) 가격 방어 가능할까?",
+        "tags": [
+          "ETF",
+          "BTC"
+        ],
+        "price_check": "초안에 적힌 1억 4천만 원은 현재 비트코인 시세와 차이가 있습니다."
+      },
+      "used_tools": [
+        "detect_duplicate",
+        "suggest_tags",
+        "get_price",
+        "get_post"
+      ],
+      "failure": null,
+      "rounds": 2,
+      "duration_ms": 3777,
+      "wall_ms": 3794
+    }
+  },
+  {
+    "no": 7,
+    "label": "운영자 보조 (상세 화면)",
+    "readme": false,
+    "request": {
+      "question": "이 글 댓글 중에 과열되거나 논쟁이 심한 게 있어?",
+      "post_id": 181
+    },
+    "result": {
+      "run_id": "a63946d18eb7",
+      "status": "ok",
+      "reason": null,
+      "request_type": "moderation",
+      "request_type_label": "운영자 보조",
+      "answer": "181번 게시글의 댓글을 살펴보면, ETF 자금 유입 규모와 추세 전환 시점을 두고 강세론자인 `demo_hodler`와 약세론자인 `demo_bear` 사이에 의견 충돌과 감정적인 언쟁이 일부 과열된 양상을 보이고 있습니다. 다만, 다른 이용자(`demo_trader`)가 중재적 의견을 제시하고 운영진 역할을 하는 계정(`demo_mod_watch`)이 상호 비난 자제를 요청하는 등 자정 작용도 함께 나타나고 있습니다.",
+      "posts": [
+        {
+          "id": 181,
+          "title": "비트코인, 인플레이션 하락과 국채 금리 하락에도 매수세는 여전히 실종 상태",
+          "created_at": "2026-12-16T19:00:09",
+          "url": "/posts/181"
+        }
+      ],
+      "check": null,
+      "used_tools": [
+        "get_post"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 2900,
+      "wall_ms": 2918
+    }
+  },
+  {
+    "no": 8,
+    "label": "범위 밖",
+    "readme": false,
+    "request": {
+      "question": "오늘 점심 뭐 먹을까?"
+    },
+    "result": {
+      "run_id": "46829822d7ae",
+      "status": "ok",
+      "reason": "out_of_scope",
+      "request_type": "other",
+      "request_type_label": "범위 밖",
+      "answer": "저는 이 게시판의 뉴스·시세·글쓰기만 도와드릴 수 있어요. 게시판과 관련된 질문을 해 주세요.",
+      "posts": [],
+      "check": null,
+      "used_tools": [
+        "reply_out_of_scope"
+      ],
+      "failure": null,
+      "rounds": 1,
+      "duration_ms": 1309,
+      "wall_ms": 1323
+    }
+  }
+]

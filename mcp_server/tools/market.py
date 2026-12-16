@@ -45,5 +45,6 @@ def register(server, deps, read_only) -> None:
         ] = None,
     ) -> dict:
         """업비트 원화(KRW) 현재가와 전일 대비 등락률, 고가·저가, 24시간 거래대금을 가져옵니다.
-        "BTC 지금 얼마야?" 같은 시세 질문이나, 글에 적힌 가격이 현재와 맞는지 확인할 때 쓰세요."""
+        "BTC 지금 얼마야?" 같은 시세 질문이나, 글에 적힌 가격이 현재와 맞는지 확인할 때 쓰세요.
+        쓰지 마세요: 과거 가격이나 앞으로의 가격 예측(이 tool은 지금 값만 줌), 지원 목록에 없는 코인."""
         return get_price(deps.ticker_cache, symbols)

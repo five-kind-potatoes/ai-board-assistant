@@ -182,7 +182,8 @@ def register(server, deps, read_only) -> None:
     ) -> dict:
         """새 글 초안과 의미가 비슷한 기존 글을 찾아 중복 가능성(high/medium/low)을 판단합니다.
         표현이 달라도 내용이 비슷하면 찾습니다(임베딩 검색). "이 글 올려도 될까?", "AI로 점검"에 쓰세요.
-        candidates의 글을 자세히 비교하려면 get_post를 부르세요."""
+        candidates의 글을 자세히 비교하려면 get_post를 부르세요.
+        쓰지 마세요: 일반 질문에 답할 때(ask_board), 키워드·기간 조건 검색(search_posts)."""
         return detect_duplicate(deps.similar_search, title, body, k)
 
     @server.tool(name="suggest_tags", annotations=read_only)
@@ -192,5 +193,6 @@ def register(server, deps, read_only) -> None:
         max_tags: Annotated[int, Field(ge=1, le=5, description="추천할 태그 수 (게시판 규칙상 최대 5)")] = 5,
     ) -> dict:
         """제목과 본문을 보고 게시판에 이미 있는 태그 중 어울리는 것과, 글에 나온 코인을 추천합니다.
-        글쓰기 보조("태그 추천해줘")와 "AI로 점검"에 쓰세요. 제목 개선은 이 결과를 참고해 직접 작성하세요."""
+        글쓰기 보조("태그 추천해줘")와 "AI로 점검"에 쓰세요. 제목 개선은 이 결과를 참고해 직접 작성하세요.
+        쓰지 마세요: 이미 올라온 글의 태그를 볼 때(get_post), 제목·본문이 없을 때(사용자에게 초안을 달라고 답하세요)."""
         return suggest_tags(title, body, max_tags)

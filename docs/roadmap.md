@@ -52,11 +52,12 @@
 
 ## Day 5: Agent와 통합 시나리오 구현
 
-- [ ] 요청 유형 분류 (최소 4가지)
-- [ ] 최대 반복 횟수, 같은 tool 반복 방지, 실패 이유 반영, 사용 tool 표시, 실행 로그
-- [ ] `POST /api/agent/run`
-- [ ] 작성 화면 "AI로 점검" 버튼
-- [ ] README 완성: 테스트 질문 5개와 결과, 배운 점, 한계점
+- [x] 요청 유형 분류 (6가지 + 시세 + 범위 밖, [docs/agent](agent/README.md))
+- [x] 최대 반복 횟수, 같은 tool 반복 방지, 실패 이유 반영, 사용 tool 표시, 실행 로그
+- [x] `POST /api/agent/run`, 챗봇 팝업 연결
+- [x] 작성 화면 "AI로 점검" 버튼
+- [x] 실제 Gemini로 Docker 확인 (8문항, [real_run.json](tests/agent/real_run.json))
+- [x] README 완성: 테스트 질문 5개와 결과, 배운 점(초안, J가 고쳐 쓸 예정), 한계점
 - 확인: 브라우저에서 Agent가 tool을 사용해 최종 제안을 만든다
 
 ## 과제 이후
