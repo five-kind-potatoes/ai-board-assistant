@@ -31,7 +31,8 @@ def checked(j, text, before):
 
 
 # 고용보험·기업 연계 사업 (공무원은 고용보험 대상이 아니고 기업 부담금·채용기업 사업에도 안 들어감)
-EMPLOYER_WORDS = re.compile(r"고용보험|육아휴직\s*급여|사업주|참여\s*기업|채용\s*기업|기업\s*\d+\s*만|기업\s*부담|내일채움")
+EMPLOYER_WORDS = re.compile(r"고용보험|육아휴직\s*급여|사업주|참여\s*기업|채용\s*기업|기업\s*\d+\s*만|기업\s*부담|내일채움"
+                            r"|청년\s*(근로자|노동자)|근로자\s*등|기업\s*재직|사업장|고용이음")   # '청년근로자' 사업은 관내 기업 근로자용
 
 
 def no_civil_servant(text, eligible, exclude):
