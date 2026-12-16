@@ -1,7 +1,7 @@
 // 노트에 질문하기(#/ask): 과제 AI 도우미 필수 요건(질문 입력·근거 답변·참고 게시글)을 맡는다. /api/study/ask 그대로.
 // 학습 가이드 하단의 접힌 영역에서 옮겨 왔다(가이드는 관심사 방향만 보인다).
 import { api } from "./api.js";
-import { app, el, formValues } from "./dom.js";
+import { app, el, formValues, setLoading } from "./dom.js";
 import { STATUS, alert, label, noteLink } from "./guide.js";
 import { renderMath } from "./math.js";
 import { markdownBlock } from "./posts.js";
@@ -26,6 +26,7 @@ function askForm() {
     if (busy) return;
     busy = true;
     submit.disabled = true;
+    setLoading(submit, true);
     result.replaceChildren(el("p", { className: "meta", textContent: "노트에서 근거를 찾는 중입니다…" }));
     try {
       const data = await api("/api/study/ask", { method: "POST", body: JSON.stringify(formValues(form)) });
@@ -36,6 +37,7 @@ function askForm() {
     } finally {
       busy = false;
       submit.disabled = false;
+      setLoading(submit, false);
     }
   });
   return el("div", {}, form, result);

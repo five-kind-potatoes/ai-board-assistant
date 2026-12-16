@@ -4,14 +4,14 @@
 // 구간 블록을 누르면 오른쪽 열을 덮는 비모달 구간 상세창(작은 화면은 하단 시트)에서 그 구간의 질문별 기록·같은 질문 다시 답하기·
 // 노트의 그 위치로 이동·이 구간 새 퀴즈(POST /api/study/quiz {section_index})를 한다. 제출은 기존 /api/study/checks를 쓴다(같은 질문이면 최신 기록 갱신).
 import { api } from "./api.js";
-import { app, el, tags } from "./dom.js";
-import { EDITED, STATUS, VERDICT, alert, conceptHref, scoreColor, scoreText, settingsLink, showQuiz } from "./guide.js";
+import { app, el, setLoading, tags } from "./dom.js";
+import { EDITED, STATUS, VERDICT, alert, conceptHref, questionText, scoreColor, scoreText, settingsLink, showQuiz } from "./guide.js";
+import { svgEl } from "./graph.js";
 import { markdownBlock } from "./posts.js";
 import { isCurrent, rememberNoteHeading } from "./view.js";
 
 const NEW_QUIZ = "이 구간 새 퀴즈 받기";
 const LEGACY = "legacy"; // 구간 번호 없는 이전 방식 기록 묶음
-const SVG_NS = "http://www.w3.org/2000/svg";
 // 색 없이도 구분되도록 판단마다 다른 모양 글리프를 붙인다(글자 레이블은 항상 함께 보인다).
 const ORDER = ["understood", "partial", "not_yet"];
 const VERDICT_MARK = { understood: "✓", partial: "◐", not_yet: "✕" };
@@ -98,6 +98,7 @@ export async function renderConcept(id, token) {
     if (current === key && !panel.hidden) { panel.focus(); return; }
     quizzes += 1; // 다른 구간으로 바꾸면 진행 중 새 퀴즈(입력 포함)를 버린다
     busy = false;
+    setLoading(open, false);
     current = key;
     quizBox.replaceChildren();
     open.textContent = NEW_QUIZ;
@@ -111,6 +112,7 @@ export async function renderConcept(id, token) {
     const key = current;
     quizzes += 1;
     busy = false;
+    setLoading(open, false);
     current = null;
     panel.hidden = true;
     side.inert = false;
@@ -234,7 +236,8 @@ export async function renderConcept(id, token) {
     busy = true;
     const mine = ++quizzes;
     const index = current;
-    // 버튼을 비활성화하면 키보드 포커스가 body로 빠지므로 busy 플래그로만 중복 요청을 막는다.
+    // 버튼을 비활성화하면 키보드 포커스가 body로 빠지므로 busy 플래그로만 중복 요청을 막는다(표시는 aria-disabled).
+    setLoading(open, true);
     quizBox.replaceChildren(el("p", { className: "meta", role: "status", textContent: "이 구간에서 퀴즈를 만드는 중입니다…" }));
     try {
       const quiz = await api("/api/study/quiz", { method: "POST", body: JSON.stringify({ post_id: data.concept.id, section_index: index }) });
@@ -247,7 +250,10 @@ export async function renderConcept(id, token) {
     } catch (err) {
       if (mine === quizzes) quizBox.replaceChildren(alert(err.message));
     } finally {
-      if (mine === quizzes) busy = false;
+      if (mine === quizzes) {
+        busy = false;
+        setLoading(open, false);
+      }
     }
   });
 
@@ -332,7 +338,7 @@ function questionCard(c, cards) {
   return el("li", { className: `concept-check verdict-${c.verdict}` },
     el("div", { className: "concept-check-head" }, verdictBadge(c.verdict),
       c.section ? el("span", { className: "meta", textContent: `구간 ${c.section.index + 1}/${c.section.total} · ${c.section.title}` }) : null),
-    el("p", { className: "guide-question", textContent: c.question }),
+    questionText(c),
     action,
     slot,
     el("details", {}, el("summary", { textContent: "내 답·피드백" }), ...attemptBody(c))); // 같은 질문은 최신 답 하나만(서버가 고쳐 저장)
@@ -377,16 +383,8 @@ function drawRelated(box, data) {
     const radius = 36 - 14 * Math.max(0, Math.min(1, (n.score - min) / Math.max(0.001, 1 - min)));
     return { x: 50 + radius * Math.cos(angle), y: 50 + radius * 34 / 36 * Math.sin(angle) };
   });
-  const lines = points.map((p) => {
-    const line = document.createElementNS(SVG_NS, "line");
-    for (const [k, v] of [["x1", 50], ["y1", 50], ["x2", p.x], ["y2", p.y]]) line.setAttribute(k, v.toFixed(1));
-    return line;
-  });
-  const svg = hidden(document.createElementNS(SVG_NS, "svg"));
-  svg.setAttribute("class", "graph-links");
-  svg.setAttribute("viewBox", "0 0 100 100");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.append(...lines);
+  const lines = points.map((p) => svgEl("line", { x1: "50.0", y1: "50.0", x2: p.x.toFixed(1), y2: p.y.toFixed(1) }));
+  const svg = hidden(svgEl("svg", { class: "graph-links", viewBox: "0 0 100 100", preserveAspectRatio: "none" }, ...lines));
   const items = data.neighbors.map((n, i) => {
     const link = graphNode("a", { href: conceptHref(n.id) }, n.title, n.learning_score);
     link.setAttribute("aria-label", `${n.title}, ${STATUS[n.status]}${n.updated_after_check ? `, ${EDITED}` : ""}`);

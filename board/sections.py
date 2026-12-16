@@ -1,8 +1,21 @@
 """노트 본문 구간 분할(퀴즈 구간 = RAG 본문 조각의 상위 단위). 퀴즈 기록의 section_index가 이 순서를 가리키므로
 규칙을 바꾸면 기존 기록의 의미가 바뀐다. Flask·DB를 모르며 study·rag_documents가 함께 쓴다."""
+import hashlib
 import re
 
 SECTION_LIMIT = 2400  # LLM 한 번에 건네는 구간 상한(구현 기본값)
+
+
+def step_fence(fence, line):
+    """코드 펜스 상태 한 줄 진행: (다음 펜스 상태, 이 줄이 펜스 표시인지). 구간 분할과 RAG 구역 추적이 같은 규칙을 쓴다."""
+    marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
+    if marker:
+        if fence is None:
+            fence = marker.group(1)
+        elif (marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence)
+              and not marker.group(2).strip()):
+            fence = None
+    return fence, bool(marker)
 
 
 def quiz_sections(body):
@@ -10,14 +23,8 @@ def quiz_sections(body):
     headings = []
     lines, fence = [], None
     for line in body.splitlines(keepends=True):
-        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
-        if marker:
-            if fence is None:
-                fence = marker.group(1)
-            elif (marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence)
-                  and not marker.group(2).strip()):
-                fence = None
-        if fence is None and marker is None and re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
+        fence, marker = step_fence(fence, line)
+        if fence is None and not marker and re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
             # 제목만 있는 빈 장은 다음 실제 내용과 합쳐 질문 근거 없는 구간을 만들지 않는다.
             has_content = any(part.strip() and not re.match(r"^ {0,3}#{1,6}(?:\s|$)", part) for part in lines)
             if has_content:
@@ -43,7 +50,7 @@ def quiz_sections(body):
     return parts or [body]
 
 
-def section_title(body):
+def heading_title(body):
     # 빈 장의 제목이 뒤따를 수 있어 실제 내용 직전의 마지막 헤딩을 표시한다.
     title = None
     for line in body.splitlines():
@@ -53,4 +60,68 @@ def section_title(body):
         if not match:
             break
         title = match.group(1).strip().rstrip("# ")
-    return title or "본문"
+    return title
+
+
+def section_title(body):
+    return heading_title(body) or UNTITLED
+
+
+UNTITLED = "본문"
+NOTE_PREFIX = "[Note] "
+
+
+def section_hash(body):
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+# section_meta(게시글 필드, AI 점검 결과를 저장 때 함께 받음): 구간 경계·section_index는 바꾸지 않고 표시 제목만 더한다.
+#   titles: {헤딩 없는 구간의 내용 지문: AI 제목}  — 그 구간 내용이 바뀌면 지문이 달라져 '본문'으로 돌아간다.
+#   comments: {note id: {"body_hash", "section_index", "section": 그 번호 구간의 지문} | {"body_hash", "title": "[Note] …"}}
+#     body_hash는 AI가 점검한 당시 note 내용 지문, section은 점검 당시 그 번호 구간의 지문이다. 지금 note·그 번호 구간이
+#     다르면 분류를 버린다(같은 내용 구간이 여럿이어도 다른 번호로 옮기지 않는다).
+def section_titles(sections, meta=None):
+    titles = (meta or {}).get("titles") or {}
+    return [heading_title(s) or titles.get(section_hash(s), UNTITLED) for s in sections]
+
+
+def build_section_meta(body, comments, titles, comment_map):
+    """저장 직전 현재 본문·note로 거른 section_meta. 지금 헤딩 없는 구간의 지문, 지금 있는 사람 note만 남긴다."""
+    sections = quiz_sections(body)
+    untitled = {section_hash(s) for s in sections if heading_title(s) is None}
+    bodies = {c["id"]: c["body"] for c in comments if c.get("id") and c["author"] != "AI"}
+    kept = {}
+    for cid, target in (comment_map or {}).items():
+        # 점검 당시 note 지문이 지금 note와 같아야 한다. 저장 시점 지문으로 옛 분류를 새로 승인하지 않는다.
+        if cid not in bodies or target.get("body_hash") != section_hash(bodies[cid]):
+            continue
+        if "section" in target and _section_at(sections, target) is None:
+            continue
+        kept[cid] = dict(target)
+    return {"titles": {h: t.strip() for h, t in (titles or {}).items() if h in untitled}, "comments": kept}
+
+
+def _section_at(sections, target):
+    index = target.get("section_index")
+    if type(index) is not int or not 0 <= index < len(sections) or section_hash(sections[index]) != target.get("section"):
+        return None
+    return index
+
+
+def comment_sections(post):
+    """note id → RAG 조각 메타({section_index, section_title} 또는 [Note] 새 구간의 {section_title}). 낡은 분류는 뺀다."""
+    meta = post.get("section_meta") or {}
+    if not meta.get("comments"):
+        return {}
+    sections = quiz_sections(post["body"])
+    titles = section_titles(sections, meta)
+    result = {}
+    for c in post.get("comments", []):
+        target = meta["comments"].get(c.get("id"))
+        if not target or target.get("body_hash") != section_hash(c["body"]):
+            continue
+        if "title" in target:
+            result[c["id"]] = {"section_title": target["title"]}
+        elif (i := _section_at(sections, target)) is not None:
+            result[c["id"]] = {"section_index": i, "section_title": titles[i]}
+    return result

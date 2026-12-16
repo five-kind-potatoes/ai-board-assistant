@@ -1,4 +1,4 @@
-"""학습 점수(2026-12-15 사용자 확정): 구간 50점 시작, 고유 질문마다 +10, 현재 판단 partial −10·not_yet −20,
+"""학습 점수(2026-12-15 사용자 확정): 구간 50점 시작, 고유 질문마다 +10, 현재 판단 partial −15·not_yet −30(2026-12-16 변경, 이전 −10·−20),
 구간 0..100으로 자른 뒤 노트 = 모든 구간 평균(미확인 구간 50). 현재 노트 버전·현재 목적의 구간 기록만, 질문별 최신 1건만 센다.
 순수 함수는 DB 없이, 저장·API는 임시 MongoDB DB와 가짜 LLM으로 확인한다."""
 import json
@@ -29,8 +29,8 @@ SECTIONS = ["# 앞\n가\n", "# 뒤\n나\n"]
 
 def test_section_starts_at_50_each_distinct_question_adds_10_and_current_verdict_deducts():
     board = concept_board([rec(3, "c?", "not_yet"), rec(2, "b?", "partial"), rec(1, "a?", "understood")], SECTIONS, "v1")
-    # 앞 구간: 50 + 3×10 − 10(partial) − 20(not_yet) = 50, 뒤 구간: 질문 없음 50
-    assert [s["score"] for s in board["sections"]] == [50, 50]
+    # 앞 구간: 50 + 3×10 − 15(partial) − 30(not_yet) = 35, 뒤 구간: 질문 없음 50
+    assert [s["score"] for s in board["sections"]] == [35, 50]
     board = concept_board([rec(2, "b?", "understood"), rec(1, "a?", "understood")], SECTIONS, "v1")
     assert [s["score"] for s in board["sections"]] == [70, 50]
     assert board["score"] == {"value": 60, "checked": 1, "total": 2}  # 노트 = 구간 평균(미확인 50 포함)
@@ -45,12 +45,13 @@ def test_reanswer_of_same_question_replaces_deduction_without_second_bonus():
 
 
 def test_scores_are_clamped_per_section_after_summing_in_any_order():
-    many_wrong = [rec(n, f"q{n}?", "not_yet") for n in range(9, 0, -1)]  # 50 + 9×(10−20) = −40 → 0
+    many_wrong = [rec(n, f"q{n}?", "not_yet") for n in range(9, 0, -1)]  # 50 + 9×(10−30) = −130 → 0
     assert concept_board(many_wrong, SECTIONS, "v1")["sections"][0]["score"] == 0
     many_right = [rec(n, f"q{n}?", "understood") for n in range(9, 0, -1)]  # 50 + 90 = 140 → 100
     assert concept_board(many_right, SECTIONS, "v1")["sections"][0]["score"] == 100
     # 마지막에 한 번만 자른다: 순서와 무관(먼저 −가 쌓여도 0에서 멈췄다 다시 오르지 않는다)
-    mixed = [rec(n, f"w{n}?", "not_yet") for n in range(6, 0, -1)] + [rec(n, f"r{n}?", "understood") for n in range(12, 6, -1)]
+    # 50 − 3×20 + 6×10 = 50 (단계마다 자르면 0에서 다시 올라 60이 된다)
+    mixed = [rec(n, f"w{n}?", "not_yet") for n in range(3, 0, -1)] + [rec(n, f"r{n}?", "understood") for n in range(9, 3, -1)]
     assert concept_board(sorted(mixed, key=lambda c: c["created_at"], reverse=True), SECTIONS, "v1")["sections"][0]["score"] == 50
 
 
@@ -79,7 +80,7 @@ def test_status_carries_note_score_and_orders_low_score_first_then_status_newest
               scored("old", "w?", "partial", 4, version="stale")]  # 버전이 다른 기록: 상태는 review, 점수는 50
     rows = study_status(notes, list(reversed(checks)), "interview")
     assert [(r["id"], r["score"], r["status"]) for r in rows] == [
-        ("bad", 45, "review"), ("half", 50, "review"), ("old", 50, "review"), ("fresh", 50, "unchecked"), ("ok", 55, "checked")]
+        ("bad", 40, "review"), ("half", 47.5, "review"), ("old", 50, "review"), ("fresh", 50, "unchecked"), ("ok", 55, "checked")]
     # 목적이 다르거나 없으면 기록이 점수에 들지 않는다
     assert all(r["score"] == 50 for r in study_status(notes, checks, "exam"))
     assert all(r["score"] == 50 for r in study_status(notes, checks, None))
@@ -88,7 +89,7 @@ def test_status_carries_note_score_and_orders_low_score_first_then_status_newest
 def test_status_counts_only_latest_of_duplicate_question_records():
     checks = [scored("p", "a?", "not_yet", 1), scored("p", "a?", "understood", 2), scored("p", "b?", "partial", 3, section=1)]
     [row] = study_status([note("p")], checks, "interview")
-    assert row["score"] == 55  # 앞 60(최신 understood, +10 한 번), 뒤 50 → 평균 55
+    assert row["score"] == 52.5  # 앞 60(최신 understood, +10 한 번), 뒤 45(partial 50+10−15) → 평균 52.5
 
 
 def test_related_notes_follow_score_priority_before_evidence():
@@ -124,7 +125,7 @@ def test_reanswer_updates_latest_record_in_place_and_recovers_score_without_seco
     app, client, chat, _ = guide
     post, q, doc = first_answer(app, client, chat)
     concept = client.get(f"/api/study/concepts/{post['id']}").get_json()
-    assert [s["score"] for s in concept["sections"]] == [40, 50] and concept["concept"]["score"] == 45
+    assert [s["score"] for s in concept["sections"]] == [30, 50] and concept["concept"]["score"] == 40
     issued = retry(client, post["id"], str(doc["_id"])).get_json()
     chat.replies["judge"] = judged("understood", "다시 본 피드백")
     for answer in ("고친 답", "한 번 더 고친 답"):  # 같은 확인값으로 다시 내도(재제출) 기록은 하나
@@ -159,7 +160,7 @@ def test_reanswer_keeps_older_duplicate_records_and_other_goal_records_untouched
     assert docs[doc["_id"]]["answer"] == "새 답"  # 최신 1건만 고친다
     assert docs[older["_id"]] == older and docs[other_goal["_id"]] == other_goal
     concept = client.get(f"/api/study/concepts/{post['id']}").get_json()
-    assert [c["answer"] for c in concept["questions"]] == ["새 답"] and concept["sections"][0]["score"] == 50
+    assert [c["answer"] for c in concept["questions"]] == ["새 답"] and concept["sections"][0]["score"] == 45
 
 
 @needs_mongo

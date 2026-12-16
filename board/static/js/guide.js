@@ -1,9 +1,10 @@
 // 학습 가이드: 상태는 마지막 퀴즈 질문에 대한 판단이고, 학습 점수(100점, 구간 점수 평균)는 따로 보인다.
 // 서버의 학습 우선순위(점수 낮은 순)를 그대로 사용해 다음 행동과 상태 근거를 보여 준다.
 import { api } from "./api.js";
-import { app, el } from "./dom.js";
-import { scoreColor, validLinks } from "./graph.js";
+import { app, el, setLoading } from "./dom.js";
+import { scoreColor, svgEl, validLinks } from "./graph.js";
 import { fitScale, layoutGraph, placeLabels } from "./graph_layout.js";
+import { renderMath } from "./math.js";
 import { markdownBlock } from "./posts.js";
 import { GOALS } from "./settings.js";
 import { isCurrent } from "./view.js";
@@ -23,8 +24,7 @@ const tempMark = (score) => {
 };
 const average = (notes) => notes.reduce((sum, n) => sum + n.score, 0) / notes.length; // 정밀 값 평균, 표시는 scoreText
 const GUIDE_PREVIEW_COUNT = 5;
-const DOT_SIZES = [30, 24, 18, 16, 14];
-const SVG_NS = "http://www.w3.org/2000/svg";
+const DOT_SIZES = [15, 12, 9, 8, 7]; // 2026-12-16: 홈 8px 기준으로 절반(이전 30/24/18/16/14), 순위 강조 비율은 유지
 // 추천 노드 레이블 상자(px): 폭은 JS가 캡션에 직접 넣고, 높이는 12px·줄 높이 1.5의 두 줄(말줄임), 점과의 간격 6px.
 const LABEL = { height: 36, gap: 6 };
 const ORDER_BOX = { width: 100, height: 30 }; // 왼쪽 아래 '복습 추천 순' 표시 자리: 레이블이 덮지 않게 비운다
@@ -86,13 +86,6 @@ function nextStudy(notes) {
     el("p", { className: "guide-next-state", textContent: `${STATUS[next.status]}${next.updated_after_check ? ` · ${EDITED}` : ""} · 학습 점수 ${scoreText(next.score)}` }),
     el("p", { className: "guide-next-guidance", textContent: guidance }),
     el("a", { className: "guide-next-link", href: conceptHref(next.id), textContent: "개념 열기 →" }));
-}
-
-function svgEl(tag, attrs, ...children) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  node.append(...children);
-  return node;
 }
 
 function noteList(notes, linkData, token) {
@@ -240,6 +233,16 @@ export async function renderGuide(token) {
 }
 
 let quizInstance = 0;
+// AI 퀴즈 질문: 서버의 question_html(본문과 같은 escape된 Markdown 변환)을 넣고 수식은 로컬 KaTeX로 조판한다.
+// question_html이 없는 이전 응답은 원문 글자 그대로. 조판 실패는 renderMath가 그 자리에 원문과 함께 알린다.
+export function questionText(q) {
+  if (!q.question_html) return el("p", { className: "guide-question", textContent: q.question });
+  const node = markdownBlock(q.question_html);
+  node.className = "markdown guide-question";
+  renderMath(node);
+  return node;
+}
+
 export function showQuiz(box, quiz, onJudged, onConflict, opts = {}) {
   const id = `guide-answer-${quiz.post.id}-${quiz.section?.index ?? 0}-${++quizInstance}`;
   const answer = el("textarea", { id, name: "answer", required: true, maxLength: 5000, rows: 4 });
@@ -253,7 +256,8 @@ export function showQuiz(box, quiz, onJudged, onConflict, opts = {}) {
     e.preventDefault();
     if (busy) return;
     busy = true;
-    // 제출 버튼을 disabled로 바꾸면 키보드 포커스가 body로 빠지므로 busy 플래그로만 중복 제출을 막는다.
+    // 제출 버튼을 disabled로 바꾸면 키보드 포커스가 body로 빠지므로 busy 플래그로만 중복 제출을 막는다(표시는 aria-disabled).
+    setLoading(submit, true);
     status.textContent = "";
     try {
       const data = await api("/api/study/checks", { method: "POST", body: JSON.stringify({
@@ -268,6 +272,7 @@ export function showQuiz(box, quiz, onJudged, onConflict, opts = {}) {
       if (err.status === 409) onConflict();
     } finally {
       busy = false;
+      setLoading(submit, false);
     }
   });
   // 화면이 바뀌면 이 노드들이 떨어져 나가므로 늦은 응답이 새 화면을 덮어쓰지 않는다.
@@ -280,7 +285,7 @@ export function showQuiz(box, quiz, onJudged, onConflict, opts = {}) {
       quiz.section ? el("p", { className: "meta", textContent:
         `구간 ${quiz.section.index + 1}/${quiz.section.total} · ${quiz.section.title} · 이 질문에 대한 판단만 기록됩니다.` }) : null];
   box.replaceChildren(...[...intro,
-    el("p", { className: "guide-question", textContent: quiz.question }), form, result].filter(Boolean));
+    questionText(quiz), form, result].filter(Boolean));
   answer.focus();
   return answer;
 }

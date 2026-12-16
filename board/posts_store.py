@@ -49,6 +49,8 @@ def _detail_out(doc):
     out["body"] = doc["body"]
     out["body_html"] = render_markdown(doc["body"])
     out["comments"] = [_comment_out(c) for c in doc.get("comments", [])]
+    if doc.get("section_meta"):
+        out["section_meta"] = doc["section_meta"]  # AI 구간 제목·note 분류(sections.py). 없으면 기존 글처럼 '본문'
     return out
 
 
@@ -69,14 +71,17 @@ class PostStore:
 
     def list_for_index(self):
         """RAG 재색인용 전체 글: 색인에 쓰는 필드(제목·본문·태그·댓글 작성자·내용)만."""
-        docs = self._collection.find({}, {"title": 1, "body": 1, "tags": 1, "comments.author": 1, "comments.body": 1})
+        docs = self._collection.find({}, {"title": 1, "body": 1, "tags": 1, "comments.id": 1, "comments.author": 1,
+                                          "comments.body": 1, "section_meta": 1})
         return [{"id": str(d["_id"]), "title": d["title"], "body": d["body"], "tags": d.get("tags", []),
-                 "comments": d.get("comments", [])} for d in docs]
+                 "comments": d.get("comments", []), **({"section_meta": d["section_meta"]} if d.get("section_meta") else {})}
+                for d in docs]
 
     def list_for_study(self):
         """학습 상태 계산용: 노트 버전·퀴즈 가능 여부도 본문에서 계산한다."""
-        docs = self._collection.find({}, {"title": 1, "body": 1, "tags": 1, "created_at": 1, "updated_at": 1})
+        docs = self._collection.find({}, {"title": 1, "body": 1, "tags": 1, "created_at": 1, "updated_at": 1, "section_meta": 1})
         return [{"id": str(d["_id"]), "title": d["title"], "body": d["body"], "tags": d.get("tags", []),
+                 "section_meta": d.get("section_meta"),
                  "created_at": _iso(d["created_at"]),
                  "updated_at": _iso(d["updated_at"]) if d.get("updated_at") else None} for d in docs]
 

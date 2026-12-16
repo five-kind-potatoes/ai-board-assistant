@@ -39,6 +39,14 @@ for (const [where, selector] of [["홈", ".graph-canvas .node .label"], ["학습
     assert.match(d.padding ?? "", /^0 \d+px$/, selector);
     assert.equal(d.width, "fit-content", selector);
   });
+
+  // 2026-12-16 요청: 바탕 모양은 직사각형보다 타원에 가깝고 경계가 부드럽게(넓게 번지는 같은 색 그림자).
+  test(`${where} 레이블 바탕은 타원형이고 가장자리가 넓게 번진다`, () => {
+    const d = declared(selector);
+    assert.equal(d["border-radius"], "50%", selector);
+    const [, blur, spread] = (d["box-shadow"] ?? "").match(/^0 0 (\d+)px (\d+)px var\(--surface-translucent-overlay\)$/) ?? [];
+    assert.ok(Number(blur) >= 10 && Number(spread) >= 4, d["box-shadow"]);
+  });
 }
 
 // 제목 기본 표시(2026-12-15 검토 후속): 개념 상세는 학습 가이드처럼 가운데(현재 노트) 제목만 늘, 이웃은 호버·키보드 포커스 때.
@@ -55,9 +63,14 @@ for (const [where, hidden, shown] of [
   });
 }
 
-test("홈 그래프는 모든 노드 제목을 늘 보인다(숨김 규칙 없음, 사용자 요청으로 첫 노드만 표시를 대체)", () => {
-  const hides = rules.filter((r) => r.sels.some((s) => s.startsWith(".graph-canvas") && /\.label$/.test(s))
-    && /visibility:\s*hidden|display:\s*none|opacity:\s*0\b/.test(r.body));
-  assert.deepEqual(hides.map((r) => r.sels.join(", ")), []);
-  assert.doesNotMatch(declared(".graph-canvas .node .label").visibility ?? "visible", /hidden/);
+// 2026-12-16 사용자 요청: 홈 제목 '늘 보임'(2026-12-15)을 대체해 기본 숨김, 그 노드 마우스 호버·키보드 포커스 때만 보인다.
+// 숨김은 visibility라 노드 상자·클릭 영역과 배치가 그대로이고, 읽기 이름은 링크의 aria-label이 맡는다(home_graph.test.cjs).
+test("홈 그래프 제목은 기본 숨김이고 그 노드 호버·키보드 포커스 때만 보인다(다른 그래프 규칙은 그대로)", () => {
+  assert.equal(declared(".graph-canvas .node .label").visibility, "hidden");
+  assert.ok(rules.some((r) => [".graph-canvas .node:hover .label", ".graph-canvas .node:focus-visible .label"].every((s) => r.sels.includes(s))
+    && /visibility:\s*visible/.test(r.body)));
+  // 숨김 규칙은 홈(.graph-canvas)에만: 가이드·개념 상세의 레이블 선택자는 숨김 규칙에 섞이지 않는다.
+  const homeHide = rules.filter((r) => r.sels.includes(".graph-canvas .node .label") && /visibility:\s*hidden/.test(r.body));
+  assert.ok(homeHide.length && homeHide.every((r) => r.sels.every((s) => s.startsWith(".graph-canvas"))));
+  assert.notEqual(declared(".guide-focus-map .node .label").visibility, "hidden");
 });

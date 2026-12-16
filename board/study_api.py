@@ -9,10 +9,11 @@ from .posts_validation import (ValidationError, validate_check, validate_goal, v
 from .rag_answer import RagUnavailable
 from .rag_api import NOT_CONFIGURED, UNAVAILABLE
 from .graph_links import MIN_SCORE, post_vectors, recommend_links
+from .rendering import render_markdown
 from .study import (GuideUnavailable, QUIZ_ATTEMPTS, SESSION_QUESTIONS, concept_board, exclude_known_topics, interest_analysis,
                     question_key,
                     linked_notes, similarity_texts,
-                    note_version, quiz_sections, section_hash, section_title, related_notes, study_status)
+                    note_version, quiz_sections, section_hash, section_titles, related_notes, study_status)
 
 bp = Blueprint("study", __name__, url_prefix="/api/study")
 
@@ -124,7 +125,8 @@ def concept(post_id):
     links = _content_links([p["id"] for p in posts], post["id"])
     # shortcut: 한 사람용이라 그 노트의 현재 목적 기록을 모두 읽는다, 기록이 수천 개로 늘면 질문·구간별 집계 쿼리로 바꾼다.
     checks = _study().recent_checks(goal, post["id"], limit=0) if goal else []
-    board = concept_board(checks, quiz_sections(post["body"]), version)
+    sections = quiz_sections(post["body"])
+    board = concept_board(checks, sections, version, section_titles(sections, post.get("section_meta")))
     return jsonify(goal=goal, concept={**row, "tags": tags[post["id"]]},
                    checks=board["questions"][:5],  # 질문별 최신 1건의 최근 5개
                    **board,
@@ -219,6 +221,7 @@ def quiz():
     post_id, wanted = _validated(validate_quiz_request)
     goal, post = _goal_and_post(post_id)
     sections = quiz_sections(post["body"])
+    titles = section_titles(sections, post.get("section_meta"))
     version = note_version(post["title"], post["body"])
     if wanted is not None:
         # 개념 상세 구간 상세창의 '이 구간 새 퀴즈': 그 구간 한 문항. 회전 세션의 시작점은 건드리지 않는다.
@@ -255,8 +258,9 @@ def quiz():
             token = _quiz_signer().dumps({"post_id": post["id"], "goal": goal, "question": question,
                                           "note_version": version, "section_index": index,
                                           "section_hash": section_hash(section)})
-            questions.append({"question": question, "quiz_token": token,
-                              "section": {"index": index, "total": len(sections), "title": section_title(section)}})
+            # 질문의 수식은 본문과 같은 서버 변환(HTML escape + dollarmath)으로 표시한다. 제출·서명은 원문 question.
+            questions.append({"question": question, "question_html": render_markdown(question), "quiz_token": token,
+                              "section": {"index": index, "total": len(sections), "title": titles[index]}})
     except GuideUnavailable as e:
         store.release_questions(reserved)
         current_app.logger.warning("퀴즈 생성 실패: %s", e)
@@ -264,7 +268,8 @@ def quiz():
     if not questions:
         abort(409, description=QUIZ_EXHAUSTED)
     return jsonify(post={"id": post["id"], "title": post["title"]}, questions=questions,
-                   question=questions[0]["question"], quiz_token=questions[0]["quiz_token"])
+                   question=questions[0]["question"], question_html=questions[0]["question_html"],
+                   quiz_token=questions[0]["quiz_token"])
 
 
 @bp.post("/concepts/<post_id>/checks/<check_id>/retry")
@@ -282,14 +287,16 @@ def retry_check(post_id, check_id):
     if record["note_version"] != version:
         abort(409, description=RETRY_CHANGED)
     claims = {"post_id": post["id"], "goal": goal, "question": record["question"], "note_version": version}
-    result = {"post": {"id": post["id"], "title": post["title"]}, "question": record["question"]}
+    result = {"post": {"id": post["id"], "title": post["title"]}, "question": record["question"],
+              "question_html": render_markdown(record["question"])}
     if "section_index" in record:
         sections = quiz_sections(post["body"])
         index = record["section_index"]
         if type(index) is not int or not 0 <= index < len(sections):
             abort(409, description=RETRY_CHANGED)  # 같은 버전이면 생기지 않지만 깨진 기록을 판단에 쓰지 않는다
         claims.update(section_index=index, section_hash=section_hash(sections[index]))
-        result["section"] = {"index": index, "total": len(sections), "title": section_title(sections[index])}
+        result["section"] = {"index": index, "total": len(sections),
+                             "title": section_titles(sections, post.get("section_meta"))[index]}
     return jsonify(**result, quiz_token=_quiz_signer().dumps(claims))
 
 
@@ -325,7 +332,7 @@ def add_check():
             abort(409, description=NOTE_CHANGED)
         section = sections[index]
         section_evidence = {"section_index": index, "section_total": len(sections),
-                            "section_title": section_title(section)}
+                            "section_title": section_titles(sections, post.get("section_meta"))[index]}
     try:
         judged = _guide().judge(goal, post["title"], section, fields["question"], fields["answer"])
     except GuideUnavailable as e:

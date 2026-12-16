@@ -4,7 +4,7 @@ import math
 import pytest
 
 from board import create_app
-from board.graph_links import MIN_SCORE, post_vectors, recommend_links
+from board.graph_links import MIN_SCORE, post_links, post_vectors, recommend_links
 from board.rag_index import open_index
 
 
@@ -53,6 +53,20 @@ def test_posts_without_vectors_or_missing_from_post_list_are_excluded():
     links = recommend_links(["a", "b", "novec", "zero"], vectors, min_score=0)
     assert pairs(links) == {frozenset("ab")}  # 목록에 없는 gone이 더 가까워도 쓰지 않는다
     assert recommend_links(["a"], vectors, min_score=0) == []
+
+
+def test_post_links_returns_only_that_posts_pairs_same_as_full_graph():
+    vectors = {"a": unit(0), "b": unit(10), "c": unit(30), "d": unit(80), "e": unit(85), "gone": unit(1)}
+    ids = ["a", "b", "c", "d", "e", "novec"]
+    links = post_links("b", ids, vectors, min_score=0.85)
+    assert links == [{"post_id": "a", "score": pytest.approx(math.cos(math.radians(10)), abs=1e-4)},
+                     {"post_id": "c", "score": pytest.approx(math.cos(math.radians(20)), abs=1e-4)}]
+    for pid in ids:  # 전체 그래프에서 그 글이 낀 간선만 고른 결과와 같다(점수·순서 포함)
+        full = [{"post_id": l["target"] if l["source"] == pid else l["source"], "score": l["score"]}
+                for l in recommend_links(ids, vectors, min_score=0.85) if pid in (l["source"], l["target"])]
+        assert post_links(pid, ids, vectors, min_score=0.85) == full
+    assert post_links("gone", ids, vectors, min_score=0) == []  # 목록에 없는 글
+    assert post_links("novec", ids, vectors, min_score=0) == []  # 벡터 없는 글
 
 
 def test_post_vector_is_mean_of_body_chunks_only():
@@ -123,5 +137,21 @@ def test_links_api_returns_links_for_current_posts_from_stored_vectors(tmp_path)
 
 def test_links_api_without_rag_is_503_json():
     app = create_app({"MONGO_URI": "mongodb://127.0.0.1:1", "TESTING": True})
-    res = app.test_client().get("/api/graph/links")
-    assert res.status_code == 503 and res.get_json()["error"]["message"]
+    for url in ("/api/graph/links", "/api/graph/posts/a/links"):
+        res = app.test_client().get(url)
+        assert res.status_code == 503 and res.get_json()["error"]["message"]
+
+
+def test_post_links_api_returns_only_that_posts_links_from_stored_vectors(tmp_path):
+    rows = [("a", "body", unit(0)), ("b", "body", unit(20)), ("c", "body", unit(25)), ("c", "comment", unit(0)),
+            ("deleted", "body", unit(1))]
+    app = graph_app(tmp_path, ["a", "b", "c", "novec"], rows)
+    web = app.test_client()
+    data = web.get("/api/graph/posts/a/links").get_json()
+    assert set(data) == {"links", "min_score"} and data["min_score"] == MIN_SCORE
+    assert [l["post_id"] for l in data["links"]] == ["b", "c"]  # b–c 간선은 a와 무관해 빠진다
+    assert data["links"][0]["score"] == pytest.approx(math.cos(math.radians(20)), abs=1e-4)
+    assert len(web.get("/api/graph/links").get_json()["links"]) == 3  # 전체 그래프 API는 그대로
+    assert web.get("/api/graph/posts/novec/links").get_json()["links"] == []
+    res = web.get("/api/graph/posts/deleted/links")  # 목록에 없는 글(벡터만 남음)
+    assert res.status_code == 404 and res.get_json()["error"]["message"]

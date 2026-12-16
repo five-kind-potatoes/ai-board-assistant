@@ -7,17 +7,13 @@ import unicodedata
 
 from .editor_ai import _decode_json
 from .rendering import heading_lines, render_markdown
-from .sections import SECTION_LIMIT, quiz_sections, section_title  # noqa: F401 (퀴즈·API가 이 이름으로 쓴다)
+from .sections import SECTION_LIMIT, quiz_sections, section_hash, section_title, section_titles  # noqa: F401 (퀴즈·API가 이 이름으로 쓴다)
 
 GOALS = ("interview", "exam", "expand")
 VERDICTS = ("understood", "partial", "not_yet")
 GOAL_LABELS = {"interview": "기술 면접", "exam": "시험", "expand": "지식 확장"}
 _RANK = {"review": 0, "unchecked": 1, "checked": 2}  # 복습 추천 순서
 SESSION_QUESTIONS = 3
-
-
-def section_hash(body):
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def note_version(title, body):
@@ -63,10 +59,10 @@ def study_status(notes, checks, goal):
 
 
 # 학습 점수(사용자 확정 2026-12-15): 구간은 50점에서 시작해 고유 질문마다 +10, 그 질문의 현재(최신) 판단이
-# partial이면 −10, not_yet이면 −20. 구간마다 모두 더한 뒤 한 번만 0..100으로 자른다(답한 순서와 무관).
+# partial이면 −15, not_yet이면 −30(2026-12-16 변경, 이전 −10·−20). 구간마다 모두 더한 뒤 한 번만 0..100으로 자른다(답한 순서와 무관).
 # 노트 점수는 모든 구간 점수의 평균(미확인 구간 50). 현재 노트 버전의 구간 기록만 쓰며, 노트를 고치면 50에서 다시 시작한다.
 SCORE_START, SCORE_PER_QUESTION, SCORE_MIN, SCORE_MAX = 50, 10, 0, 100
-SCORE_PENALTY = {"understood": 0, "partial": 10, "not_yet": 20}
+SCORE_PENALTY = {"understood": 0, "partial": 15, "not_yet": 30}
 
 
 def latest_per_question(checks):
@@ -164,7 +160,8 @@ def interest_analysis(interests, rows, tags, vectors=None, min_score=None):
 
 def check_view(check, current_version):
     """개념 상세의 기록 한 건. same_version: 기록 당시 노트와 지금 노트가 같은지(지문 없는 이전 기록은 None = 알 수 없음)."""
-    view = {"id": check["_id"], "question": check["question"], "answer": check["answer"], "verdict": check["verdict"],
+    view = {"id": check["_id"], "question": check["question"], "question_html": render_markdown(check["question"]),
+            "answer": check["answer"], "verdict": check["verdict"],
             "feedback_html": render_markdown(check["feedback"]), "created_at": check["created_at"],
             "same_version": check["note_version"] == current_version if check.get("note_version") else None}
     if "section_index" in check:
@@ -192,7 +189,7 @@ def section_headings(sections):
     return result
 
 
-def concept_board(checks, sections, version):
+def concept_board(checks, sections, version, titles=None):
     """개념 상세: checks는 현재 목적·그 노트의 기록 최신순 전체, sections는 현재 본문의 quiz_sections.
     (버전, 구간, 질문)마다 최신 1건만 카드·판단·점수에 쓴다(과거 중복 시도는 보이지 않는다).
     구간 verdict는 현재 버전 기록 중 그 구간의 가장 최근 판단, score는 위 학습 점수(구간·노트)."""
@@ -202,8 +199,9 @@ def concept_board(checks, sections, version):
         if c.get("note_version") == version and "section_index" in c:
             verdicts.setdefault(c["section_index"], c["verdict"])
     scores = section_scores(latest, len(sections), version)
-    rows = [{"index": i, "title": section_title(body), "verdict": verdicts.get(i), "heading": heading, "score": scores[i]}
-            for i, (body, heading) in enumerate(zip(sections, section_headings(sections)))]
+    titles = titles or [section_title(body) for body in sections]  # titles: AI 제목을 반영한 section_titles 결과
+    rows = [{"index": i, "title": titles[i], "verdict": verdicts.get(i), "heading": heading, "score": scores[i]}
+            for i, heading in enumerate(section_headings(sections))]
     return {"sections": rows, "questions": [check_view(c, version) for c in latest],
             "score": {"value": note_score(scores), "checked": sum(r["verdict"] is not None for r in rows), "total": len(rows)}}
 

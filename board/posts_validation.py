@@ -1,11 +1,15 @@
 """게시글·note(저장 필드 comments)·AI 도우미 질문 입력 검증. HTTP와 저장소를 모르며, 잘못된 입력은 ValidationError로 알린다."""
 
+import re
+
 # 로그인 연결 전 작성자 기본값. 로그인을 붙이면 이 값 대신 세션 사용자 이름을 넣는 자리다.
 DEFAULT_AUTHOR = "unknown"
 
 LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 3, "comment": 5000, "question": 1000, "answer": 5000}
 
-POST_FIELDS = {"title", "body", "author", "tags"}
+POST_FIELDS = {"title", "body", "author", "tags", "section_titles", "comment_sections", "reviewed_comment_ids"}
+SECTION_TITLE_LIMIT = 40  # AI 구간 제목·[Note] 제목 상한(구현 기본값)
+_HASH = re.compile(r"[0-9a-f]{64}")
 COMMENT_FIELDS = {"author", "body"}
 COMMENT_UPDATE_FIELDS = {"body"}
 QUESTION_FIELDS = {"question"}
@@ -61,6 +65,50 @@ def _author(data):
     return value.strip() or None
 
 
+def _section_label(value, label):
+    if not isinstance(value, str) or not value.strip() or len(value) > SECTION_TITLE_LIMIT or "\n" in value:
+        raise ValidationError(f"{label}은(는) 줄바꿈 없는 1~{SECTION_TITLE_LIMIT}자 문자열이어야 합니다.")
+    return value.strip()
+
+
+def _section_fields(data):
+    """AI 점검이 준 구간 제목({구간 지문: 제목})·note 분류({note id: {section: 지문} | {title: "[Note] …"}}). 선택 필드.
+    현재 본문·note와 맞는지는 저장 직전 sections.build_section_meta가 거른다."""
+    fields = {}
+    if "section_titles" in data:
+        titles = data["section_titles"]
+        if not isinstance(titles, dict) or len(titles) > 100 or any(not isinstance(k, str) or not _HASH.fullmatch(k) for k in titles):
+            raise ValidationError("구간 제목은 구간 지문을 키로 하는 객체여야 합니다.")
+        fields["section_titles"] = {k: _section_label(v, "구간 제목") for k, v in titles.items()}
+    if "comment_sections" in data:
+        notes = data["comment_sections"]
+        if not isinstance(notes, dict) or len(notes) > 200:
+            raise ValidationError("note 구간 분류는 note ID를 키로 하는 객체여야 합니다.")
+        result = {}
+        for cid, target in notes.items():
+            if not isinstance(cid, str) or not 0 < len(cid) <= 64 or not isinstance(target, dict):
+                raise ValidationError("note 구간 분류가 올바르지 않습니다.")
+            # 분류마다 점검 당시 note 내용 지문(body_hash)과, 구간이면 점검 당시 구간 번호·지문을 함께 받는다.
+            is_hash = lambda v: isinstance(v, str) and bool(_HASH.fullmatch(v))  # noqa: E731
+            section = (set(target) == {"section", "section_index", "body_hash"} and is_hash(target["section"])
+                       and type(target["section_index"]) is int and target["section_index"] >= 0)
+            title = (set(target) == {"title", "body_hash"} and isinstance(target["title"], str)
+                     and target["title"].startswith("[Note] ") and target["title"][7:].strip())
+            if not (section or title) or not is_hash(target["body_hash"]):
+                raise ValidationError("note 구간 분류가 올바르지 않습니다.")
+            result[cid] = dict(target) if section else {"title": _section_label(target["title"], "note 구간 제목"),
+                                                         "body_hash": target["body_hash"]}
+        fields["comment_sections"] = result
+    if "reviewed_comment_ids" in data:
+        # 이번 점검이 실제로 본 note ID: 이 안에서 분류가 없으면 해제, 밖의 기존 분류는 보존한다.
+        reviewed = data["reviewed_comment_ids"]
+        if (not isinstance(reviewed, list) or len(reviewed) > 200
+                or any(not isinstance(c, str) or not 0 < len(c) <= 64 for c in reviewed)):
+            raise ValidationError("점검한 note ID 목록이 올바르지 않습니다.")
+        fields["reviewed_comment_ids"] = reviewed
+    return fields
+
+
 def validate_post(data, *, update=False):
     """작성과 수정이 같은 규칙을 쓴다. 본문은 Markdown 원문 그대로 둔다.
 
@@ -71,6 +119,7 @@ def validate_post(data, *, update=False):
         "title": _text(data, "title", LIMITS["title"], "제목").strip(),
         "body": _text(data, "body", LIMITS["body"], "본문"),
         "tags": _tags(data),
+        **_section_fields(data),
     }
     author = _author(data)
     if author is not None or not update:

@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 
-from .sections import quiz_sections, section_title
+from .sections import UNTITLED, comment_sections, quiz_sections, section_titles, step_fence
 
 FENCE = re.compile(r"^\s*(```|~~~)")
 STARTS_WITH_HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
@@ -22,7 +22,7 @@ def post_to_documents(post):
     for c in post.get("comments", []):
         if c["author"] == "AI":
             continue  # 일반 설명을 다시 RAG 근거로 쓰지 않는다.
-        docs.append({**source, "kind": "comment", "author": c["author"], "content": c["body"],
+        docs.append({**source, "kind": "comment", "author": c["author"], "comment_id": c.get("id"), "content": c["body"],
                      "text": _head(post["title"], author=c["author"]) + c["body"]})
     return docs
 
@@ -32,27 +32,25 @@ def post_to_chunks(post):
     댓글은 댓글마다 따로 조각을 만든다. 본문 조각은 section_index(퀴즈 기록과 같은 순번)·section_title을 갖는다.
     section은 앞머리 `구역:`에 쓰는 가장 가까운 실제 헤딩(나뉜 뒷조각은 부모 헤딩, 헤딩 전 서론은 빈 문자열)이다."""
     chunks = []
+    notes = comment_sections(post)  # AI 점검으로 분류된 note: 그 구간 번호·제목 또는 [Note] 새 구간 제목
     for doc in post_to_documents(post):
         if doc["kind"] == "body":
             parts, heading, fence = [], "", None
-            for index, part in enumerate(quiz_sections(doc["content"])):
-                title = section_title(part)
+            sections = quiz_sections(doc["content"])
+            for index, (part, title) in enumerate(zip(sections, section_titles(sections, post.get("section_meta")))):
                 first_line = next((line for line in part.splitlines() if line.strip()), "")
                 if fence is None and STARTS_WITH_HEADING.match(first_line):
                     heading = title
                 if part.strip():
-                    parts.append((heading, part.strip(), {"section_index": index, "section_title": title}))
+                    # 헤딩 전 서론은 AI 제목이 있으면 그것을 구역으로 쓴다(검색 앞머리 보강).
+                    section = heading or (title if title != UNTITLED else "")
+                    parts.append((section, part.strip(), {"section_index": index, "section_title": title}))
                 # 퀴즈 분할은 긴 펜스의 중간에서도 일어나므로 다음 구간까지 펜스 상태를 유지한다.
                 for line in part.splitlines():
-                    marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
-                    if marker:
-                        if fence is None:
-                            fence = marker.group(1)
-                        elif (marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence)
-                              and not marker.group(2).strip()):
-                            fence = None
+                    fence, _ = step_fence(fence, line)
         else:
-            parts = [("", doc["content"], {})]
+            extra = notes.get(doc["comment_id"], {})
+            parts = [(extra.get("section_title", ""), doc["content"], extra)]
         for section, content, extra in [(s, piece, x) for s, text, x in parts for piece in _split(text)]:
             head = _head(doc["title"], section, doc.get("tags"), doc.get("author"))
             chunks.append({"id": f"{doc['post_id']}:{len(chunks)}", "post_id": doc["post_id"],
@@ -65,6 +63,11 @@ def fingerprint(post):
     """색인한 내용과 조각 규칙 버전의 지문. 댓글 추가는 updated_at을 바꾸지 않으므로 시각 대신 내용으로 비교한다."""
     data = [post["title"], post["body"], list(post.get("tags", [])),
             [[c["author"], c["body"]] for c in post.get("comments", []) if c["author"] != "AI"], CHUNK_RULE_VERSION]
+    meta = post.get("section_meta") or {}
+    if meta.get("titles") or meta.get("comments"):
+        # 저장된 메타가 아니라 지금 실제로 적용되는 제목·note별 분류(note ID 포함)를 넣는다: note를 지우고 같은 내용으로
+        # 다시 써 분류가 사라져도 지문이 달라져 재색인이 고친다. 메타 없는 기존 글의 지문은 그대로 둔다.
+        data.append([section_titles(quiz_sections(post["body"]), meta), comment_sections(post)])
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
 
 

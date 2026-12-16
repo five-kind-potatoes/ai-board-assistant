@@ -1,7 +1,7 @@
 // 노트 상세의 AI 질문 패널: RAG 검색 없이 AI 일반 설명만 보인다(/api/explain, 현재 글 제목·태그는 서버가 해석 힌트로 넣는다). 설명은 서버가 렌더링한 answer_html을 게시글과 같은 방식으로 보인다.
 // 노트 근거 답변·참고 글·근거 부족 표시는 상단 탭의 학습 가이드(guide.js, /api/study/ask)가 맡는다.
 import { api, postUrl } from "./api.js";
-import { el, formValues } from "./dom.js";
+import { el, formValues, setLoading } from "./dom.js";
 import { markdownBlock } from "./posts.js";
 import { renderMath } from "./math.js";
 
@@ -19,6 +19,7 @@ export function assistantWidget({ postId = null, onSaved = null } = {}) {
     if (busy) return;
     busy = true;
     submit.disabled = true;
+    setLoading(submit, true);
     result.replaceChildren(el("p", { className: "meta", textContent: "AI 설명을 만드는 중입니다…" }));
     const values = formValues(form);
     const question = values.question.trim(); // 초안에는 이 답변을 만든 질문을 사용한다
@@ -32,6 +33,7 @@ export function assistantWidget({ postId = null, onSaved = null } = {}) {
     } finally {
       busy = false;
       submit.disabled = false;
+      setLoading(submit, false);
     }
   });
   return el("div", { className: "assistant-widget" }, form, result);
@@ -69,6 +71,7 @@ function prepareNoteAction(postId, question, answer, onSaved) {
   prepare.addEventListener("click", async () => {
     if (prepare.disabled) return;
     prepare.disabled = true;
+    setLoading(prepare, true);
     status.className = "meta";
     status.textContent = "본문과 비교해 note 초안을 만드는 중…";
     try {
@@ -82,6 +85,8 @@ function prepareNoteAction(postId, question, answer, onSaved) {
       status.className = "error";
       status.textContent = err.message;
       prepare.disabled = false;
+    } finally {
+      setLoading(prepare, false); // 성공하면 초안을 다시 만들지 않도록 disabled는 그대로 둔다
     }
   });
   return el("div", { className: "assistant-save-action" }, prepare, status, preview);

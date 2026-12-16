@@ -1,6 +1,6 @@
 # ai-board-assistant
 
-Markdown 학습 노트를 모아 읽고 연결하며, 노트 근거 질문과 학습 상태를 확인하는 로컬 웹앱이다. **현재 게시판·RAG·학습 가이드가 구현됐고, 과제의 MCP·Agent·통합 시연은 아직 남아 있다.** 서비스 이름은 미정이다.
+Markdown 학습 노트를 모아 읽고 연결하며, 노트 근거 질문과 학습 상태를 확인하는 로컬 웹앱이다. **현재 게시판·RAG·학습 가이드와 MCP 도구 1개가 구현됐고, 과제의 MCP 도구 3개 요건·Agent·통합 시연은 아직 남아 있다.** 서비스 이름은 미정이다.
 
 - [과제 요구사항](docs/ASSIGNMENT.md) · [서비스 기획](docs/PLAN.md) · [남은 작업](docs/TODO.md)
 - [아키텍처·페이지별 구조](docs/ARCHITECTURE.md) · [디자인 기준](docs/DESIGN.md) · [학습 가이드 UI](docs/LEARNING_GUIDE_UI.md) · [개념 상세](docs/CONCEPT_DETAIL_PLAN.md) · [RAG 테스트 기준](docs/RAG_TESTS.md)
@@ -46,6 +46,7 @@ MongoDB가 없다면 별도 로컬 인스턴스를 준비한다. 예: `docker ru
 | `RAG_CHROMA_DIR`, `UPLOAD_DIR` | Flask `instance/chroma`, `instance/uploads`(Git 제외) |
 | `RAG_MIN_SCORE`, `INTEREST_SIMILAR_MIN` | `0.64`(RAG 조각별 근거), `0.87`(관심사 용어 유사도): 데이터 확대 후 재검토할 값 |
 | `RAG_EMBEDDING_MODEL`, `RAG_EMBEDDING_DIMENSIONS`, `RAG_CHAT_MODEL` | `.env.example`의 Gemini 모델·차원 기본값. embedding 모델/차원 변경 시 서버를 내리고 색인을 재생성 |
+| `BOARD_API_URL`, `BOARD_API_TIMEOUT` | MCP 서버가 접속할 게시판 서버(로컬 http 원점만, 기본 `http://127.0.0.1:5001`)와 요청 제한 시간(초, 기본 120) |
 | `TEST_MONGO_URI` | MongoDB가 필요한 테스트 실행 시에만 지정 |
 
 **테스트:**
@@ -57,13 +58,15 @@ TEST_MONGO_URI=mongodb://127.0.0.1:27017 .venv/bin/python -m pytest
 node --experimental-vm-modules --test --test-concurrency=1 tests/*.test.cjs
 ```
 
+**MCP 도구(1개):** 게시판 서버(`.venv/bin/python run.py`)를 먼저 켠 뒤 `.venv/bin/python -m board.mcp_server`(stdio)를 실행한다. 도구 목록·저장 경로·오류 처리는 [8절](#8-mcp-tool-목록)과 [아키텍처 3절](docs/ARCHITECTURE.md#3-현재-소스-구조와-책임)을 따른다.
+
 MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [기본 게시판](notebooks/basic_board.ipynb)과 [RAG 흐름](notebooks/rag.ipynb)을 학습·관찰하는 용도이며 자동 테스트를 대신하지 않는다.
 
 ## 4. 웹 화면 설명
 
 | 경로 | 화면과 기준 |
 |---|---|
-| `#/` | 모든 노트 제목이 보이는 홈 그래프. 연결선은 본문 내용 유사도 추천이며, 점은 학습 점수 온도 색이지만 **점수 숫자는 없음**. 휠 확대·축소, Tab/Enter 이동 유지 |
+| `#/` | 노트 그래프(작은 점, 제목은 그 노드 호버·키보드 포커스 때 표시). 연결선은 본문 내용 유사도 추천이며, 점은 학습 점수 온도 색이지만 **점수 숫자는 없음**. 휠 확대·축소, Tab/Enter 이동 유지 |
 | `#/list`, `#/posts/{id}` | 노트 목록과 Markdown 본문·note·AI 일반 설명. 설명을 확인한 뒤 AI note 초안을 저장할 수 있음 |
 | `#/new`, `#/posts/{id}/edit` | 화면 높이 안 2열 작성·수정(왼쪽 본문·첨부, 오른쪽 제목·태그·수정 제안 상자·저장, 문서 스크롤 없이 내부 스크롤, 좁은 화면은 본문/검토 전환), 이미지 첨부와 AI 내용 점검 **제안**(새 글은 점검 때 제목·태그도 입력칸에 채움, 수정 화면은 내용 제안만). 제안 상자의 변경 카드에서 명시적으로 선택한 항목만 저장 전 초안에 적용하고 한 건씩 되돌릴 수 있음. 새 글은 본문만 쓴 뒤 `AI 점검하기`로 오른쪽 제목·태그 자리를 채우고(아직 저장 안 함) 고친 뒤 `최종 저장`해야 생성, AI 없이 `직접 입력`도 가능. 수정은 수동 제안 |
 | `#/assistant` | 학습 점수 낮은 순 추천 5개, 평균 학습 온도, 관심사별 방향. 그래프 점수는 해당 노드 호버·키보드 포커스 때만 표시 |
@@ -80,12 +83,12 @@ MongoDB 테스트는 `TEST_MONGO_URI`가 없으면 건너뛴다. 노트북은 [�
 |---|---|
 | 게시글·note | `/api/posts` (GET·POST), `/api/posts/{id}` (GET·PUT·DELETE), `/api/posts/{id}/comments` (POST), `/api/posts/{id}/comments/{note_id}` (PUT·DELETE) |
 | 업로드·AI 작성 제안 | `/api/uploads` (POST), `/uploads/{name}` (GET), `/api/editor/suggest` (POST) |
-| 노트 질문·설명 | `/api/rag/ask` (POST, 호환 경로), `/api/study/ask` (POST, 현재 `#/ask` 화면), `/api/explain` (POST), `/api/explain/note-draft` (POST) |
-| 그래프·학습 설정 | `/api/graph/links` (GET), `/api/study/profile` (GET·PUT), `/api/study/interests` (PUT) |
+| 노트 질문·설명 | `/api/rag/ask` (POST, 호환 경로), `/api/rag/posts/{id}` (GET, 글별 색인 상태),  `/api/study/ask` (POST, 현재 `#/ask` 화면), `/api/explain` (POST), `/api/explain/note-draft` (POST) |
+| 그래프·학습 설정 | `/api/graph/links` (GET), `/api/graph/posts/<id>/links` (GET, 글 하나의 연결), `/api/study/profile` (GET·PUT), `/api/study/interests` (PUT) |
 | 학습 상태·방향·개념 | `/api/study/status` (GET), `/api/study/direction` (GET), `/api/study/concepts/{id}` (GET), `/api/study/concepts/{id}/related-topics` (POST, 화면 미사용) |
 | 퀴즈·판단 | `/api/study/quiz` (POST), `/api/study/checks` (POST), `/api/study/concepts/{id}/checks/{check_id}/retry` (POST) |
 
-MCP tool과 `/api/agent/run`은 **미구현**이다. 오류 응답은 `{"error": {"code", "message"}}` 형태다.
+`/api/agent/run`은 **미구현**이다(MCP는 HTTP 경로가 아니라 stdio 프로세스). `GET /api/rag/posts/{id}`는 그 글의 현재 내용 색인 여부를 읽기 전용으로 알려 준다. 오류 응답은 `{"error": {"code", "message"}}` 형태다.
 
 ## 6. 데이터 구조
 
@@ -99,7 +102,7 @@ MCP tool과 `/api/agent/run`은 **미구현**이다. 오류 응답은 `{"error":
 
 ## 8. MCP tool 목록
 
-**미구현.** 게시판 기능을 도구로 3개 이상 노출하고 입력 검증·오류·로그를 확인해야 한다([과제](docs/ASSIGNMENT.md#8-mcp-구현), [남은 작업](docs/TODO.md)). 구현 후 실제 tool 이름·입출력·검증 결과를 기록한다.
+**부분 구현(1/3).** `save_markdown_note(markdown)` 하나만 있다. 이 도구는 Markdown 한 건을 실행 중인 게시판 서버의 웹 경로(AI 점검 → 저장)로 저장하며 MCP 프로세스가 Mongo·Chroma·Gemini를 직접 열지 않는다. 결과의 `index.status`(indexed·not_indexed·stale·unknown)로 색인 여부를 확인한다. 과제의 tool 3개 요건은 미충족이다. 게시판 기능을 도구로 3개 이상 노출하고 입력 검증·오류·로그를 확인해야 한다([과제](docs/ASSIGNMENT.md#8-mcp-구현), [남은 작업](docs/TODO.md)). 구현 후 실제 tool 이름·입출력·검증 결과를 기록한다.
 
 ## 9. Agent 처리 흐름
 

@@ -8,7 +8,8 @@ import { isCurrent } from "./view.js";
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const LINK_NOTE = "선: AI 추천 연결 (내용 유사도)";
 
-function svgEl(tag, attrs, ...children) {
+// 세 그래프(홈·가이드·개념 상세)가 함께 쓰는 SVG 요소 생성.
+export function svgEl(tag, attrs, ...children) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
   node.append(...children);

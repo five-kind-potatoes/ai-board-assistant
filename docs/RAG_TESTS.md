@@ -7,8 +7,9 @@
 | 차수 | 구현 단계 | 기준 |
 |---|---|---|
 | 1차 (구현·검증) | 1 문서 변환 · 2 chunk 분할 · 3 embedding·Chroma 저장·재색인 · 6 저장 시 자동 갱신 | 아래 T01~T19·T17a·T17b, 서버 종료 후 재색인 운영 조건 |
+| 구간 통일·AI 구간 제목 (2026-12-15~16) | 2절의 구간 기준 T20~T26 | `tests/test_rag_sections.py`, `tests/test_section_meta.py` |
 | 1차 (확인만) | 4 기존 글 점수 확인 | M01 — 완료. 결과로 기준 0.64 결정 |
-| 2차 (구현·검증) | 5 답변 생성 · 7 `/api/rag/ask`·AI 도우미 화면 | 아래 T20~T31, M02 (화면 모양은 사용자 승인 전) |
+| 2차 (구현·검증) | 5 답변 생성 · 7 `/api/rag/ask`·AI 도우미 화면 | 5·6절의 T20~T31, M02 (화면 모양은 사용자 승인 전). 5·6절 T20~T31은 2절 T20~T26과 번호가 겹치므로 절 이름으로 구분한다 |
 
 ## 공통 조건
 
@@ -41,9 +42,10 @@
 | T20 | 구간 경계 | 모든 본문 조각이 자기 `section_index` 퀴즈 구간 안에만 있고, 구간 순서대로이며, 구간의 모든 줄이 그 구간 조각에 있다(h1~h6·서론·빈 장·펜스·긴 구간·제목 없음) |
 | T21 | 펜스·짧은 구간 | 펜스 안 `#`은 구간이 아니고, 짧은 구간은 합쳐지지 않는다 |
 | T22 | 하위 분할 | 긴 구간은 1,200자 이하로 나뉘고 겹침은 같은 구간 안에서만(경계 겹침 0) |
-| T23 | metadata | 본문 조각에 `section_index`·`section_title`, 댓글 조각에는 없다. 검색 결과 형식은 그대로 |
+| T23 | metadata | 본문 조각에 `section_index`·`section_title`, AI 점검으로 분류되지 않은 댓글 조각에는 없다(분류된 note는 아래 T26). 검색 결과 형식은 그대로 |
 | T24 | 공용 함수 | 퀴즈·RAG가 `board/sections.py`의 같은 분할 함수를 쓰고 따로 구현하지 않는다 |
 | T25 | 규칙 버전 | 지문에 조각 규칙 버전이 들어가 규칙만 바뀌어도 재색인이 `updated`로 처리한다 |
+| T26 | AI 구간 제목·note 분류(2026-12-16) | `section_meta`가 있으면 헤딩 없는 구간 제목과 분류된 note 조각의 `section_index`/`[Note]` 제목이 붙고 구간 번호는 그대로다. 메타 없는 글은 지문이 같다(`tests/test_section_meta.py`) |
 
 ## 3. embedding·Chroma·재색인
 
@@ -86,7 +88,17 @@
 | T30 | 화면 — 근거 부족·오류 | 근거 부족과 오류를 답변과 구분되게 표시한다 |
 | T31 | 답변 Markdown 표시 | 답변의 코드·강조·목록이 HTML로 표시되고, 답변 속 원문 HTML·`javascript:` 링크는 게시글과 같이 무력화된다 |
 
-노트 상세 패널은 이제 RAG 없이 일반 설명만 보인다(`/api/explain`, `tests/assistant.test.cjs`). T29·T30의 화면 확인(답변·참고 글 링크·근거 부족·오류)은 학습 가이드 탭 테스트(`tests/guide.test.cjs`)가 맡는다. T25~T28·T31의 `/api/rag/ask` 자동 테스트는 그대로다.
+노트 상세 패널은 RAG 없이 일반 설명만 보인다(`/api/explain`, `tests/assistant.test.cjs`). T29·T30의 화면 확인(답변·참고 글 링크·근거 부족·오류)은 독립 `#/ask` 화면 테스트(`tests/ask.test.cjs`)가 맡는다. T25~T28·T31의 `/api/rag/ask` 자동 테스트는 그대로다.
+
+## 7. 글별 색인 상태·MCP 저장 (자동 테스트 기준)
+
+외부 호출 없이 가짜 embedding·가짜 LLM과 임시 DB·Chroma만 쓴다. MongoDB가 필요한 항목은 `TEST_MONGO_URI`가 없으면 건너뛴다(근거: `tests/test_mcp_tool.py`).
+
+| ID | 확인할 것 | 기대 결과 |
+|---|---|---|
+| T32 | 색인 상태 API | `GET /api/rag/posts/{id}`가 현재 내용 지문과 같으면 `indexed`, 옛 지문이면 `stale`, 조각이 없으면 `not_indexed` |
+| T33 | MCP 저장 경로 | `save_markdown_note`가 실행 중인 서버의 웹 경로(AI 점검 → 저장)로 저장하고 RAG 조각과 그래프 간선에 반영된다 |
+| T34 | MCP 실패·설정 | 잘못된 입력은 요청 전에 거절, 서버 미접속·AI 꺼짐·색인 실패·RAG 꺼짐은 명시적 오류 또는 `unknown`/`not_indexed`, 저장 응답 시간 초과는 재시도하지 않아 중복 저장이 없으며, 로컬 http 원점이 아니면 거절 |
 
 ## 직접 확인 (자동 테스트 아님)
 
@@ -99,4 +111,4 @@
 
 **M02 결과:** TCP·B+ 트리 질문은 맞는 글을 근거로 답했고, 김치찌개 질문은 근거 부족으로 답하며 LLM을 호출하지 않았다. 실제 DB 변경 없음. 화면의 Markdown 표시는 별도 TCP 질문으로 확인했다.
 
-**T17a·T17b 결과:** 격리된 임시 DB·Chroma에서 서버 종료 → 재색인(`added` 1, `updated` 1, `deleted` 1, `unchanged` 1) → 새 서버 검색 5/5 일치. 재색인 생략 반례는 4/5 실패. metadata가 없는 조각은 새 테스트 T17b에서 RED→GREEN. 마지막 재실행: Python 141 passed, Node 47 pass. 독립 검토는 이전 재색인 지적 1의 해소만 확인했으며, 서버를 켠 채 별도 재색인은 지원하지 않는다.
+**T17a·T17b 결과:** 격리된 임시 DB·Chroma에서 서버 종료 → 재색인(`added` 1, `updated` 1, `deleted` 1, `unchanged` 1) → 새 서버 검색 5/5 일치. 재색인 생략 반례는 4/5 실패. metadata가 없는 조각은 새 테스트 T17b에서 RED→GREEN. 당시 재실행: Python 141 passed, Node 47 pass(이후 테스트가 늘어 현재 수치가 아니다). 독립 검토는 이전 재색인 지적 1의 해소만 확인했으며, 서버를 켠 채 별도 재색인은 지원하지 않는다.

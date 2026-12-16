@@ -85,6 +85,11 @@ class RagIndex:
     def delete_post(self, post_id):
         self.collection.delete(where={"post_id": post_id})
 
+    def post_fingerprints(self, post_id):
+        """그 글의 조각마다 저장된 지문 목록(읽기 전용)."""
+        got = self.collection.get(where={"post_id": post_id}, include=["metadatas"])
+        return [m["fingerprint"] for m in got["metadatas"] if m]
+
     def body_vectors(self):
         """저장된 본문 조각 벡터 [(post_id, kind, 벡터)]. embedding을 새로 만들지 않는다."""
         got = self.collection.get(where={"kind": "body"}, include=["embeddings", "metadatas"])

@@ -31,7 +31,8 @@ def test_suggestion_uses_existing_tags_and_returns_review_without_rewriting():
     result = EditorSuggester(chat).suggest("기존 제목", "세 번의 패킷을 교환한다", ["네트워크", "Python"])
     assert result == {"title": "TCP 연결", "tags": ["네트워크", "핸드셰이크"],
                       "tag_evidence": {"네트워크": "패킷을 교환", "핸드셰이크": "세 번의 패킷"},
-                      "issues": [{"excerpt": "세 번의 패킷", "reason": "표현을 확인해야 합니다", "suggestion": "세 단계의 교환"}]}
+                      "issues": [{"excerpt": "세 번의 패킷", "reason": "표현을 확인해야 합니다", "suggestion": "세 단계의 교환"}],
+                      "sections": [], "comment_sections": [], "reviewed_comment_ids": []}
     assert "네트워크" in chat.calls[0][1] and "Python" in chat.calls[0][1]
     assert "기존 제목" in chat.calls[0][1] and "세 번의 패킷을 교환한다" in chat.calls[0][1]
     assert "8자" in chat.calls[0][0] and "명사" in chat.calls[0][0]
@@ -40,7 +41,7 @@ def test_suggestion_uses_existing_tags_and_returns_review_without_rewriting():
 def test_gemini_json_code_fence_is_parsed_without_changing_suggestion():
     chat = FakeChat('```json\n{"title":"TCP 연결","tags":[{"name":"네트워크","evidence":"TCP 연결"}],"issues":[]}\n```')
     assert EditorSuggester(chat).suggest("", "TCP 연결을 설명한다", ["네트워크"]) == {
-        "title": "TCP 연결", "tags": ["네트워크"], "tag_evidence": {"네트워크": "TCP 연결"}, "issues": []}
+        "title": "TCP 연결", "tags": ["네트워크"], "tag_evidence": {"네트워크": "TCP 연결"}, "issues": [], "sections": [], "comment_sections": [], "reviewed_comment_ids": []}
 
 
 def test_overlong_model_title_gets_one_correction_request():
@@ -53,7 +54,7 @@ def test_overlong_model_title_gets_one_correction_request():
 
     chat = CorrectingChat("")
     assert EditorSuggester(chat).suggest("", "TCP 연결을 설명한다", []) == {
-        "title": "TCP 연결", "tags": [], "tag_evidence": {}, "issues": []}
+        "title": "TCP 연결", "tags": [], "tag_evidence": {}, "issues": [], "sections": [], "comment_sections": [], "reviewed_comment_ids": []}
     assert len(chat.calls) == 2
     assert "8자" in chat.calls[1][0]
 
@@ -252,7 +253,7 @@ def test_tag_with_empty_evidence_is_dropped(evidence):
 
 def test_zero_relevant_tags_is_a_valid_suggestion():
     result, chat = suggest_tags(INDEX_BODY, [])
-    assert result == {"title": "인덱스", "tags": [], "tag_evidence": {}, "issues": []}
+    assert result == {"title": "인덱스", "tags": [], "tag_evidence": {}, "issues": [], "sections": [], "comment_sections": [], "reviewed_comment_ids": []}
     assert len(chat.calls) == 1
 
 

@@ -3,6 +3,7 @@ from flask import Blueprint, abort, current_app, jsonify, request
 
 from .posts_validation import ValidationError, validate_explain, validate_question, validate_note_draft
 from .rag_answer import RagUnavailable
+from .rag_documents import fingerprint
 
 bp = Blueprint("rag", __name__, url_prefix="/api/rag")
 # 노트 상세 패널의 일반 설명은 RAG가 아니므로 /api/rag 밖에 둔다.
@@ -68,3 +69,18 @@ def note_draft():
     except RagUnavailable:
         current_app.logger.exception("note 초안 생성 실패")
         abort(503, description="note 초안을 만들 수 없습니다. 잠시 후 다시 시도해 주세요.")
+
+
+@bp.get("/posts/<post_id>")
+def post_index_status(post_id):
+    """그 글의 현재 내용이 색인됐는지(읽기 전용, embedding 호출 없음). RagSync는 실패를 로그로만 남기므로
+    MCP 등 저장 호출자가 이 경로로 결과를 확인한다. indexed: 조각이 있고 모두 현재 지문, stale: 옛 지문, not_indexed: 조각 없음."""
+    rag = current_app.extensions.get("rag_sync")
+    if rag is None:
+        abort(503, description="RAG 색인이 꺼져 있습니다. 서버에 GEMINI_API_KEY를 설정한 뒤 다시 시작해 주세요.")
+    post = current_app.extensions["post_store"].get(post_id)
+    if post is None:
+        abort(404, description="게시글을 찾을 수 없습니다.")
+    prints = rag.index.post_fingerprints(post["id"])
+    status = "not_indexed" if not prints else "indexed" if set(prints) == {fingerprint(post)} else "stale"
+    return jsonify(post_id=post["id"], status=status, chunks=len(prints))

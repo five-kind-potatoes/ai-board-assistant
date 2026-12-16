@@ -34,3 +34,19 @@ def recommend_links(post_ids, vectors, min_score=MIN_SCORE):
                 links.append((a, b, score))
     return [{"source": a, "target": b, "score": round(s, 4)}
             for a, b, s in sorted(links, key=lambda link: -link[2])]
+
+
+def post_links(post_id, post_ids, vectors, min_score=MIN_SCORE):
+    """recommend_links에서 post_id가 낀 간선만: 그 글과 나머지 글 쌍(n-1)만 계산한다. 점수 높은 순 [{post_id, score}].
+
+    post_id가 post_ids에 없거나 벡터가 없으면 [].
+    """
+    ids = list(dict.fromkeys(post_ids))
+    if post_id not in ids or post_id not in vectors or not (u := _unit(vectors[post_id])):
+        return []
+    links = []
+    for other in ids:
+        if other != post_id and other in vectors and (uo := _unit(vectors[other])):
+            if (score := sum(x * y for x, y in zip(u, uo))) >= min_score:
+                links.append((other, score))
+    return [{"post_id": other, "score": round(s, 4)} for other, s in sorted(links, key=lambda link: -link[1])]

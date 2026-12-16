@@ -1,6 +1,6 @@
 // 글 작성·수정 화면과 이미지 첨부(업로드 후 본문 커서 위치에 Markdown 삽입).
 import { api, postUrl } from "./api.js";
-import { app, el, formValues } from "./dom.js";
+import { app, el, formValues, setLoading } from "./dom.js";
 import { isCurrent, takeEditPosition } from "./view.js";
 
 // 파일명을 alt로 쓴다. Markdown 문법으로 해석될 문자는 escape하고 줄바꿈은 공백으로 바꾼다.
@@ -100,6 +100,27 @@ function issueList(issues, body, retryHint) {
     el("p", { className: "meta", textContent: "AI 검토는 정확성을 보장하지 않습니다. 비교한 뒤 필요한 변경만 적용하세요." }), list);
 }
 
+// AI 점검의 구간 제목(헤딩 없는 '본문' 구간)과 note 구간 분류. 읽기 전용으로 보이고 저장 요청에 함께 보낸다.
+// 서버가 저장 직전 현재 본문·note 지문으로 다시 거르므로, 그 사이 바뀐 구간의 제목은 저장되지 않는다.
+function sectionReview(result) {
+  const titled = result.sections ?? [], notes = result.comment_sections ?? [], reviewed = result.reviewed_comment_ids ?? [];
+  const fields = {};
+  if (titled.length) fields.section_titles = Object.fromEntries(titled.map((s) => [s.hash, s.title]));
+  // 점검 당시 note 지문·구간 번호를 그대로 돌려보낸다(서버가 지금 note·구간과 다르면 버린다).
+  // 본 note 범위도 보낸다: 그 안에서 분류가 없으면 해제, 밖(최근 10개 이전)의 기존 분류는 서버가 보존한다.
+  if (notes.length || reviewed.length) {
+    fields.comment_sections = Object.fromEntries(notes.map((n) => [n.comment_id, n.section
+      ? { section: n.section, section_index: n.section_index, body_hash: n.body_hash } : { title: n.title, body_hash: n.body_hash }]));
+    fields.reviewed_comment_ids = reviewed;
+  }
+  if (!titled.length && !notes.length) return { fields, view: [] };
+  const items = [...titled.map((s) => `구간 ${s.index + 1} · ${s.title}`),
+    ...notes.map((n) => `note → ${n.section ? `구간 ${n.section_index + 1} · ${n.title}` : n.title}`)];
+  return { fields, view: [suggestionSection("구간 제목",
+    el("p", { className: "meta", textContent: "구간 경계는 그대로 두고 제목·note 분류만 저장 때 함께 기록합니다." }),
+    el("ul", { className: "editor-section-titles" }, ...items.map((text) => el("li", { textContent: text }))))] };
+}
+
 // 작성과 수정이 같은 폼을 쓴다. save(values)는 저장된 글을 돌려준다.
 // twoStep(새 글): 본문만 받고, 첫 저장 동작은 AI 점검만 한다. 제목·태그를 채운 뒤 다시 저장해야 save를 부른다.
 function postForm({ initial = {}, postId = null, submitLabel, save, token, twoStep = false }) {
@@ -178,6 +199,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     suggestions.focus({ preventScroll: true });
   };
   let step = twoStep ? "draft" : "final";
+  let sectionFields = {}; // 마지막으로 성공한 AI 점검의 구간 제목·note 분류(저장 요청에 더한다)
   let checking = false;
   // AI 제안은 요청 시점 초안 기준이라 기다리는 동안 초안을 막는다. 텍스트는 readOnly(포커스·제출 값 유지), 첨부는 disabled.
   // 첨부는 업로드 중에도 막히므로 두 이유가 모두 끝나야 푼다.
@@ -197,15 +219,38 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     showPane("review");
     title.required = true;
     submit.textContent = submitLabel;
-    submit.removeAttribute("aria-disabled"); // 직접 입력은 AI 응답을 기다리지 않는다
+    setLoading(submit, false); // 직접 입력은 AI 응답을 기다리지 않는다
     manual.remove();
     stepStatus.textContent = message;
     if (focusTitle) title.focus();
+  };
+  // 두 AI 경로(새 글 점검·수정 제안)의 공통 대기 시작·끝과 결과 상자. 결과 상자 순서: 구간 제목 → (참고 note 수) → 본문 변경.
+  // 저장에 더할 구간 필드(sectionFields)도 여기서만 바꾼다.
+  const beginWait = () => {
+    reviewBox.setAttribute("aria-busy", "true");
+    lockDraft(true);
+    suggestions.replaceChildren();
+    sectionFields = {};
+  };
+  const endWait = () => {
+    lockDraft(false);
+    reviewBox.removeAttribute("aria-busy");
+  };
+  const showReview = (result, heading, retryHint) => {
+    const issues = issueList(result.issues, body, retryHint);
+    const review = sectionReview(result);
+    sectionFields = review.fields;
+    suggestions.replaceChildren(...review.view,
+      ...(result.comment_count ? [el("p", { className: "meta", textContent: `기존 note ${result.comment_count}개를 참고했습니다. 내용은 직접 확인해 주세요.` })] : []),
+      suggestionSection(heading,
+        result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })));
+    showResult();
   };
   manual?.addEventListener("click", () => {
     if (step !== "draft") return;
     lockDraft(false); // 직접 입력은 AI 응답을 기다리지 않는다(늦은 응답은 버린다)
     suggestions.replaceChildren();
+    sectionFields = {};
     aiStatus.textContent = "";
     openMetaFields("제목과 태그(0~3개)를 직접 입력하고 최종 저장을 눌러 주세요.");
   });
@@ -219,12 +264,10 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     }
     const snapshot = { title: "", body: body.value };
     checking = true;
-    reviewBox.setAttribute("aria-busy", "true");
     // disabled로 바꾸면 포커스가 body로 빠진다: 상태만 알리고 중복 제출은 checking이 막는다.
-    submit.setAttribute("aria-disabled", "true");
-    lockDraft(true);
+    setLoading(submit, true);
+    beginWait();
     stepStatus.textContent = `AI가 제목·태그와 내용을 점검하는 중… 아직 저장되지 않습니다.\n${WAIT_LOCK}`;
-    suggestions.replaceChildren();
     try {
       const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
       if (!isCurrent(token) || step !== "draft") return; // 이탈했거나 직접 입력으로 넘어갔다
@@ -235,23 +278,18 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       title.value = result.title;
       baseTags = result.tags;
       initialTags = tagInput.value = result.tags.join(", ");
-      const issues = issueList(result.issues, body, "본문을 직접 고쳐 주세요.");
       updateTagPreview();
-      // 제목·태그는 오른쪽 위 입력칸에 채운다. 상자에는 본문 변경만 둔다.
-      suggestions.replaceChildren(
-        suggestionSection("내용 변경 검토",
-          result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })));
+      // 제목·태그는 오른쪽 위 입력칸에 채운다. 상자에는 구간 제목과 본문 변경만 둔다.
       openMetaFields("AI 점검 완료 · 아직 저장되지 않았습니다.", false);
-      showResult();
+      showReview(result, "내용 변경 검토", "본문을 직접 고쳐 주세요.");
     } catch (err) {
       if (isCurrent(token) && step === "draft") {
         stepStatus.textContent = err.message;
       }
     } finally {
       checking = false;
-      lockDraft(false); // 성공·실패·늦은 응답 모두 푼다(첨부는 업로드 중이면 막힌 채)
-      reviewBox.removeAttribute("aria-busy");
-      if (step === "draft") submit.removeAttribute("aria-disabled"); // 다음 단계 버튼은 openMetaFields가 연다
+      endWait(); // 성공·실패·늦은 응답 모두 푼다(첨부는 업로드 중이면 막힌 채)
+      if (step === "draft") setLoading(submit, false); // 다음 단계 버튼은 openMetaFields가 연다
     }
   }
 
@@ -263,10 +301,9 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
     const snapshot = { title: title.value, body: body.value, ...(postId ? { post_id: postId } : {}) };
     const currentTags = tagInput.value; // 태그도 제목·본문처럼 요청 시점 값과 비교한다
     aiButton.disabled = true;
-    reviewBox.setAttribute("aria-busy", "true");
-    lockDraft(true);
+    setLoading(aiButton, true);
+    beginWait();
     aiStatus.textContent = `제안을 만드는 중…\n${WAIT_LOCK}`;
-    suggestions.replaceChildren();
     try {
       const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
       if (!isCurrent(token)) return;
@@ -275,19 +312,14 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
         return;
       }
       // 수정 화면은 제목·태그 추천을 쓰지 않는다(응답 필드는 그대로 두고 표시만 안 함): 사람이 입력칸에서 고친다.
-      const issues = issueList(result.issues, body, "AI 제안 받기로 다시 점검하거나 본문을 직접 고쳐 주세요.");
-      suggestions.replaceChildren(
-        ...(result.comment_count ? [el("p", { className: "meta", textContent: `기존 note ${result.comment_count}개를 참고했습니다. 내용은 직접 확인해 주세요.` })] : []),
-        suggestionSection("내용 점검",
-          result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." })));
       aiStatus.textContent = "제안은 아직 반영되지 않았습니다. 변경할 항목만 선택한 뒤 저장하세요.";
-      showResult();
+      showReview(result, "내용 점검", "AI 제안 받기로 다시 점검하거나 본문을 직접 고쳐 주세요.");
     } catch (err) {
       if (isCurrent(token)) aiStatus.textContent = err.message;
     } finally {
-      reviewBox.removeAttribute("aria-busy");
-      lockDraft(false);
+      endWait();
       aiButton.disabled = false;
+      setLoading(aiButton, false);
     }
   });
 
@@ -325,7 +357,7 @@ function postForm({ initial = {}, postId = null, submitLabel, save, token, twoSt
       return;
     }
     if (step === "draft") return checkDraft();
-    const values = formValues(form);
+    const values = { ...formValues(form), ...sectionFields };
     values.tags = tagsToSave();
     submit.disabled = true;
     try {

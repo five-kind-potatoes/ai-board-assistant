@@ -725,7 +725,7 @@ def test_g23_related_limit_is_five_and_tags_only_without_links():
     assert related_notes("me", [srow("me")], {"me": []}, []) == []
 
 
-CHECK_KEYS = {"id", "question", "answer", "verdict", "feedback_html", "created_at", "same_version"}
+CHECK_KEYS = {"id", "question", "question_html", "answer", "verdict", "feedback_html", "created_at", "same_version"}
 
 
 @needs_mongo
@@ -758,7 +758,7 @@ def test_g24_concept_api_returns_concept_recent_checks_of_goal_related_and_links
     assert data["goal"] == "interview"
     assert data["concept"] == {"id": tcp["id"], "title": "TCP", "tags": ["RAG"], "status": "review",
                                "last_checked_at": data["checks"][0]["created_at"], "updated_after_check": False,
-                               "quiz_available": True, "score": 50}  # 현재 버전 질문 5(partial) 하나: 50+10−10
+                               "quiz_available": True, "score": 45}  # 현재 버전 질문 5(partial) 하나: 50+10−15
     assert [c["question"] for c in data["checks"]] == ["질문 5", "질문 4", "질문 3", "질문 2", "질문 1"]  # 최신 5개
     assert all(set(c) == CHECK_KEYS | {"section"} for c in data["checks"])
     assert all(c["section"] == {"index": 0, "total": 1, "title": "연결"} for c in data["checks"])
@@ -992,7 +992,7 @@ def test_retry_issues_new_token_for_recorded_question_and_updates_that_record(gu
     res = retry(client, post["id"], old["id"])
     assert res.status_code == 200
     issued = res.get_json()
-    assert set(issued) == {"post", "question", "quiz_token", "section"}
+    assert set(issued) == {"post", "question", "question_html", "quiz_token", "section"}
     assert issued["post"] == {"id": post["id"], "title": "구간"}
     assert issued["question"] == q["question"] and issued["section"] == q["section"]
     assert len(chat.of("quiz")) == len(session["questions"])  # 같은 질문이라 퀴즈 LLM을 다시 부르지 않는다
@@ -1079,10 +1079,10 @@ def test_board_score_uses_latest_verdict_per_section_of_current_version_only():
               rec(7, "옛 버전", "understood", version="old", section=2), rec(6, "버전 없음", "understood", version=None, section=2),
               rec(5, "첫 질문", "partial", section=0)]  # 최신순
     board = concept_board(checks, sections, "v1")
-    assert board["sections"] == [{"index": 0, "title": "장 0", "verdict": "understood", "heading": 0, "score": 60},
-                                 {"index": 1, "title": "장 1", "verdict": "not_yet", "heading": 1, "score": 40},
+    assert board["sections"] == [{"index": 0, "title": "장 0", "verdict": "understood", "heading": 0, "score": 55},
+                                 {"index": 1, "title": "장 1", "verdict": "not_yet", "heading": 1, "score": 30},
                                  {"index": 2, "title": "장 2", "verdict": None, "heading": 2, "score": 50}]  # 다른 버전·버전 없는 기록은 빼고 미확인
-    assert board["score"] == {"value": 50, "checked": 2, "total": 3}  # 0: 50+20−10=60, 1: 50+10−20=40, 2: 50
+    assert board["score"] == {"value": 45, "checked": 2, "total": 3}  # 0: 50+20−15=55, 1: 50+10−30=30, 2: 50
     assert concept_board([], sections, "v1")["score"] == {"value": 50, "checked": 0, "total": 3}
 
 
@@ -1136,7 +1136,7 @@ def test_concept_api_returns_board_score_and_neighbors_beyond_recent_five(guide)
     data = client.get(f"/api/study/concepts/{post['id']}").get_json()
     assert len(data["checks"]) == 1 and len(list(app.extensions["mongo_client"][app.config["MONGO_DB_NAME"]]["study_checks"].find())) == 1
     assert [s["verdict"] for s in data["sections"]] == ["partial", None]
-    assert data["score"] == {"value": 50, "checked": 1, "total": 2}  # 앞 50+10−10, 뒤 50
+    assert data["score"] == {"value": 47.5, "checked": 1, "total": 2}  # 앞 50+10−15, 뒤 50
     [card] = data["questions"]
     assert card["answer"] == "답 5" and "attempts" not in card
     assert [n["id"] for n in data["neighbors"]] == [other["id"]]

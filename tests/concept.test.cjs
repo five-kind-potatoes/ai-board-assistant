@@ -360,8 +360,15 @@ test("이해도 점수는 노트 점수 x / 100(정수 반올림)과 구간 a/b 
 
 test("관련 노트 SVG 연결선은 점과 제목 묶음이 아닌 상태 점 중심에 고정된다", () => {
   const css = require("node:fs").readFileSync("board/static/style.css", "utf8");
-  assert.match(css, /\.concept-graph-list li\s*\{[^}]*transform:\s*translate\(-50%,\s*-12px\)/);
-  assert.match(css, /\.concept-graph-center\s*\{[^}]*transform:\s*translate\(-50%,\s*-15px\)/);
+  // 2026-12-16: 점 지름 이웃 16→8px, 중앙 22→11px. 중심 = 노드 위 패딩 4px + 반지름(4px / 5.5px)
+  assert.match(css, /\.concept-graph-list li\s*\{[^}]*transform:\s*translate\(-50%,\s*-8px\)/);
+  assert.match(css, /\.concept-graph-center\s*\{[^}]*transform:\s*translate\(-50%,\s*-9\.5px\)/);
+  assert.match(css, /\.concept-graph-node \.guide-temp-mark\s*\{[^}]*width:\s*8px;\s*height:\s*8px/);
+  assert.match(css, /\.concept-graph-center \.guide-temp-mark\s*\{[^}]*width:\s*11px;\s*height:\s*11px/);
+  // 좁은 화면의 44px 터치 높이는 유지하되 점이 위 패딩 4px에 붙어 있어야 위 오프셋이 맞는다(가운데 정렬이면 점이 내려간다).
+  assert.match(css, /\.concept-graph-node \{ flex-direction: column; justify-content: flex-start; \}/);
+  // 좁은 화면의 inline-flex 이웃 노드가 li 줄 기준선에 붙으면 4px 내려간다(390px 실측): 위에 붙인다.
+  assert.match(css, /\.concept-graph-list \.concept-graph-node \{ vertical-align: top; \}/);
 });
 
 test("관련 노트는 현재 노드를 가운데 둔 그래프로 직접 연결된 노트만 학습 점수 온도 점과 함께 보이고 AI 추천과 섞이지 않는다", async () => {

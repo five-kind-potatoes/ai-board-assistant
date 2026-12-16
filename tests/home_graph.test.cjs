@@ -381,3 +381,24 @@ test("홈 노드 키보드 포커스는 네모 윤곽 없이 호버와 같은 �
   assert.ok(rules.some((r) => r.sels.includes(":focus-visible") && /outline:\s*2px solid/.test(r.body)), "전역 포커스 윤곽 유지");
   assert.ok(!rules.some((r) => r.sels.some((s) => /^(\.node|\.guide-focus-map[^,]*|\.concept-graph[^,]*):focus-visible$/.test(s)) && /outline:\s*none/.test(r.body)), "다른 그래프 포커스 윤곽 유지");
 });
+
+// 2026-12-16 사용자 요청: 홈 노드 점 지름 16px → 8px. 배치 좌표 = 점 중심이 되도록 홈 항목만 -4px 올린다.
+// 노드 링크(레이블 폭 상자)는 그대로라 클릭·터치 영역은 줄지 않는다. 가이드 그래프 점·오프셋은 그대로.
+test("홈 노드 점은 8px이고 점 중심이 배치 좌표(=연결선 끝)에 온다; 가이드 점·오프셋은 그대로", () => {
+  const css = fs.readFileSync("board/static/style.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sels: sel.split(",").map((x) => x.trim()), body }));
+  const decl = (sel, prop) => {
+    let value;
+    for (const r of rules) if (r.sels.includes(sel)) { const m = r.body.match(new RegExp(`(?:^|;)\\s*${prop}:\\s*([^;]+)`)); if (m) value = m[1].trim(); }
+    return value;
+  };
+  assert.equal(decl(".graph-canvas .node .dot", "width"), "8px");
+  assert.equal(decl(".graph-canvas .node .dot", "height"), "8px");
+  assert.equal(decl(".graph-canvas .graph-area li", "transform"), "translate(-50%, -4px)");
+  // 공통 규칙(가이드가 쓰는)은 바뀌지 않는다
+  assert.equal(decl(".node .dot", "width"), "16px");
+  assert.equal(decl(".graph-area li", "transform"), "translate(-50%, -8px)");
+  // 호버 확대·온도 색은 홈에도 그대로 적용된다(공통 규칙 유지)
+  assert.ok(rules.some((r) => r.sels.includes(".node:hover .dot") && /scale\(1\.25\)/.test(r.body)));
+  assert.ok(rules.some((r) => r.sels.includes(".graph-canvas .node.has-temp .dot") && /--guide-temp/.test(r.body)));
+});

@@ -102,7 +102,17 @@ test('추천 연결은 상위 노드 사이에서만 그리며 첫 노드가 가
       { source: notes[0].id, target: 'z'.repeat(24), score: 0.95 }] }));
   const map = byClass(env.root, 'guide-map-canvas')[0];
   assert.equal(all(map, (n) => n.tag === 'line').length, 1);
-  assert.deepEqual(byClass(map, 'guide-map-node').map((n) => n.style.vars['--guide-dot-size']), ['30px', '24px', '18px']);
+  // 2026-12-16: 점 크기를 절반으로(홈 8px과 같은 기본 크기, 순위 강조 비율은 유지). 30/24/18/16/14 → 15/12/9/8/7
+  assert.deepEqual(byClass(map, 'guide-map-node').map((n) => n.style.vars['--guide-dot-size']), ['15px', '12px', '9px']);
+});
+
+test('추천 점이 작아져도 클릭·터치 영역은 이전 크기(점 지름의 두 배, 가운데 정렬)를 유지한다', () => {
+  const css = require('node:fs').readFileSync('board/static/style.css', 'utf8');
+  const rule = css.match(/\.guide-focus-map \.node::before\s*\{([^}]*)\}/);
+  assert.ok(rule, '보이지 않는 넓은 누름 영역');
+  assert.match(rule[1], /inset:\s*calc\(var\(--guide-dot-size,\s*8px\)\s*\/\s*-2\)/);
+  assert.match(rule[1], /content:\s*""/);
+  assert.match(rule[1], /border-radius:\s*50%/);
 });
 
 test('복습 추천 순 표시는 그래프 왼쪽 아래에 있고 제목 줄에서는 빠진다', async () => {

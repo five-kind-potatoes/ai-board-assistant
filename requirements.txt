@@ -6,3 +6,4 @@ python-dotenv==1.2.4
 pygments==2.21.0
 chromadb==1.5.9
 google-genai==3.9.0
+mcp==1.27.0
