@@ -1,5 +1,10 @@
 # MCP tool 테스트 결과
 
+> **한눈에**
+> - 자동 테스트 25개 통과 (진짜 MCP 프로토콜, in-process 연결)
+> - J PC Docker에서 tool 6개 모두 실제 데이터로 동작 (2026-12-15)
+> - 관찰: 수집 글 태그가 영문 RSS 분류라 `suggest_tags` 후보가 적음 → backlog
+
 자동 테스트 **25개** 통과 (`tests/test_mcp_tools.py`). 모두 진짜 MCP 프로토콜(`mcp.Client`에 서버 객체를 넘기는 in-process 연결)로 호출합니다.
 업비트는 가짜 캐시, 임베딩은 `FakeEmbedder` + 임시 Chroma라 외부 API를 부르지 않습니다.
 

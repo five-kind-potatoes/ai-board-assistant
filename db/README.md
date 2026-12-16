@@ -1,14 +1,14 @@
 # db/ : 데이터베이스
 
-SQLite 스키마와 접근 코드입니다. **과제 6. 게시판 데이터**에 해당합니다.
-
-SQLAlchemy(ORM)를 씁니다. 지금은 SQLite 파일 하나지만, 나중에 PostgreSQL로 옮길 때 `DATABASE_URL`만 바꾸면 되게 하려는 선택입니다.
+> **한눈에**: SQLite + SQLAlchemy(ORM). **과제 6. 게시판 데이터**. `DATABASE_URL`만 바꾸면 PostgreSQL로 이전 가능하게 ORM 사용.
 
 | 파일 | 내용 |
 | --- | --- |
 | `models.py` | 테이블 정의: `posts`, `comments`, `tags`, `post_tags`, `post_coins` |
 | `session.py` | DB 연결. `DATABASE_URL` → 없으면 `DATABASE_PATH`의 SQLite 파일 (기본 `db/coin_feed.db`) |
-| `repository.py` | 조회·작성 함수와 입력값 검증 (`ValidationError` → API 400). 라우트와 나중의 MCP tool이 함께 씀 |
+| `repository.py` | 조회·작성 함수와 입력 검증 (`ValidationError` → API 400). 웹 라우트와 MCP tool이 같이 씀 |
+| `upgrade.py` | 예전 DB에 새 컬럼만 추가 (Alembic 대신, 앱 시작 때 자동) |
+| `demo_comments.py` | 시연용 데모 댓글 넣기 (작성자 `demo_*`). 수집 뉴스에는 댓글이 없어서 댓글 요약·운영자 보조 시연에 사용 |
 
 ## 테이블
 
@@ -20,15 +20,32 @@ posts ──< post_coins          관련 코인 심볼 (BTC, ETH ...)
 
 | 테이블 | 주요 컬럼 |
 | --- | --- |
-| `posts` | id, title, summary, body, author, sentiment, reaction_bullish, reaction_bearish, is_ai_summary, is_featured, source, source_url(unique, 수집 중복 제거용), original_lang, created_at |
+| `posts` | id, title, summary, body, author, created_at |
+| | 감성: sentiment(`bullish`/`bearish`/`neutral`), sentiment_status, sentiment_reason, sentiment_model, sentiment_at, sentiment_attempts |
+| | 원문: source, source_url(unique, 수집 중복 제거 기준), original_lang, title_original, summary_original |
+| | 화면: reaction_bullish, reaction_bearish, is_ai_summary("AI 번역" 표시), is_featured("주요 소식") |
 | `comments` | id, post_id, author, body, created_at |
 | `tags` / `post_tags` | id, name(unique) / post_id, tag_id |
 | `post_coins` | post_id, symbol |
 
-시간은 한국 시간(KST)으로 저장합니다.
+`sentiment_status` 값
+
+| 값 | 뜻 |
+| --- | --- |
+| `pending` | 수집됐지만 아직 분류 전 (sentiment는 임시 neutral) |
+| `llm` | LLM이 분류함 (이유·모델·시각 저장) |
+| `user` | 사용자가 글쓰기에서 직접 고름 (다시 분류 안 함) |
+| `failed` | 여러 번 실패 → 더 호출하지 않음 |
+
+- 시간은 한국 시간(KST), 시간대 정보 없이 저장
+- 수집 글의 body = 발췌문 (원문 전문은 저장 안 함)
 
 ## 명령
 
-앱이 시작될 때 테이블만 만듭니다 (`create_all`). 게시글은 수집기(`python -m collector.run`)와 사용자가 채웁니다.
+```powershell
+docker compose exec web python -m collector.run        # 게시글 채우기 (앱은 테이블만 만들고 글은 넣지 않음)
+docker compose exec web python -m db.demo_comments     # 시연용 데모 댓글
+docker compose down -v                                 # DB·색인 볼륨까지 초기화 (수집한 글이 사라짐, 주의)
+```
 
-`*.db` 파일은 커밋하지 않습니다. Docker에서는 `db-data` 볼륨(`/data/db/coin_feed.db`)에 저장됩니다.
+- `*.db` 파일은 커밋하지 않음. Docker에서는 `db-data` 볼륨(`/data/db/coin_feed.db`)

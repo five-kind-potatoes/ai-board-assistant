@@ -1,10 +1,15 @@
 # MCP 구현 정리
 
+> **한눈에**
+> - 공식 MCP SDK v2(`MCPServer`)로 읽기 전용 tool 6개, `mcp` 컨테이너에서 Streamable HTTP로 제공
+> - 입력 검증 두 겹(스키마 + 업무 규칙), 실패는 결과로 `{error, message}`, 모든 호출을 `logs/mcp_tools.jsonl`에 1줄씩
+> - tool 안에서 LLM을 부르지 않음 (요약은 Agent가 직접)
+
 ## 1. 한 줄 개념
 
 - **MCP 서버**: tool 목록을 가진 프로그램. 우리 서버 = `mcp_server/server.py`.
 - **tool**: 설명(description)과 입력 스키마(JSON Schema)가 붙은 평범한 함수. 파이썬에서는 docstring과 타입 힌트가 그대로 설명과 스키마가 됩니다.
-- **클라이언트**: tool을 부르는 쪽. Day 5의 Agent가 `list_tools`로 목록·스키마를 받아 Gemini에 넘기고, Gemini가 고른 tool을 `call_tool`로 실행합니다.
+- **클라이언트**: tool을 부르는 쪽. Agent(`agent/`)가 `list_tools`로 목록·스키마를 받아 Gemini에 넘기고, Gemini가 고른 tool을 `call_tool`로 실행합니다.
 - **transport**: 둘 사이의 통로. 우리는 **Streamable HTTP**(`http://mcp:8000/mcp`)를 씁니다. 테스트는 네트워크 없이 서버 객체에 바로 연결(in-process)합니다.
 
 ```text

@@ -1,7 +1,7 @@
 """HTML 화면 라우트 (과제 5. 필수 화면)."""
 from flask import Blueprint, abort, jsonify, render_template, request
 
-from app.dummy_data import korean_date, mentioned_coins, sentiment_summary
+from app.view_helpers import korean_date, mentioned_coins, sentiment_summary
 from app.feed import SORTS, TABS, feed_page, newer_than, normalize, top_key
 from app.market import MARKET_COINS
 from db import repository as repo

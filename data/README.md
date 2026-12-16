@@ -1,6 +1,10 @@
 # data/
 
-- `rag_eval.json`: RAG 검색 평가 질문 (`python -m rag.tune`, `python -m rag.evaluate`).
-  ⚠️ 지금 질문은 예전 더미 게시글 기준입니다. 실제 수집 뉴스가 쌓이면 질문을 새로 만들고 임계값(`RAG_MIN_SIMILARITY`)을 다시 측정해야 합니다.
+> **한눈에**: 평가용 데이터만 있음. 게시글은 여기 없고 수집기(`collector/`)가 DB에 넣음.
 
-게시글 데이터는 이 폴더에 없습니다. 수집기(`collector/`)가 RSS에서 실제 뉴스를 가져와 DB에 넣습니다.
+| 파일 | 쓰는 곳 | 내용 |
+| --- | --- | --- |
+| `rag_eval.json` | `python -m rag.tune`, `python -m rag.evaluate` | RAG 평가 질문 (근거 있음·없음·함정) |
+| `sentiment_eval.json` | `python -m sentiment.evaluate` | 실제 기사 30건 + 사람이 붙인 호재/악재/중립 정답 |
+
+- ⚠️ `rag_eval.json`은 예전 더미 게시글 기준 → 실제 뉴스로 다시 만들고 임계값(`RAG_MIN_SIMILARITY`) 재측정 필요 ([backlog](../docs/backlog.md))

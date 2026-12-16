@@ -1,7 +1,6 @@
-# agent/ : 요청 판단과 tool 선택 (Day 5)
+# agent/ : 요청 판단과 tool 선택
 
-사용자 요청을 보고 Gemini가 tool을 고르고, 우리 코드가 실행·감시·기록합니다. **과제 9. Agent 구현**과 **10. 통합 시나리오**에 해당합니다.
-설계 이유와 흐름 그림은 [docs/agent/README.md](../docs/agent/README.md)를 보세요.
+> **한눈에**: Gemini가 tool을 고르고, 우리 코드가 실행·감시·기록. **과제 9. Agent 구현**, **10. 통합 시나리오**. 설계 이유와 흐름: [docs/agent/](../docs/agent/README.md)
 
 ```text
 질문 → [Gemini] tool 고르기 → [runner] 검사 → tool 실행 → 결과를 Gemini에 → … → 최종 답변 → [verify] 검증 → 응답 + 로그
