@@ -84,14 +84,7 @@ test('노트 연결은 범주 안 노드 사이에서만 그리며 점 크기는
   assert.ok(first === second && second > third && third === 7, `${first} ${second} ${third}`);
 });
 
-test('추천 점이 작아져도 클릭·터치 영역은 이전 크기(점 지름의 두 배, 가운데 정렬)를 유지한다', () => {
-  const css = require('node:fs').readFileSync('board/static/style.css', 'utf8');
-  const rule = css.match(/\.guide-focus-map \.node::before\s*\{([^}]*)\}/);
-  assert.ok(rule, '보이지 않는 넓은 누름 영역');
-  assert.match(rule[1], /inset:\s*calc\(var\(--guide-dot-size,\s*8px\)\s*\/\s*-2\)/);
-  assert.match(rule[1], /content:\s*""/);
-  assert.match(rule[1], /border-radius:\s*50%/);
-});
+// 점 지름 두 배의 보이지 않는 누름 영역(::before)은 2026-12-17 사용자 요청(반응은 보이는 점 원 안만)으로 없앴다: tests/graph_hit_target.test.cjs
 
 test('복습 추천 순 표시는 그래프 왼쪽 아래에 있고 제목 줄에서는 빠진다', async () => {
   const env = await setup('#/assistant');

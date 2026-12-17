@@ -406,7 +406,7 @@ test("홈 노드 키보드 포커스는 네모 윤곽 없이 호버와 같은 �
 });
 
 // 2026-12-16 사용자 요청: 홈 노드 점 지름 16px → 8px. 배치 좌표 = 점 중심이 되도록 홈 항목만 -4px 올린다.
-// 노드 링크(레이블 폭 상자)는 그대로라 클릭·터치 영역은 줄지 않는다. 가이드 그래프 점·오프셋은 그대로.
+// 마우스 반응 영역은 보이는 점뿐이다(tests/graph_hit_target.test.cjs). 가이드 그래프 점·오프셋은 그대로.
 test("홈 노드 점은 8px이고 점 중심이 배치 좌표(=연결선 끝)에 온다; 가이드 점·오프셋은 그대로", () => {
   const css = fs.readFileSync("board/static/style.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sels: sel.split(",").map((x) => x.trim()), body }));

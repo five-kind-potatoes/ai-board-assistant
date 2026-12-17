@@ -54,7 +54,7 @@ def test_search_notes_over_protocol_uses_server_search_with_flags_and_logs_witho
                                           {"keyword": "handshake", "page_flags": ["Network"]},
                                           {"date_from": "2026-12-31", "date_to": "2026-12-01"}, {})
     names = {t.name for t in tools}
-    assert {"save_markdown_note", "search_notes", "get_study_status"} <= names
+    assert names == {"save_markdown_note", "search_notes", "get_study_status", "summarize_note"}
     data = json.loads(found.content[0].text)
     assert found.isError is False and data["ok"] is True and data["total"] == 1
     note = data["notebooks"][0]
@@ -240,5 +240,27 @@ def test_get_study_status_malformed_server_response_is_error_not_crash():
     try:
         result = get_study_status(BoardClient(stub.base))
         assert result["ok"] is False and result["error"]["code"] == "status_failed"
+    finally:
+        stub.close()
+
+
+SECRET = "secret-본문-내용"
+
+
+@pytest.mark.parametrize("name,arguments", [
+    ("save_markdown_note", {}), ("save_markdown_note", {"markdown": 3}), ("search_notes", {"keyword": 3}),
+    ("get_study_status", {"notebook_id": 3}), ("summarize_note", {}), ("summarize_note", {"notebook_id": 3}),
+    ("search_notes", {"keyword": SECRET, "page_flags": SECRET}),
+    ("search_notes", {"keyword": "  "})])  # 본체 검증 거부: 서버 래퍼가 중복 기록하지 않는다
+def test_sdk_rejected_calls_are_logged_with_tool_and_code_only(name, arguments, caplog):
+    """SDK(Pydantic)가 도구 본체 전에 거부한 호출도 board.mcp에 도구명·오류 코드를 한 번 남기고 입력값은 남기지 않는다."""
+    stub = Stub({})
+    try:
+        with caplog.at_level(logging.INFO, logger="board.mcp"):
+            _, (result,) = call(BoardClient(stub.base), name, arguments)
+        assert result.isError is True and stub.requests == []
+        log = [r.getMessage() for r in caplog.records if r.name == "board.mcp"]
+        assert len(log) == 1 and f"tool={name}" in log[0] and "status=error code=invalid_input" in log[0]
+        assert SECRET not in log[0]
     finally:
         stub.close()

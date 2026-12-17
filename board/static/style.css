@@ -524,7 +524,7 @@ main[data-view="concept"] { margin-top: 16px; }
 .concept-graph-center { color: var(--text); font-weight: 500; }
 .concept-graph-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; } /* 줄 수 제한의 overflow는 아래 공통 레이블 규칙(세로 clip) */
 a.concept-graph-node:hover, a.concept-graph-node:focus-visible { color: var(--text); }
-/* 제목은 가운데(현재 노트)만 기본 표시, 이웃은 호버·키보드 포커스 때(학습 가이드와 같은 규칙). visibility라 노드 상자·터치 영역·점 위치는 그대로다. */
+/* 제목은 가운데(현재 노트)만 기본 표시, 이웃은 호버·키보드 포커스 때(학습 가이드와 같은 규칙). visibility라 노드 상자·점 위치는 그대로다(반응 영역은 점만). */
 .concept-graph-list .concept-graph-label { visibility: hidden; }
 .concept-graph-list .concept-graph-node:hover .concept-graph-label, .concept-graph-list .concept-graph-node:focus-visible .concept-graph-label { visibility: visible; }
 /* 이해도 칸에서 노트 보기로 옮긴 헤딩이 고정 헤더에 가리지 않게 한다. */
@@ -612,8 +612,6 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .graph-area.guide-focus-map li { transform: translate(-50%, -50%); }
 .guide-focus-map li:hover, .guide-focus-map li:focus-within { z-index: 1; }
 .guide-focus-map .node { position: relative; display: block; width: var(--guide-dot-size, 8px); height: var(--guide-dot-size, 8px); padding: 0; border-radius: 50%; }
-/* 점이 절반이 되어도 누름 영역은 이전 크기(지름 두 배)를 가운데에 유지한다. 보이지 않고 배치·레이블 계산(점 반지름)에는 쓰지 않는다. */
-.guide-focus-map .node::before { position: absolute; inset: calc(var(--guide-dot-size, 8px) / -2); border-radius: 50%; content: ""; }
 .guide-focus-map .node .dot { position: absolute; inset: 0; width: 100%; height: 100%; }
 .guide-node-caption { position: absolute; top: calc(100% + 6px); left: 50%; width: 112px; transform: translateX(-50%); pointer-events: none; }
 .guide-focus-map .node .label { box-sizing: border-box; width: fit-content; max-width: 100%; margin: 0 auto; padding: 0 4px; background: var(--surface-translucent-overlay); font-size: 12px; -webkit-line-clamp: 1; } /* 연결선이 글자를 지나가도 읽히게 글자 폭만 어두운 반투명 바탕. 세로 여백 0이라 배치 높이는 그대로(흐림은 아래 공통 규칙) */
@@ -681,7 +679,10 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .graph { position: relative; min-height: 0; padding: 28px; }
 .graph-fit { width: 100%; height: 100%; }
 .graph-canvas { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; } /* 화면 전체에 그리고 가장자리에서만 잘린다 */
-.graph-canvas .node { pointer-events: auto; }
+/* 그래프 노드(홈·학습 가이드·개념 상세) 마우스 반응은 보이는 점 원 안에서만: 노드 상자·레이블은 반응하지 않고(링크·버튼 포커스·Enter는 그대로),
+   둥근 점(border-radius 50%)만 받는다. 호버·클릭은 점에서 링크·버튼으로 전달된다. */
+.graph-canvas .node, .guide-focus-map .node, .concept-graph-list .concept-graph-node { pointer-events: none; }
+.graph-canvas .node .dot, .guide-focus-map .node .dot, .concept-graph-list .concept-graph-node .guide-temp-mark { pointer-events: auto; }
 .graph-canvas .node:focus-visible { outline: none; } /* 홈 노드 포커스는 네모 윤곽 대신 호버와 같은 점 확대·글로우·레이블 강조로 보인다 */
 .graph-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .graph-links line { stroke: var(--graph-link); stroke-width: 0.5; stroke-linecap: round; } /* 홈·개념 상세(non-scaling-stroke) 공통 */
@@ -699,7 +700,7 @@ main[data-view="assistant"] .guide-section { border-top: 0; }
 .graph-canvas .node .label, .guide-focus-map .node .label, .guide-focus-map .guide-node-score, .concept-graph-label { box-sizing: border-box; width: fit-content; max-width: 100%; padding: 0 4px; border-radius: 50%; background: var(--surface-translucent-overlay); box-shadow: 0 0 10px 4px var(--surface-translucent-overlay); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); overflow-x: visible; overflow-y: clip; }
 /* 줄 수 제한(line-clamp)의 overflow:hidden은 타원 바탕(border-radius 50%) 모양으로 글자 모서리까지 잘랐다(2026-12-16). 세로만 clip해 줄 수 제한은 두고 글자는 자르지 않는다. */
 /* 홈(2026-12-16 사용자 요청): 점은 8px로 작게, 제목은 기본 숨김이고 그 노드 호버·키보드 포커스 때만 보인다.
-   visibility라 링크 상자(클릭·터치 영역)와 배치는 그대로이고, 읽기 이름은 링크의 aria-label이 맡는다. 가이드·개념 상세는 그대로. */
+   visibility라 배치는 그대로이고(반응 영역은 점만, 아래 공통 규칙), 읽기 이름은 링크의 aria-label이 맡는다. 가이드·개념 상세는 그대로. */
 .graph-canvas .node .dot { width: var(--graph-dot-size, 8px); height: var(--graph-dot-size, 8px); }
 .graph-canvas .node .label { visibility: hidden; }
 .graph-canvas .node:hover .label, .graph-canvas .node:focus-visible .label { visibility: visible; }

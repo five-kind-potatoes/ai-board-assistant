@@ -283,6 +283,28 @@ def _summary(client, path_id, started):
     return {"available": False, "error": error}
 
 
+SUMMARY_TOOL = "summarize_note"
+
+
+def summarize_note(client, notebook_id):
+    """Notebook 본문과 Sticky Memo를 서버 AI로 함께 요약한다(POST /api/study/concepts/{id}/summary, LLM 1회, 저장하지 않음).
+    {"ok": True, id, generated_by, notebook_summary, sticky_memo_summary(Sticky Memo 없으면 None), sticky_memo_count}."""
+    started = time.monotonic()
+    if not isinstance(notebook_id, str) or not _OBJECT_ID.fullmatch(notebook_id):
+        return _error("invalid_input", "notebook_id는 24자리 16진수 Notebook ID여야 합니다.", started, SUMMARY_TOOL)
+    data, failed = _read(client, f"/api/study/concepts/{notebook_id}/summary", SUMMARY_TOOL, started, "summary_failed",
+                         "POST")
+    if failed:
+        return failed
+    notebook, memos, count = data.get("notebook_summary"), data.get("sticky_memo_summary"), data.get("sticky_memo_count")
+    if (data.get("post_id") != notebook_id or not isinstance(notebook, str) or not notebook.strip()
+            or not (memos is None or isinstance(memos, str)) or type(count) is not int):
+        return _error("summary_failed", "요약 응답 형식이 올바르지 않습니다.", started, SUMMARY_TOOL)
+    log.info("tool=%s status=ok sticky_memos=%d ms=%d", SUMMARY_TOOL, count, (time.monotonic() - started) * 1000)
+    return {"ok": True, "id": notebook_id, "generated_by": "ai", "notebook_summary": notebook,
+            "sticky_memo_summary": memos, "sticky_memo_count": count}
+
+
 def save_markdown_note(client, markdown):
     started = time.monotonic()
     if not isinstance(markdown, str) or not markdown.strip() or len(markdown) > LIMITS["body"]:

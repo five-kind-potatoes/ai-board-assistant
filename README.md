@@ -1,65 +1,139 @@
 # ai-board-assistant
 
+Markdown 학습 노트를 모아 탐색하고 복습하는 로컬 AI 게시판.
+
 ## 서비스 개요
 
-- **주제:** Markdown 학습 노트를 모아 탐색하고 복습하는 로컬 AI 게시판.
-- **배경:** 지식 습득이 너무 쉬운 시대. 공부했다고 믿고 있는 내용 중 실제 **내 지식은 얼마나 될까?** 쌓인 노트에서 예전에 공부한 내용을 찾고 서로 연결하기 어렵다.
-- **목적:** 관련 노트를 찾아 읽고, 퀴즈 기록으로 다시 볼 내용을 확인한다. 점수를 올리기 위해 서술형 문답을 반복하고 개념을 숙지하게 된다. AI의 판단과 점수는 노트 전체의 숙달을 증명하지 않는다.
-- **화면 용어:** Notebook=게시글, Sticky Memo=댓글 형식 추가 글, Page Flags=태그. 내부 API·DB 필드는 `posts`·`comments`·`tags`를 쓴다.
+- **주제:** Notebook(게시글)에 학습 내용을 기록하고, Sticky Memo(댓글 형식의 추가 글)와 Page Flags(태그)로 정리한다.
+- **배경:** 노트가 쌓이면 전에 공부한 내용을 찾거나 연결하기 어렵다. 읽고 기록했다는 사실만으로는 실제로 이해했는지도 알기 어렵다.
+- **목적:** 관련 Notebook을 찾아 다시 읽고, 구간별 서술형 퀴즈와 답변 기록으로 다시 볼 내용을 확인한다. AI 판단과 학습 점수는 전체 개념의 숙달을 증명하지 않는다.
 
-## 제공 기능
+## 기능과 화면
 
-- **노트 관리:** Markdown 노트 작성·수정·검색, Sticky Memo, 이미지 첨부. AI가 제목·태그·내용 수정을 *제안*하며 적용·저장은 사람이 결정한다.
-- **탐색:** 목록의 의미 검색·태그 필터, 내용 유사도로 연결한 홈 노트 그래프.
-- **학습 가이드:** 태그별 노트 그래프, 구간별 퀴즈, 퀴즈 기록 기반 학습 상태·다음 학습 안내.
-- **AI Agent:** `#/agent` 탭에 질문만 입력하면 LLM이 생각→행동→판단 루프로 읽기 도구(`get_study_status`·`study_concept`·`rag_brief`)를 스스로 골라 학습 순서·복습 방법·노트 근거 안내를 짧은 불렛으로 답하고, 이번 실행의 도구 결과에 나온 Notebook 중 가장 관련 높은 하나로만 '바로 학습하러 가기' 버튼을 만든다(나머지는 작은 '답변 근거 Notebook' 목록). 단계별 생각·행동·관찰·판단 기록은 기본 접힌 개발자용 영역에 두고 오류·근거 부족을 보인다(`POST /api/agent/run`, 저장하지 않음, 프로토타입).
-- **AI 설명:** 노트 상세의 일반 개념 설명은 노트 근거 답변과 다르다. 노트 출처를 붙이는 RAG 답변은 API로 제공하지만 질문 화면은 현재 없다.
+아래는 로컬 서버의 Notebook 37개가 있는 데이터에서 캡처한 **데스크톱 1440×900** 화면이다. 데이터베이스 내용은 저장소에 포함되지 않아 새 환경의 화면은 다를 수 있다.
 
-## 서비스 아키텍처
+### 홈 · `#/`
+
+Notebook을 점으로, 내용 유사도로 추천된 연결을 선으로 보여 준다. 점을 선택하면 해당 Notebook으로 이동한다. 연결은 검증된 선수 지식 관계가 아니다.
+
+![홈의 Notebook 그래프](docs/images/home.png)
+
+### Notebook 목록 · `#/list`
+
+제목·작성자·작성일·Page Flags·Sticky Memo 수를 확인한다. Page Flags 필터와 뜻이 비슷한 Notebook을 찾는 의미 검색을 제공한다.
+
+![Notebook 목록과 필터](docs/images/list.png)
+
+### Notebook 상세 · `#/posts/{id}`
+
+Markdown 본문과 Sticky Memo를 읽고 작성·수정한다. 왼쪽 AI 패널에서는 일반 개념 설명을 질문하고, 답변을 확인한 뒤 Sticky Memo 초안으로 저장할 수 있다. **과제의 AI 요약 버튼은 아직 없다.**
+
+![Notebook 상세와 AI 질문 패널](docs/images/detail.png)
+
+### Notebook 작성 · `#/new`
+
+Markdown·이미지·Page Flags를 입력한다. `AI 점검하기`는 제목·Page Flags·내용 수정과 오류 가능성을 제안하지만, 점검만으로 저장하거나 본문을 자동 수정하지 않는다. `직접 입력`으로 AI 없이 작성할 수도 있다. 수정은 상세에서 진입한다.
+
+![Notebook 작성 화면](docs/images/editor.png)
+
+### 학습 가이드 · `#/assistant`
+
+Page Flags별 Notebook 그래프, 평균 학습 온도와 다음 학습을 보여 준다. Page Flag를 선택하면 해당 범주의 Notebook으로 범위를 좁힌다. 온도는 퀴즈 기록 기반 점수의 표시이지 실제 숙달률이 아니다.
+
+![학습 가이드의 Page Flags 그래프](docs/images/guide.png)
+
+**개념 상세 · `#/assistant/concepts/{id}`:** Notebook의 구간별 상태와 관련 Notebook을 확인하고, 한 구간의 서술형 퀴즈에 답하거나 다시 답한다.
+
+![개념 상세의 구간별 학습 화면](docs/images/concept.png)
+
+### AI Agent · `#/agent`
+
+질문을 입력하면 학습 상태·개념 상세·Notebook 검색 근거 중 필요한 읽기 도구를 골라 학습 순서·복습 방법·관련 Notebook을 안내하는 프로토타입이다. Agent는 Notebook을 저장하지 않는다. 과제의 요청 유형 4가지와 작성 화면 통합은 미완료다.
+
+![독립 AI Agent 탭](docs/images/agent.png)
+
+## 아키텍처
+
+| 영역 | 기술 | 역할 |
+|---|---|---|
+| 화면 | HTML·CSS·JavaScript, `fetch`; Markdown·KaTeX·Mermaid | 화면 이동, API 호출, 본문·수식·도표 표시 |
+| 앱 서버 | Python·Flask | 게시판·학습·RAG·Agent HTTP API와 저장·색인 처리 |
+| 원본 데이터 | MongoDB | Notebook·Sticky Memo와 퀴즈 기록 저장 |
+| 검색 벡터 | 로컬 Chroma, Gemini `gemini-embedding-2` | Notebook 조각 임베딩 저장·유사도 검색 |
+| AI 생성 | Gemini `gemini-3.5-flash-lite` | 근거 답변, 작성 점검, 퀴즈 판단, Agent 판단 |
+| MCP 서버 | Python FastMCP(별도 프로세스) | 외부 MCP 호스트가 호출할 게시판 도구 노출 |
 
 ```mermaid
 flowchart LR
-    Browser["브라우저<br/>HTML·CSS·JavaScript"] -->|"fetch / HTTP JSON"| Flask["Flask 앱 서버<br/>게시글·학습·RAG API"]
-    Host["외부 MCP 호스트"] -->|"MCP JSON-RPC / stdio"| MCP["별도 MCP 서버<br/>FastMCP"]
+    Browser["브라우저"] -->|"fetch · HTTP JSON"| Flask["Flask 앱 서버<br/>게시판·학습·RAG·Agent API"]
+    Host["외부 MCP 호스트"] -->|"MCP JSON-RPC · stdio"| MCP["별도 MCP 서버"]
     MCP -->|"로컬 HTTP JSON"| Flask
-    Flask --> Mongo[("MongoDB<br/>노트·학습 기록")]
-    Flask --> Chroma[("로컬 Chroma<br/>노트 검색 벡터")]
+    Flask --> Mongo[("MongoDB<br/>Notebook·학습 기록")]
+    Flask --> Chroma[("Chroma<br/>검색 벡터")]
     Flask --> Files[("로컬 파일<br/>업로드 이미지")]
-    Flask -->|"Embedding·답변 생성 API"| Gemini["Gemini"]
+    Flask -->|"임베딩·생성 API"| Gemini["Gemini"]
 ```
 
-- **서버 구조:** 브라우저와 MCP 서버는 같은 Flask API를 사용한다. MCP 서버는 DB·Chroma·Gemini에 직접 접근하지 않는다.
-- **기술 스택:** Flask·MongoDB·Chroma, Gemini embedding/LLM, HTML·CSS·JavaScript(`fetch`). 본문 표시는 Markdown·KaTeX·Mermaid를 사용한다.
+브라우저는 Flask에 직접 요청하고 MCP 서버와는 통신하지 않는다. MCP 서버도 DB나 Gemini에 직접 접속하지 않고 **같은 Flask API**를 호출한다. Agent는 Flask 안에서 읽기 도구와 RAG 경로를 사용한다. 상세 모듈·API는 [아키텍처 문서](docs/ARCHITECTURE.md)에 있다.
 
-## RAG · MCP · Agent 적용
+## AI 도구: 쌓인 노트를 어떻게 활용하는가
 
-| 기술 | 적용 위치 | 적합한 이유·현재 상태 |
-|---|---|---|
-| **RAG** | 노트·Sticky Memo를 나눠 Gemini embedding으로 Chroma에 색인 → 목록 의미 검색, 출처 있는 노트 근거 답변 API | 저장된 노트 중 관련 내용을 찾아 답변의 근거와 출처를 제한할 수 있다. 관련 조각이 없으면 근거 부족을 반환한다. **구현됨**(답변 화면은 없음). |
-| **MCP** | 별도 stdio 서버의 `save_markdown_note`, `search_notes`, `get_study_status` → Flask HTTP API | 외부 AI 호스트에 노트 저장·검색·학습 상태 조회를 호출 가능한 도구로 제공하면서 웹과 같은 서버 로직을 재사용한다. **도구 3개 구현됨**; 외부 호스트 연결은 미확인. |
-| **Agent** | 독립 `#/agent` 탭(`/api/agent/run`); 학습 가이드·작성 점검 통합은 예정 | 요청에 따라 RAG 검색과 도구 호출을 선택·조합해야 학습 순서·복습 제안처럼 여러 단계의 요청을 처리할 수 있다. **생각→행동→판단 루프 프로토타입**(키워드 분류 없음, 도구 최대 3회·AI 응답 최대 4번·같은 도구·입력 재호출 차단·형식 오류/알 수 없는 도구 거절·실패 반영·실행 로그 `instance/agent-runs.jsonl`(run_id 포함); LLM 호출 시도마다 Mongo `agent_llm_calls`에 시각·run_id·단계·시도·모델·결과·오류 분류·HTTP 코드·짧은 오류 메시지·소요 ms만 기록(본문 없음, 정리 정책 없음), 503·429·timeout·연결 오류만 1초·2초 뒤 최대 2번 재시도(실행 90초 상한), 최근 분포는 `.venv/bin/python scripts/agent_llm_stats.py [시간]`(읽기 전용); 중복 확인·글쓰기 보조는 사용자 결정으로 제외, 과제 4유형 요건은 미충족); 기존 AI 제안 기능을 Agent 실행으로 표시하지 않는다. |
+### RAG · 다시 찾기와 근거 있는 답변
 
-## 실행과 확인
+- **적용 분야:** 목록의 의미 검색, Notebook을 근거로 한 답변 API, Agent의 짧은 근거 안내.
+- **선택 이유:** 노트가 늘면 단어가 정확히 일치하지 않아도 관련 내용을 찾아야 한다. 모델의 일반 지식만으로 답하면 *내 Notebook의 내용*과 섞일 수 있어 검색 결과와 출처로 답변 범위를 제한한다.
+- **적용 방법:** 제목·본문·Page Flags·Sticky Memo를 검색 문서로 만들고, 긴 본문은 구간별 조각으로 나눠 Gemini embedding을 Chroma에 저장한다. 질문과 유사한 조각을 찾아 기준 점수 미만을 제외하고, 남은 조각을 Gemini에 전달해 답한다. 근거가 없으면 근거 부족으로 처리한다. **출처 있는 답변 API는 있지만 독립 AI 도우미 질문 화면은 현재 없다.**
 
-- **준비:** Python 3, MongoDB, Gemini API 키. 화면 자동 테스트에는 Node.js가 필요하다.
-- **설정:** `.env.example`을 `.env`로 복사하고 `GEMINI_API_KEY`를 입력한다. 기본 MongoDB 주소는 `mongodb://127.0.0.1:27017`; 키가 없으면 AI·색인 기능을 사용할 수 없다.
+### MCP · 같은 노트를 도구로 사용하기
+
+- **적용 분야:** 외부 AI 호스트에 Notebook 저장(`save_markdown_note`), 검색(`search_notes`), 학습 상태 조회(`get_study_status`), 본문·Sticky Memo 요약(`summarize_note`) 도구를 제공한다.
+- **선택 이유:** AI가 노트를 활용할 때 화면 동작을 흉내 내거나 별도 DB 로직을 중복 구현하지 않도록 게시판 기능을 명시적인 입력·결과를 가진 도구로 노출한다.
+- **적용 방법:** 별도 MCP 서버가 표준 입출력으로 호출을 받고, 입력 검증·오류·호출 로그를 거쳐 로컬 Flask HTTP API를 호출한다. 도구 요청·응답은 로컬 테스트로 확인했지만 **외부 MCP 호스트 연결은 확인하지 않았다.**
+
+### Agent · 무엇을 다시 공부할지 판단하기
+
+- **적용 분야:** `#/agent`에서 학습 순서, 복습 방법, Notebook 근거 질문에 응답한다.
+- **선택 이유:** 단순 검색 결과만으로는 퀴즈 기록과 약한 구간을 함께 살펴 “다음에 무엇을 공부할까”라는 질문에 답하기 어렵다.
+- **적용 방법:** Gemini가 학습 상태 도구, 개념 상세 조회, RAG 근거 안내 중 하나를 선택한다. 서버가 결과를 실행·관찰해 다시 판단하고 답변과 관련 Notebook을 표시한다. 반복 횟수·중복 호출 제한, 도구 실패 반영, 실행 기록을 둔다. **작성 점검과 중복 확인을 수행하는 Agent는 아니다.**
+
+## 한계 및 기타 기록
+
+- **과제와의 차이:** AI 도우미 질문·답변·참고 글 화면, Notebook 상세 AI 요약 버튼, Agent 요청 유형 4가지와 작성 화면 통합 시연은 미완료다. [현재 작업](docs/TODO.md)과 [과제 원문](docs/ASSIGNMENT.md)을 구분해 본다.
+- **검증 범위:** 2026-12-17 로컬 Notebook 37개에서 제한된 검색 질문으로 기준 0.64를 임시 유지했다. Redis 질문의 실제 답변에 표현 모순 1건이 있었고 전체 답변 품질이 승인된 것은 아니다([M03 기록](docs/RAG_TESTS.md#37개-글로-검색-기준-재확인-m03)). 테스트 질문 5개와 그 결과·배운 점의 제출용 정리는 아직 남았다.
+- **학습 한계:** AI 점검은 틀린 내용을 확정 판정하거나 원문을 자동 교정하지 않는다. Page Flags 제안은 본문에 근거 구절이 없으면 0개일 수도 있다. 퀴즈 판단과 학습 점수는 한정된 확인 기록이며 이해도 보증이 아니다.
+- **운영 한계:** 로그인 없는 로컬 데모다. 작성자 문자열은 본인 확인 수단이 아니다. Gemini 키와 인터넷 연결이 없으면 AI·색인 기능을 사용할 수 없다. 민감한 노트를 올리지 않는다.
+
+## 시연 방법
+
+### 준비와 실행
+
+Python 3, MongoDB, Gemini API 키가 필요하다. 화면 자동 테스트를 실행하려면 Node.js도 필요하다. `.env.example`의 MongoDB 주소·DB 이름·Chroma 경로를 확인하고 **기존 로컬 데이터를 덮어쓰지 않는다.**
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
-# MongoDB를 실행하고 .env의 GEMINI_API_KEY를 설정한다.
-# 최초 색인/재색인 시 서버를 끈 상태에서:
-.venv/bin/flask --app board rag-reindex
-.venv/bin/python run.py  # http://127.0.0.1:5001
+# .env에 GEMINI_API_KEY를 설정하고 MongoDB를 실행한다.
+.venv/bin/python run.py
+# 브라우저: http://127.0.0.1:5001
 ```
 
-- **MCP:** Flask 서버를 먼저 켠 뒤 별도 프로세스로 `.venv/bin/python -m board.mcp_server`를 실행한다(stdio).
-- **테스트:** `.venv/bin/python -m pytest` 및 `node --experimental-vm-modules --test --test-concurrency=1 tests/*.test.cjs`. MongoDB 통합 테스트는 `TEST_MONGO_URI`를 지정해야 실행된다.
-- **주의:** `rag-reindex`와 실행 중인 Flask 서버가 같은 Chroma 폴더를 동시에 열지 않는다. 기존 MongoDB 데이터·컨테이너를 덮어쓰지 않는다.
+데이터베이스 덤프나 37개 Notebook의 자동 seed 스크립트는 저장소에 포함되지 않는다. 새 환경에서는 직접 Notebook을 작성하거나 별도로 준비한 데이터를 사용한다. **기존 글을 처음 색인하거나 재색인할 때만** 앱 서버를 종료한 뒤 `.venv/bin/flask --app board rag-reindex`를 실행하고, 완료 후 서버를 다시 시작한다. 서버와 재색인 명령이 같은 Chroma 폴더를 동시에 열지 않는다.
 
-## 남은 범위와 문서
+### 화면 시연 순서
 
-- **남은 과제:** Agent 학습 가이드 통합 여부, 과제 Agent 4유형·작성 화면 통합 시연(현재 미충족), 게시글 seed 데이터 30개, 브라우저 통합 시연, 테스트 질문 5개 실측 결과·회고. 결과가 없는 항목을 완료로 표시하지 않는다.
-- **상세 자료:** [과제 요구사항](docs/ASSIGNMENT.md) · [서비스 기획](docs/PLAN.md) · [아키텍처·API·데이터 구조](docs/ARCHITECTURE.md) · [남은 작업](docs/TODO.md)
-- **한계:** 로그인 없는 로컬 데모이며, AI 답변·학습 점수는 정확성이나 숙달을 보장하지 않는다.
+1. **홈 → 목록:** 그래프에서 Notebook을 열고, 목록에서는 Page Flags와 의미 검색으로 글을 찾는다.
+2. **작성 → 상세:** Markdown 초안에서 `AI 점검하기`와 `직접 입력`을 비교한다. 제안을 검토한 후 저장하고, 상세에서 본문·Sticky Memo와 일반 AI 설명을 확인한다. 저장은 실제 DB를 바꾸므로 시연용 데이터에서만 진행한다.
+3. **학습 가이드 → 개념 상세:** Page Flag를 눌러 범위를 좁히고 다음 학습을 연다. 구간별 퀴즈와 답변 기록을 확인한다.
+4. **AI Agent:** “Network 공부 순서를 추천해줘”처럼 질문해 도구 선택, 답변, 관련 Notebook 링크와 개발자용 단계 기록을 확인한다. 실제 Gemini의 답변 품질은 별도 확인이 필요하다.
+
+MCP 프로토콜은 웹 탭이 아니라 별도 프로세스의 도구다. Flask를 먼저 실행한 뒤 `.venv/bin/python -m board.mcp_server`를 MCP 호스트의 stdio 서버로 등록한다. 외부 호스트 연결은 아직 검증하지 않았다. 자동 테스트는 `.venv/bin/python -m pytest`와 `node --experimental-vm-modules --test --test-concurrency=1 tests/*.test.cjs`로 실행한다(MongoDB 통합 테스트는 `TEST_MONGO_URI` 필요).
+
+## 문서 길잡이
+
+- [ASSIGNMENT](docs/ASSIGNMENT.md): 변경하지 않는 과제 원문
+- [PLAN](docs/PLAN.md): 서비스 목적과 채택·제외·미정 결정
+- [TODO](docs/TODO.md): 완료 근거와 남은 작업
+- [ARCHITECTURE](docs/ARCHITECTURE.md): 코드 구조·API·데이터 계약
+- [DESIGN](docs/DESIGN.md) · [학습 가이드 UI](docs/LEARNING_GUIDE_UI.md) · [개념 상세](docs/CONCEPT_DETAIL_PLAN.md): 화면 기준
+- [RAG_TESTS](docs/RAG_TESTS.md): RAG 기준과 실측 기록

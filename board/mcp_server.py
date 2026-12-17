@@ -1,4 +1,5 @@
-"""게시판 MCP 서버(stdio): save_markdown_note(저장), search_notes(Notebook 찾기), get_study_status(학습 상태·요약) 3개를 노출한다.
+"""게시판 MCP 서버(stdio): save_markdown_note(저장), search_notes(Notebook 찾기), get_study_status(학습 상태·요약),
+summarize_note(Notebook 본문·Sticky Memo 요약) 4개를 노출한다.
 
 실행: 게시판 서버(`.venv/bin/python run.py`, 기본 http://127.0.0.1:5001)를 먼저 켠 뒤 `.venv/bin/python -m board.mcp_server`.
 이 프로세스는 Mongo·Chroma·Gemini를 직접 쓰지 않고 실행 중인 게시판 서버의 웹 API만 부른다(같은 색인·그래프 경로).
@@ -12,9 +13,9 @@ from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import WithJsonSchema
+from pydantic import ValidationError, WithJsonSchema
 
-from .mcp_tools import BoardClient, get_study_status, save_markdown_note, search_notes
+from .mcp_tools import BoardClient, get_study_status, log, save_markdown_note, search_notes, summarize_note
 
 # SDK(Pydantic)는 int 인자에 true→1, "5"→5를 바꿔 넣는다. 값은 그대로 받아 search_notes가 정수만 허용하고(오류도 board.mcp 로그),
 # 스키마는 정수로 알린다.
@@ -27,8 +28,19 @@ def _reply(result):
     return json.dumps(result, ensure_ascii=False)
 
 
+class _LoggedFastMCP(FastMCP):
+    async def call_tool(self, name, arguments):
+        try:
+            return await super().call_tool(name, arguments)
+        except ToolError as e:
+            # SDK(Pydantic) 인자 검증 거부는 도구 본체 밖이라 여기서 기록한다. 입력값이 담긴 오류 문구는 남기지 않는다.
+            if isinstance(e.__cause__, ValidationError):
+                log.warning("tool=%s status=error code=invalid_input stage=sdk_validation", name)
+            raise
+
+
 def build_server(client):
-    server = FastMCP("ai-board")
+    server = _LoggedFastMCP("ai-board")
 
     @server.tool(name="save_markdown_note",
                  description="Markdown 한 건을 받아 게시판 서버의 AI 점검으로 제목·Page Flags(최대 3개)를 만들고 새 Notebook으로 저장한다. "
@@ -52,6 +64,13 @@ def build_server(client):
                              "숙달 증명이 아니다. 읽기 전용.")
     def get_study_status_tool(notebook_id: str | None = None) -> str:
         return _reply(get_study_status(client, notebook_id))
+
+    @server.tool(name="summarize_note",
+                 description="Notebook(24자리 ID) 한 건의 본문과 Sticky Memo를 게시판 서버 AI가 함께 읽고 "
+                             "본문 요약(notebook_summary)과 Sticky Memo 요약(sticky_memo_summary, 메모가 없으면 null)을 나눠 돌려준다. "
+                             "sticky_memo_count는 메모 수다. 요청마다 AI를 1회 부르며 저장하지 않는다(읽기 전용).")
+    def summarize_note_tool(notebook_id: str) -> str:
+        return _reply(summarize_note(client, notebook_id))
 
     return server
 
