@@ -1,9 +1,9 @@
 """회고 게시판 API: 개인 회고 글과 댓글."""
 from flask import Blueprint, jsonify, request
 
+from auth import current_member_id
 from db import serialize, to_object_id
 from helpers import clean_text, error
-from repositories import members as members_repo
 from repositories import posts as posts_repo
 from services import posts as posts_service
 
@@ -28,12 +28,12 @@ def validate_post(data):
     return {"title": title, "content": content, "tags": tags}, None
 
 
-def load_own_post(post_id, member_id):
-    """글을 찾고 작성자 본인인지 확인해요. (글, 오류 응답)을 돌려줘요."""
+def load_own_post(post_id):
+    """글을 찾고 로그인한 팀원이 작성자인지 확인해요. (글, 오류 응답)을 돌려줘요."""
     post = posts_repo.get(post_id)
     if post is None:
         return None, error("회고를 찾을 수 없어요.", 404)
-    if to_object_id(member_id) != post["author_id"]:
+    if current_member_id() != post["author_id"]:
         return None, error("내가 쓴 회고만 고치거나 지울 수 있어요.", 403)
     return post, None
 
@@ -53,14 +53,10 @@ def list_posts():
 
 @bp.post("/posts")
 def create_post():
-    data = request.get_json(silent=True) or {}
-    author = members_repo.find_id(data.get("author_id"))
-    if author is None:
-        return error("누가 쓰는지 '나는 OO'에서 골라 주세요.")
-    fields, message = validate_post(data)
+    fields, message = validate_post(request.get_json(silent=True) or {})
     if message:
         return error(message)
-    return jsonify(serialize(posts_service.create_post(author, fields))), 201
+    return jsonify(serialize(posts_service.create_post(current_member_id(), fields))), 201
 
 
 @bp.get("/posts/<post_id>")
@@ -74,11 +70,10 @@ def get_post(post_id):
 
 @bp.put("/posts/<post_id>")
 def update_post(post_id):
-    data = request.get_json(silent=True) or {}
-    post, err = load_own_post(post_id, data.get("author_id"))
+    post, err = load_own_post(post_id)
     if err:
         return err
-    fields, message = validate_post(data)
+    fields, message = validate_post(request.get_json(silent=True) or {})
     if message:
         return error(message)
     posts_service.update_post(post, fields)
@@ -87,7 +82,7 @@ def update_post(post_id):
 
 @bp.delete("/posts/<post_id>")
 def delete_post(post_id):
-    post, err = load_own_post(post_id, request.args.get("author_id"))
+    post, err = load_own_post(post_id)
     if err:
         return err
     posts_service.delete_post(post)
@@ -102,15 +97,12 @@ def create_comment(post_id):
     if post_oid is None or not posts_repo.exists(post_oid):
         return error("회고를 찾을 수 없어요.", 404)
     data = request.get_json(silent=True) or {}
-    author = members_repo.find_id(data.get("author_id"))
-    if author is None:
-        return error("누가 쓰는지 '나는 OO'에서 골라 주세요.")
     content = clean_text(data.get("content"))
     if not content:
         return error("댓글 내용을 입력해 주세요.")
     if len(content) > COMMENT_MAX:
         return error(f"댓글은 {COMMENT_MAX}자 이내로 써 주세요.")
-    return jsonify(serialize(posts_service.add_comment(post_oid, author, content))), 201
+    return jsonify(serialize(posts_service.add_comment(post_oid, current_member_id(), content))), 201
 
 
 @bp.delete("/comments/<comment_id>")
@@ -118,7 +110,7 @@ def delete_comment(comment_id):
     comment = posts_repo.get_comment(comment_id)
     if comment is None:
         return error("댓글을 찾을 수 없어요.", 404)
-    if to_object_id(request.args.get("author_id")) != comment["author_id"]:
+    if current_member_id() != comment["author_id"]:
         return error("내가 쓴 댓글만 지울 수 있어요.", 403)
     posts_service.delete_comment(comment)
     return "", 204

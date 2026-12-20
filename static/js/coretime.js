@@ -62,11 +62,7 @@ async function loadList() {
 
 ctForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!getMe()) {
-    toast("오른쪽 위 '나는'에서 내 이름을 먼저 골라 주세요.", true);
-    return;
-  }
-  const body = { ...Object.fromEntries(new FormData(ctForm)), member_id: getMe() };
+  const body = Object.fromEntries(new FormData(ctForm));
   try {
     const saved = await api(`/api/core-times/${today}`, { method: "PUT", body });
     showUpdated(saved);

@@ -1,6 +1,7 @@
 """개인 기록(오늘 기록하기) API: 에너지, 오늘의 한마디, 할 일."""
 from flask import Blueprint, jsonify, request
 
+from auth import current_member_id
 from db import serialize
 from helpers import error, parse_date, parse_limit
 from repositories import members as members_repo
@@ -59,6 +60,8 @@ def save_record(member_id, date_str):
     oid, err = find_member_and_date(member_id, date_str)
     if err:
         return err
+    if oid != current_member_id():
+        return error("내 기록만 저장할 수 있어요.", 403)
     fields, message = records_service.validate_record(request.get_json(silent=True) or {})
     if message:
         return error(message)

@@ -51,7 +51,19 @@ h2 { font-size: 1.15rem; }
 }
 .nav a.active, .nav a:hover { background: var(--bg); color: var(--ink); }
 .me { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.me select.empty { outline: 2px solid var(--accent); }
+.me .logout { color: var(--muted); font-size: 0.9rem; }
+.me .logout:hover { color: var(--ink); }
+
+/* 로그인 화면 */
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-card { max-width: 380px; width: 100%; text-align: center; display: grid; gap: 16px; }
+.login-card h1 { margin: 0; }
+.google-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 10px 18px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink); text-decoration: none; font-weight: 600;
+}
+.google-btn:hover { background: var(--bg); }
 
 .container { max-width: 960px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
 

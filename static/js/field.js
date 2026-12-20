@@ -125,4 +125,3 @@ renderBanner().catch((err) => toast(err.message, true));
 renderSprintCard().catch((err) => toast(err.message, true));
 renderCoreTimeCard().catch((err) => toast(err.message, true));
 membersReady.then(renderField).catch((err) => toast(err.message, true));
-document.addEventListener("me-changed", () => membersReady.then(renderField));

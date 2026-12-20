@@ -1,10 +1,10 @@
 """코어타임 API: 하루 하나의 시간과 주제."""
 from flask import Blueprint, jsonify, request
 
+from auth import current_member_id
 from db import serialize
 from helpers import clean_text, error, parse_date, parse_limit
 from repositories import core_times as core_times_repo
-from repositories import members as members_repo
 from services import core_times as core_times_service
 
 bp = Blueprint("core_times", __name__, url_prefix="/api")
@@ -52,9 +52,6 @@ def save_core_time(date_str):
     if time and time not in CORE_TIMES:
         return error("시간은 오전 10:00 ~ 오후 11:00 사이에서 30분 단위로 골라 주세요.")
 
-    member_oid = members_repo.find_id(data.get("member_id"))
-    if member_oid is None:
-        return error("누가 저장하는지 '나는 OO'에서 골라 주세요.")
-
-    core_times_service.save_core_time(date_str, {"time": time, "topic": topic, "note": note}, member_oid)
+    core_times_service.save_core_time(date_str, {"time": time, "topic": topic, "note": note},
+                                      current_member_id())
     return get_core_time(date_str)

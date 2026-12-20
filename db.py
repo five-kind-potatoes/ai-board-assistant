@@ -34,6 +34,9 @@ def init_db():
     """인덱스를 만들고, 팀원이 없으면 기본 팀원을 넣어요."""
     db = get_db()
     db.members.create_index("name", unique=True)
+    # 구글 로그인 이메일 (이메일이 있는 팀원끼리만 겹치지 않게)
+    db.members.create_index("email", unique=True,
+                            partialFilterExpression={"email": {"$type": "string"}})
     db.daily_records.create_index([("member_id", 1), ("date", 1)], unique=True)
     db.daily_records.create_index("date")
     db.core_times.create_index("date", unique=True)
@@ -46,6 +49,39 @@ def init_db():
     db.tool_logs.create_index([("created_at", -1)])
     if db.members.count_documents({}) == 0:
         db.members.insert_many([dict(m) for m in DEFAULT_MEMBERS])
+    sync_member_emails(db)
+
+
+def parse_member_emails(value):
+    """MEMBER_EMAILS="Hailey:a@gmail.com, Lee:b@gmail.com" → {"Hailey": "a@gmail.com", ...}"""
+    pairs = {}
+    for item in (value or "").split(","):
+        name, sep, email = item.partition(":")
+        if sep and name.strip() and email.strip():
+            pairs[name.strip()] = email.strip().lower()
+    return pairs
+
+
+def sync_member_emails(db):
+    """.env의 MEMBER_EMAILS로 팀원마다 구글 로그인 이메일을 맞춰요.
+    여기 적힌 이메일로 구글 로그인한 사람만 감자밭에 들어올 수 있어요.
+    MEMBER_EMAILS가 비어 있으면 DB에 있는 이메일을 그대로 둬요."""
+    pairs = parse_member_emails(os.getenv("MEMBER_EMAILS"))
+    if not pairs:
+        return
+    known = set()
+    for name, email in pairs.items():
+        member = db.members.find_one({"name": name})
+        if member is None:
+            print(f"[MEMBER_EMAILS] '{name}' 팀원이 없어서 건너뛰었어요. 설정에서 같은 이름으로 팀원을 만들어 주세요.")
+            continue
+        known.add(member["_id"])
+        if member.get("email") != email:
+            # 같은 이메일을 다른 팀원이 갖고 있으면 먼저 풀어요 (이메일은 한 사람만)
+            db.members.update_many({"email": email, "_id": {"$ne": member["_id"]}}, {"$unset": {"email": ""}})
+            db.members.update_one({"_id": member["_id"]}, {"$set": {"email": email}})
+    # MEMBER_EMAILS에 없는 팀원은 로그인할 수 없게 이메일을 지워요
+    db.members.update_many({"_id": {"$nin": list(known)}, "email": {"$exists": True}}, {"$unset": {"email": ""}})
 
 
 def now_utc():

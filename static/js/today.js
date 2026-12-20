@@ -158,14 +158,4 @@ window.addEventListener("beforeunload", (e) => {
 
 membersReady.then((members) => {
   load(getMe(), members).catch((err) => toast(err.message, true));
-
-  document.addEventListener("me-changed", (e) => {
-    if (dirty && !confirm("저장하지 않은 변경이 있어요. 다른 사람으로 바꿀까요?")) {
-      // 선택을 원래대로 되돌려요
-      localStorage.setItem(ME_KEY, loadedFor);
-      document.getElementById("me-select").value = loadedFor;
-      return;
-    }
-    load(e.detail, members).catch((err) => toast(err.message, true));
-  });
 });

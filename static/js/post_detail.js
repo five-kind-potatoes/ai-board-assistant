@@ -82,7 +82,7 @@ async function load() {
 async function deletePost() {
   if (!confirm("이 회고를 지울까요? 달린 댓글도 함께 지워져요.")) return;
   try {
-    await api(`/api/posts/${postId}?author_id=${getMe()}`, { method: "DELETE" });
+    await api(`/api/posts/${postId}`, { method: "DELETE" });
     location.href = "/posts";
   } catch (err) {
     toast(err.message, true);
@@ -92,7 +92,7 @@ async function deletePost() {
 async function deleteComment(comment) {
   if (!confirm("이 댓글을 지울까요?")) return;
   try {
-    await api(`/api/comments/${comment.id}?author_id=${getMe()}`, { method: "DELETE" });
+    await api(`/api/comments/${comment.id}`, { method: "DELETE" });
     post.comments = post.comments.filter((c) => c.id !== comment.id);
     renderComments();
   } catch (err) {
@@ -102,15 +102,11 @@ async function deleteComment(comment) {
 
 commentForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!getMe()) {
-    toast("오른쪽 위 '나는'에서 내 이름을 먼저 골라 주세요.", true);
-    return;
-  }
   const content = commentForm.elements.content.value;
   try {
     const comment = await api(`/api/posts/${postId}/comments`, {
       method: "POST",
-      body: { author_id: getMe(), content },
+      body: { content },
     });
     post.comments.push(comment);
     commentForm.reset();
@@ -126,9 +122,4 @@ Promise.all([membersReady, loadSprintNumbers()]).then(([members, numbers]) => {
   return load();
 }).catch((err) => {
   postBox.replaceChildren(el("p", { class: "muted" }, err.message));
-});
-
-// "나는 OO"를 바꾸면 고치기·삭제 버튼을 다시 그려요
-document.addEventListener("me-changed", () => {
-  if (post) { renderPost(); renderComments(); }
 });

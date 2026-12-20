@@ -25,6 +25,11 @@ def find_by_name(name):
     return get_db().members.find_one({"name": name})
 
 
+def find_by_email(email):
+    """구글 로그인 이메일(소문자)로 팀원 찾기. 없으면 None."""
+    return get_db().members.find_one({"email": email})
+
+
 def list_all():
     return list(get_db().members.find().sort("_id", 1))
 

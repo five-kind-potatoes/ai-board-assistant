@@ -13,11 +13,7 @@ postForm.addEventListener("input", () => { dirty = true; updateCount(); });
 
 postForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!getMe()) {
-    toast("오른쪽 위 '나는'에서 내 이름을 먼저 골라 주세요.", true);
-    return;
-  }
-  const body = { ...Object.fromEntries(new FormData(postForm)), author_id: getMe() };
+  const body = Object.fromEntries(new FormData(postForm));
   body.tags = body.tags.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
   try {
     const saved = editId

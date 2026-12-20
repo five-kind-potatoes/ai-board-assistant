@@ -11,12 +11,14 @@ load_dotenv()  # 다른 모듈이 환경 변수를 읽기 전에 .env부터 불�
 
 from flask import Flask  # noqa: E402
 
+from auth import init_auth  # noqa: E402
 from commands import register_commands  # noqa: E402
 from db import init_db  # noqa: E402
 from routes import ALL_BLUEPRINTS  # noqa: E402
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
+init_auth(app)  # 구글 로그인, 세션, 로그인 검사
 
 for blueprint in ALL_BLUEPRINTS:
     app.register_blueprint(blueprint)

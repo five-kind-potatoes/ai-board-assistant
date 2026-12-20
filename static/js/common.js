@@ -1,6 +1,4 @@
-// 모든 화면에서 같이 쓰는 코드: API 호출, "나는 OO" 선택, 알림
-
-const ME_KEY = "potato.me";
+// 모든 화면에서 같이 쓰는 코드: API 호출, 로그인한 팀원, 알림
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -8,6 +6,11 @@ async function api(path, options = {}) {
     ...options,
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
+  if (res.status === 401) {
+    // 로그인이 풀렸어요. 로그인 화면으로 보내요
+    location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    throw new Error("로그인이 필요해요.");
+  }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "요청에 실패했어요.");
@@ -23,8 +26,9 @@ function toast(message, isError = false) {
   toast.timer = setTimeout(() => { el.hidden = true; }, 2500);
 }
 
+// 로그인한 팀원 id (서버가 화면에 넣어 줘요. 글쓴이는 서버가 세션에서 정해요)
 function getMe() {
-  return localStorage.getItem(ME_KEY) || "";
+  return window.ME_ID || "";
 }
 
 // 에너지 1~5에 맞는 감자 표정과 이름 (감자밭 메인에서도 같이 써요)
@@ -144,26 +148,12 @@ function setChildren(node, ...children) {
   node.replaceChildren(...children.filter((c) => c !== null && c !== undefined));
 }
 
-async function loadMeSelect() {
-  const select = document.getElementById("me-select");
-  const members = await api("/api/members");
-  select.replaceChildren(el("option", { value: "" }, "누구?"));
-  for (const m of members) select.append(el("option", { value: m.id }, m.name));
-
-  // 저장된 팀원이 지워졌으면 선택을 풀어요
-  if (!members.some((m) => m.id === getMe())) localStorage.removeItem(ME_KEY);
-  select.value = getMe();
-  select.classList.toggle("empty", !getMe());
-  return members;
+// 팀원 목록 (화면마다 한 번 불러서 같이 써요)
+function loadMembers() {
+  return api("/api/members");
 }
 
-document.getElementById("me-select").addEventListener("change", (e) => {
-  localStorage.setItem(ME_KEY, e.target.value);
-  e.target.classList.toggle("empty", !e.target.value);
-  document.dispatchEvent(new CustomEvent("me-changed", { detail: e.target.value }));
-});
-
-const membersReady = loadMeSelect().catch((err) => {
+const membersReady = loadMembers().catch((err) => {
   toast(err.message, true);
   return [];
 });

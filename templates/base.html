@@ -17,12 +17,10 @@
       <a href="/manager" class="{{ 'active' if active == 'manager' }}">AI 매니저</a>
       <a href="/settings" class="{{ 'active' if active == 'settings' }}">설정</a>
     </nav>
-    <label class="me">
-      나는
-      <select id="me-select" aria-label="나는 누구인가요">
-        <option value="">누구?</option>
-      </select>
-    </label>
+    <div class="me">
+      <span class="author"><span class="dot" style="background: {{ me.color }}"></span>{{ me.name }}</span>
+      <a href="{{ url_for('auth.logout') }}" class="logout">로그아웃</a>
+    </div>
   </header>
 
   <main class="container">
@@ -31,6 +29,7 @@
 
   <div id="toast" class="toast" role="status" hidden></div>
 
+  <script>window.ME_ID = {{ me._id|string|tojson }};</script>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
